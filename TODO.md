@@ -110,6 +110,43 @@ not by a date.
   exactly 25 fields; 23 files are ≥ 550 lines; 29 `#[allow(dead_code)]`;
   `lux-ui` modules `rtl`, `surfaces`, `motion` are unused.
 
+### Design review against the captures
+
+Read from `docs/compare/monokai-side-by-side.png`, `selectors.png`,
+`tree.png` (macos-15 runs, 2026-11-02/12) and
+`docs/evidence/overlay/palette-monokai.png` (2026-11-26), with Sublime Text 4
+and Zed open on the same fixture.
+
+- **D1 — Syntax color is coarse.** On the same Rust file Sublime colors the
+  parameter `name` (orange italic), `&str` and `String` (cyan italic) and the
+  `{name}` format placeholders (purple). Lux paints most of that white.
+  `color_scheme.rs` collapses every scheme rule into ~40 buckets, keeps only
+  `foreground`, and nothing in the renderer draws italic or bold
+  (`font_style` is ignored; no crate mentions italics). Monokai, Dracula and
+  One Dark all rely on italics.
+- **D2 — Chrome typography is mixed.** The tab title, status bar and goto
+  rows are the monospace editor face; the palette is the system UI face.
+  Sublime and Zed set all chrome in the UI face and keep monospace for code.
+- **D3 — Gutter.** Line numbers are flush left against the window edge with
+  the fold arrow touching them. Sublime right-aligns numbers, pads both
+  sides, and brightens the caret line's number; Zed does the same.
+- **D4 — Indent guide on the first column** of an indented block reads as a
+  second caret (vertical bar at the start of `let` in the capture).
+- **D5 — Palette density and icons.** Rows are ~36 pt tall, so 9 rows fill
+  the card where Sublime shows 8 rows in half the height and Zed 11. Every
+  row carries a glyph (`⊢`, a white page) that encodes nothing the category
+  prefix doesn't already say. Zed adds a footer with the selected command's
+  keybinding actions.
+- **D6 — Sidebar.** Files have a 2×8 px block instead of a file-type icon;
+  folders have a pink double triangle and no folder glyph; there is no
+  header row hover/selection treatment comparable to Sublime's.
+- **D7 — Window title carries notifications.** "Untitled — Lux — Unsaved
+  recovery session available: monokai.rs" puts a transient message in the
+  title; Sublime and Zed use the title for the document only and show
+  notices in-window.
+- **D8 — Minimap** is uniform bars (see V-02); Sublime's is a readable,
+  colored miniature.
+
 ---
 
 ## Track A — Truth pass (P0)
@@ -355,6 +392,56 @@ requests; the app must use them.*
 
 ---
 
+## Track D — Visual design (P1)
+
+*Lux is judged side by side with Sublime Text. Each item closes with a new
+`docs/compare/` capture beside Sublime and Zed on the same fixture.*
+
+### D-01 — Scope selectors and font styles (fixes D1)
+- Priority: P1 · State: `OPEN`
+- Scope: map tree-sitter captures to TextMate scope names
+  (`variable.parameter`, `storage.type`, `support.type`,
+  `constant.other.placeholder`, …) per grammar; match scheme rules with real
+  scope-selector specificity instead of fixed buckets; carry `font_style`
+  (italic, bold, underline) and `background` to the renderer; load italic
+  and bold faces of the active family (synthetic oblique only as fallback).
+- Acceptance: the Monokai capture matches Sublime's colors and italics on
+  `monokai.rs` token for token.
+
+### D-02 — UI typography (fixes D2)
+- Priority: P1 · State: `OPEN`
+- Scope: tabs, status bar, sidebar, goto rows and panels use the system UI
+  face at the platform size; code, line numbers and code previews stay
+  monospace.
+
+### D-03 — Gutter layout (fixes D3, D4)
+- Priority: P1 · State: `OPEN`
+- Scope: right-aligned numbers with left/right padding, caret-line number
+  highlighted from the scheme (`gutter_foreground_highlight`), fold markers
+  in their own column shown on hover or for folded regions, git marks
+  between numbers and text; indent guides start at the first indent level
+  and use the scheme's `guide` / `active_guide` colors.
+
+### D-04 — Overlay density (fixes D5)
+- Priority: P2 · State: `OPEN`
+- Scope: row height from the UI font (≈ 1.6× line), icons only where they
+  carry information (file type, symbol kind), keybinding right-aligned and
+  dimmed; at least 12 rows visible at 1440×900.
+
+### D-05 — Sidebar icons and states (fixes D6)
+- Priority: P2 · State: `OPEN`
+- Scope: a small bundled icon set (folder open/closed, common file types,
+  generic file) tinted from the theme; hover, selection and focused-row
+  treatment from the scheme; disclosure chevrons, not triangles.
+
+### D-06 — Notices in-window (fixes D7)
+- Priority: P2 · State: `OPEN`
+- Scope: the title shows document and folder only; recovery, update and
+  error notices are a dismissible in-window banner with actions
+  (Restore / Discard).
+
+---
+
 ## Track G — Git (P1)
 
 ### G-01 — Commit and staging panel
@@ -528,8 +615,9 @@ STATUS are filled with what was verified there:
 3. L-01, L-02, L-03 done against real rust-analyzer and typescript servers.
 4. T-01, Q-02 done: no polling, no UI-thread I/O.
 5. V-01, V-02, C-01, C-02, C-04, G-01, G-02 done.
-6. X-01 done (X-02 may ship as experimental).
-7. `cargo run -p xtask` green; CHANGELOG and README promise nothing STATUS
+6. D-01, D-02, D-03 done, with fresh `docs/compare/` captures.
+7. X-01 done (X-02 may ship as experimental).
+8. `cargo run -p xtask` green; CHANGELOG and README promise nothing STATUS
    does not confirm.
 
 ## Still out of scope
