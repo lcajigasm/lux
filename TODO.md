@@ -186,7 +186,8 @@ and Zed open on the same fixture.
 - Acceptance: every "works" row links a test or an evidence capture.
 
 ### A-04 — Make LSP UI honest in the meantime
-- Priority: P0 · State: `OPEN` · Superseded by L-01 if L-01 lands first.
+- Priority: P0 · State: `DONE` · Superseded by L-01 if L-01 lands first.
+- Done by message, not by hiding: a language command with no server reports "No language server for this file" or "still starting".
 - Scope: hide LSP commands and keys whose session is absent, instead of
   failing silently; show "No language server for <lang>" in the status bar.
 
@@ -246,7 +247,8 @@ within budget on the reference machine.*
 requests; the app must use them.*
 
 ### L-01 — Wire the LSP session into the app (fixes F1)
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `IN_PROGRESS`
+- Done: session handed back and bound per document (shared `DocumentSync` per server), full-text `didChange`, `didSave`, `didClose` on last view, event-driven diagnostics (empty lists clear), UTF-16 positions, start failures reported. Left: verify against a live rust-analyzer (CI job, Q-04); `jump_to_location` still opens the file on the UI thread.
 - Scope: the spawn thread hands `(session, DocumentSync)` back through the
   existing `LspEvent` channel; the app keeps one session per (language,
   root) and routes every open buffer of that language to it; `didChange`

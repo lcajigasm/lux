@@ -70,11 +70,16 @@ impl Context {
             exited: Cell::new(false),
         }
     }
+    /// Waits until the document worker's outcome is applied. Other wakes
+    /// on the shared waker (a language server starting) are skipped.
     pub(crate) fn complete(&self, app: &mut App) {
-        self.events
-            .recv_timeout(Duration::from_secs(10))
-            .expect("worker must notify completion");
-        app.finish_document_operation(self);
+        let before = app.documents.finished;
+        while app.documents.finished == before {
+            self.events
+                .recv_timeout(Duration::from_secs(10))
+                .expect("worker must notify completion");
+            app.finish_document_operation(self);
+        }
     }
     /// Waits for a `ui_io` worker and applies its result.
     pub(crate) fn complete_io(&self, app: &mut App) {

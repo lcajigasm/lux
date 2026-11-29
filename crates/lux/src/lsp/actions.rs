@@ -9,12 +9,24 @@ use lux_platform::PlatformContext;
 use super::LspEvent;
 use crate::app::App;
 
+/// Says why a language command did nothing instead of failing silently.
+fn report_no_server(app: &mut App) {
+    let starting = app
+        .ui
+        .lsp
+        .current_url
+        .as_ref()
+        .is_some_and(|url| app.ui.lsp.bindings.pending.contains(url));
+    app.documents.message = Some(if starting {
+        "The language server is still starting".into()
+    } else {
+        "No language server for this file".into()
+    });
+    app.scheduler.invalidate_all();
+}
+
 pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
-    let primary_head = app.cursors.primary().head;
-    let lsp_pos = Position {
-        line: primary_head.line as u32,
-        character: primary_head.column as u32,
-    };
+    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
     if let Some(doc_path) = app.documents.active_entry().and_then(|e| e.path.as_ref())
         && app.ui.settings.is_settings_path(doc_path)
@@ -27,14 +39,14 @@ pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
         }
     }
 
-    let Some(session) = &app.ui.lsp.current_session else {
+    let Some(session) = app.ui.lsp.session() else {
+        report_no_server(app);
         return;
     };
     let Some(url) = &app.ui.lsp.current_url else {
         return;
     };
 
-    let session = session.clone();
     let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
@@ -53,20 +65,16 @@ pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
 }
 
 pub(crate) fn request_hover(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = &app.ui.lsp.current_session else {
+    let Some(session) = app.ui.lsp.session() else {
+        report_no_server(app);
         return;
     };
     let Some(url) = &app.ui.lsp.current_url else {
         return;
     };
 
-    let primary_head = app.cursors.primary().head;
-    let lsp_pos = Position {
-        line: primary_head.line as u32,
-        character: primary_head.column as u32,
-    };
+    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let session = session.clone();
     let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
@@ -86,20 +94,16 @@ pub(crate) fn request_hover(app: &mut App, ctx: &dyn PlatformContext) {
 }
 
 pub(crate) fn goto_definition(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = &app.ui.lsp.current_session else {
+    let Some(session) = app.ui.lsp.session() else {
+        report_no_server(app);
         return;
     };
     let Some(url) = &app.ui.lsp.current_url else {
         return;
     };
 
-    let primary_head = app.cursors.primary().head;
-    let lsp_pos = Position {
-        line: primary_head.line as u32,
-        character: primary_head.column as u32,
-    };
+    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let session = session.clone();
     let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
@@ -118,20 +122,16 @@ pub(crate) fn goto_definition(app: &mut App, ctx: &dyn PlatformContext) {
 }
 
 pub(crate) fn find_references(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = &app.ui.lsp.current_session else {
+    let Some(session) = app.ui.lsp.session() else {
+        report_no_server(app);
         return;
     };
     let Some(url) = &app.ui.lsp.current_url else {
         return;
     };
 
-    let primary_head = app.cursors.primary().head;
-    let lsp_pos = Position {
-        line: primary_head.line as u32,
-        character: primary_head.column as u32,
-    };
+    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let session = session.clone();
     let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
@@ -150,14 +150,14 @@ pub(crate) fn find_references(app: &mut App, ctx: &dyn PlatformContext) {
 }
 
 pub(crate) fn format_document(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = &app.ui.lsp.current_session else {
+    let Some(session) = app.ui.lsp.session() else {
+        report_no_server(app);
         return;
     };
     let Some(url) = &app.ui.lsp.current_url else {
         return;
     };
 
-    let session = session.clone();
     let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();

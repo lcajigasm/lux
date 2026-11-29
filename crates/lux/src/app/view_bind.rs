@@ -113,6 +113,15 @@ pub(crate) fn forget(app: &mut App, buffer_id: u64, path: Option<&Path>) {
         if app.ui.lsp.current_url.as_ref() == Some(&url) {
             app.ui.lsp.current_url = None;
         }
+        // A cloned view of the same file keeps the server document open.
+        let still_shown = app
+            .documents
+            .entries
+            .iter()
+            .any(|entry| entry.path.as_deref() == Some(path));
+        if !still_shown {
+            crate::lsp::close_document(app, &url);
+        }
     }
     for pane in &mut app.ui.split.panes {
         if app.documents.buffer_id_for_tab(pane.tab_id) == Some(buffer_id) {

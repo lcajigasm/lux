@@ -2,6 +2,7 @@
 //! Powered by `lux-lsp` (`async-lsp`-backed, zero UI thread blocking).
 
 mod actions;
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -9,13 +10,12 @@ pub(crate) use actions::{
     find_references, format_document, goto_definition, jump_to_location, request_hover,
 };
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
-use std::thread;
 
 use lux_lsp::async_lsp::lsp_types::{
-    CompletionItem, DiagnosticSeverity, Location, Position, Range, TextEdit, Url,
+    CompletionItem, Diagnostic, DiagnosticSeverity, Location, Position, Range, TextEdit, Url,
 };
 use lux_lsp::{DocumentSync, ServerRegistry, ServerSession};
 use lux_platform::event::{ElementState, KeyEvent};
@@ -29,6 +29,33 @@ pub(crate) struct DiagnosticItem {
     pub(crate) range: Range,
     pub(crate) severity: Option<DiagnosticSeverity>,
     pub(crate) message: String,
+}
+
+impl From<&Diagnostic> for DiagnosticItem {
+    fn from(diagnostic: &Diagnostic) -> Self {
+        Self {
+            range: diagnostic.range,
+            severity: diagnostic.severity,
+            message: diagnostic.message.clone(),
+        }
+    }
+}
+
+/// `head` as an LSP position: line, and the column in UTF-16 code units
+/// (the spec's default encoding), not graphemes or chars.
+pub(crate) fn lsp_position(
+    buffer: &lux_core::buffer::Buffer,
+    head: lux_core::position::Position,
+) -> Position {
+    let rope = buffer.rope();
+    let char_idx = head.char.min(rope.len_chars());
+    let line = rope.char_to_line(char_idx);
+    let line_start = rope.line_to_char(line);
+    let character = rope.char_to_utf16_cu(char_idx) - rope.char_to_utf16_cu(line_start);
+    Position {
+        line: line as u32,
+        character: character as u32,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +92,15 @@ pub(crate) struct ProblemsPanelState {
 }
 
 pub(crate) enum LspEvent {
+    /// The server for `url` is running and the document is open there.
+    SessionReady {
+        url: Url,
+        binding: session::Binding,
+    },
+    SessionFailed {
+        url: Url,
+        message: String,
+    },
     DiagnosticsUpdated {
         url: Url,
         diagnostics: Vec<DiagnosticItem>,
@@ -88,8 +124,8 @@ pub(crate) enum LspEvent {
 
 pub(crate) struct LspState {
     pub(crate) registry: Arc<ServerRegistry>,
-    pub(crate) sync: Option<Arc<DocumentSync>>,
-    pub(crate) current_session: Option<Arc<ServerSession>>,
+    /// Open documents and the servers they are bound to.
+    pub(crate) bindings: session::Bindings,
     pub(crate) current_url: Option<Url>,
     pub(crate) diagnostics: Vec<DiagnosticItem>,
     /// Buffer the painted `diagnostics` belong to. `None` is not a buffer.
@@ -100,7 +136,6 @@ pub(crate) struct LspState {
     pub(crate) problems: ProblemsPanelState,
     pub(crate) sender: Sender<LspEvent>,
     pub(crate) receiver: Receiver<LspEvent>,
-    pub(crate) active_sync_sessions: Arc<Mutex<Vec<Arc<ServerSession>>>>,
 }
 
 impl Default for LspState {
@@ -114,8 +149,7 @@ impl LspState {
         let (sender, receiver) = channel();
         Self {
             registry: Arc::new(ServerRegistry::new()),
-            sync: None,
-            current_session: None,
+            bindings: session::Bindings::default(),
             current_url: None,
             diagnostics: Vec::new(),
             diagnostics_for: None,
@@ -125,8 +159,19 @@ impl LspState {
             problems: ProblemsPanelState::default(),
             sender,
             receiver,
-            active_sync_sessions: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// The server the active document is bound to, once it is running.
+    pub(crate) fn session(&self) -> Option<Arc<ServerSession>> {
+        let url = self.current_url.as_ref()?;
+        Some(Arc::clone(&self.bindings.get(url)?.session))
+    }
+
+    /// The change channel for the active document, once it is open.
+    pub(crate) fn sync(&self) -> Option<Arc<DocumentSync>> {
+        let url = self.current_url.as_ref()?;
+        Some(Arc::clone(&self.bindings.get(url)?.sync))
     }
 
     #[allow(dead_code)]
@@ -213,8 +258,6 @@ pub(crate) fn sync_opened_document(app: &mut App, ctx: &dyn PlatformContext) {
         return;
     };
     if app.buffer.is_huge_file_mode() {
-        app.ui.lsp.current_session = None;
-        app.ui.lsp.sync = None;
         app.ui.lsp.current_url = None;
         app.ui.lsp.diagnostics.clear();
         return;
@@ -237,9 +280,7 @@ pub(crate) fn sync_document_open(
         crate::settings::SettingsState::validate_buffer(app, path, text);
     }
 
-    let Some(lang) = lsp_language_for_path(path) else {
-        app.ui.lsp.current_session = None;
-        app.ui.lsp.sync = None;
+    let Some(language) = lsp_language_for_path(path) else {
         app.ui.lsp.current_url = None;
         if !app.ui.settings.is_settings_path(path) {
             app.ui.lsp.diagnostics.clear();
@@ -251,115 +292,59 @@ pub(crate) fn sync_document_open(
         return;
     };
     app.ui.lsp.current_url = Some(url.clone());
+    let bindings = &mut app.ui.lsp.bindings;
+    if bindings.get(&url).is_some() || !bindings.pending.insert(url.clone()) {
+        // Already open there, or its server is still starting.
+        return;
+    }
 
-    let root = app
+    let workspace = app
         .ui
         .sidebar
         .as_ref()
-        .and_then(|s| s.workspace_root.clone())
-        .or_else(|| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
+        .and_then(|s| s.workspace_root.clone());
+    session::spawn_open(session::OpenRequest {
+        registry: Arc::clone(&app.ui.lsp.registry),
+        servers: Arc::clone(&app.ui.lsp.bindings.servers),
+        sender: app.ui.lsp.sender.clone(),
+        wake: ctx.background_waker(),
+        language,
+        root: session::project_root(workspace.as_deref(), path),
+        url,
+        text: text.to_string(),
+    });
+}
 
-    let registry = app.ui.lsp.registry.clone();
-    let sender = app.ui.lsp.sender.clone();
-    let waker = ctx.background_waker();
-    let text = text.to_string();
-    let active_sync_sessions = app.ui.lsp.active_sync_sessions.clone();
-
-    thread::Builder::new()
-        .name("lux-lsp-spawn".into())
-        .spawn(move || {
-            let session = lux_lsp::block_on(registry.get_or_start(lang, &root));
-            let Ok(session) = session else {
-                return;
-            };
-
-            let sync = DocumentSync::new(session.clone());
-            let _ = sync.open(url.clone(), lang, text);
-
-            let mut sessions = active_sync_sessions.lock().unwrap();
-            if !sessions.iter().any(|s| Arc::ptr_eq(s, &session)) {
-                sessions.push(session.clone());
-
-                let sess_clone = session.clone();
-                let sender_clone = sender.clone();
-                let waker_clone = waker.clone();
-                thread::Builder::new()
-                    .name("lux-lsp-diagnostics".into())
-                    .spawn(move || {
-                        loop {
-                            thread::sleep(std::time::Duration::from_millis(150));
-                            let diags = lux_lsp::Diagnostics::new(sess_clone.clone()).all();
-                            let mut by_url: std::collections::HashMap<Url, Vec<DiagnosticItem>> =
-                                std::collections::HashMap::new();
-                            for (doc_url, d) in diags {
-                                by_url.entry(doc_url).or_default().push(DiagnosticItem {
-                                    range: d.range,
-                                    severity: d.severity,
-                                    message: d.message,
-                                });
-                            }
-                            for (doc_url, items) in by_url {
-                                if sender_clone
-                                    .send(LspEvent::DiagnosticsUpdated {
-                                        url: doc_url,
-                                        diagnostics: items,
-                                    })
-                                    .is_ok()
-                                {
-                                    waker_clone();
-                                }
-                            }
-                            if sess_clone.is_terminal() {
-                                break;
-                            }
-                        }
-                    })
-                    .ok();
-            }
-        })
-        .ok();
+/// Sends `didClose` for a document whose last view closed.
+pub(crate) fn close_document(app: &mut App, url: &Url) {
+    app.ui.lsp.bindings.close(url);
 }
 
 pub(crate) fn sync_document_change(app: &mut App, path: &Path, text: &str) {
     if app.ui.settings.is_settings_path(path) {
         crate::settings::SettingsState::validate_buffer(app, path, text);
     }
-    let Some(sync) = &app.ui.lsp.sync else {
-        return;
-    };
     let Ok(url) = Url::from_file_path(path) else {
         return;
     };
-    let _ = sync.change(
-        &url,
-        vec![lux_lsp::TextEdit {
-            range: Range {
-                start: Position {
-                    line: 0,
-                    character: 0,
-                },
-                end: Position {
-                    line: u32::MAX,
-                    character: u32::MAX,
-                },
-            },
-            new_text: text.to_string(),
-        }],
-    );
+    let Some(binding) = app.ui.lsp.bindings.get(&url) else {
+        return;
+    };
+    // One full-content change: valid whatever sync kind the server chose.
+    // Sending ranges straight from the edit transaction is TODO.md B-02.
+    let _ = binding.sync.replace_all(&url, text.to_string());
 }
 
 pub(crate) fn sync_document_save(app: &mut App, path: &Path) {
     if app.ui.settings.is_settings_path(path) {
         crate::settings::reload_user_settings(app);
     }
-    let Some(sync) = &app.ui.lsp.sync else {
-        return;
-    };
     let Ok(url) = Url::from_file_path(path) else {
         return;
     };
-    let _ = sync.save(&url);
+    if let Some(binding) = app.ui.lsp.bindings.get(&url) {
+        let _ = binding.sync.save(&url);
+    }
 }
 
 pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
@@ -367,6 +352,36 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
 
     while let Ok(event) = app.ui.lsp.receiver.try_recv() {
         match event {
+            LspEvent::SessionReady { url, binding } => {
+                app.ui.lsp.bindings.pending.remove(&url);
+                let still_open = app.documents.entries.iter().any(|entry| {
+                    entry
+                        .path
+                        .as_ref()
+                        .and_then(|path| Url::from_file_path(path).ok())
+                        .as_ref()
+                        == Some(&url)
+                });
+                if !still_open {
+                    let _ = binding.sync.close(&url);
+                    continue;
+                }
+                app.ui
+                    .lsp
+                    .bindings
+                    .open
+                    .insert(url.clone(), binding.clone());
+                // Edits typed while the server started were not sent.
+                if app.ui.lsp.current_url.as_ref() == Some(&url) {
+                    let _ = binding.sync.replace_all(&url, app.buffer.text());
+                }
+                needs_redraw = true;
+            }
+            LspEvent::SessionFailed { url, message } => {
+                app.ui.lsp.bindings.pending.remove(&url);
+                app.documents.message = Some(message);
+                needs_redraw = true;
+            }
             LspEvent::DiagnosticsUpdated { url, diagnostics } => {
                 let owner = app.documents.entries.iter().find_map(|entry| {
                     let entry_url = entry

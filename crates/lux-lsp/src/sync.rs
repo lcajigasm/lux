@@ -576,5 +576,7 @@ mod tests {
 }
 
 /// End-to-end tests against a real `rust-analyzer` -- see `sync/real_server.rs`.
+mod replace;
+
 #[cfg(test)]
 mod real_server;

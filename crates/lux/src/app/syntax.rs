@@ -279,7 +279,7 @@ impl App {
         });
 
         if let Some(path) = self.documents.path.clone()
-            && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync.is_some())
+            && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync().is_some())
         {
             crate::lsp::sync_document_change(self, &path, &self.buffer.text());
         }
@@ -304,7 +304,7 @@ impl App {
         self.poll_syntax_highlighter();
 
         if let Some(path) = self.documents.path.clone()
-            && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync.is_some())
+            && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync().is_some())
         {
             crate::lsp::sync_document_change(self, &path, &self.buffer.text());
         }

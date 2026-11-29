@@ -202,6 +202,32 @@ async fn incremental_change_is_reflected_by_the_server() {
 
 #[ignore = "requires a real language server on PATH -- not installed in CI, run manually"]
 #[tokio::test]
+async fn replace_all_is_reflected_by_an_incremental_server() {
+    let root = rust_project_root();
+    let session = running_session(root.path()).await;
+    let sync = DocumentSync::new(session.clone());
+    let uri = lib_rs_uri(root.path());
+    sync.open(uri.clone(), "rust", "pub fn one() -> i32 { 1 }\n".into())
+        .expect("didOpen should succeed");
+    sync.replace_all(&uri, "pub fn three() -> i32 { 3 }\n".into())
+        .expect("didChange should succeed");
+    let mut socket = session.socket().expect("session should still be connected");
+    let hover = hover_markup(
+        &mut socket,
+        &uri,
+        Position {
+            line: 0,
+            character: 8,
+        },
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(hover.contains("fn three"), "got: {hover}");
+    session.stop().await;
+}
+
+#[ignore = "requires a real language server on PATH -- not installed in CI, run manually"]
+#[tokio::test]
 async fn save_and_close_round_trip_and_close_forbids_further_use() {
     let root = rust_project_root();
     let session = running_session(root.path()).await;

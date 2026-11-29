@@ -1973,14 +1973,31 @@ resolution (unchanged from the prior loop's note).
 | Capability | macOS | Windows | Linux | iPadOS/iOS | Android |
 |---|---|---|---|---|---|
 | Server lifecycle management | implemented | not-started | not-started | excluded (no child processes on iOS — ADR 0006) | not-started |
-| Incremental document sync | implemented | not-started | not-started | excluded | not-started |
+| Document sync | partial (full text per edit; ranges are TODO.md B-02) | not-started | not-started | excluded | not-started |
 | Diagnostics panel | implemented | not-started | not-started | excluded | not-started |
-| Autocomplete | implemented | not-started | not-started | excluded | not-started |
-| Navigation (definition/references/symbols) | implemented | not-started | not-started | excluded | not-started |
-| Hover / signature help / inlay hints | implemented | not-started | not-started | excluded | not-started |
-| Code actions + `WorkspaceEdit` | implemented | not-started | not-started | excluded | not-started |
-| Cross-file rename | implemented | not-started | not-started | excluded | not-started |
-| Formatting | implemented | not-started | not-started | excluded | not-started |
+| Autocomplete | partial (Ctrl+Space only; prefix not replaced — L-02) | not-started | not-started | excluded | not-started |
+| Navigation (definition/references/symbols) | partial (jumps to the first result — L-03) | not-started | not-started | excluded | not-started |
+| Hover / signature help / inlay hints | partial (hover only in the app) | not-started | not-started | excluded | not-started |
+| Code actions + `WorkspaceEdit` | not-started in the app (in `lux-lsp` only) | not-started | not-started | excluded | not-started |
+| Cross-file rename | not-started in the app (in `lux-lsp` only) | not-started | not-started | excluded | not-started |
+| Formatting | partial (replaces the buffer outside undo — L-03) | not-started | not-started | excluded | not-started |
+
+**Correction (2026-11-29)**: until this date the app dropped the server
+session after `didOpen`, so completion, hover, definition, references and
+format returned without doing anything, and no `didChange` or `didSave` was
+sent. Now a worker starts the server and hands the session back
+(`LspEvent::SessionReady`); every open document of a language and root is
+bound to one shared `DocumentSync`; each edit sends the full text as a
+range-less change (valid for incremental and full servers, unlike the old
+`0..u32::MAX` range); the last view closing sends `didClose`; diagnostics
+arrive through `lux-lsp`'s watch channel instead of a 150 ms sleep loop, and
+a fixed file's empty list now clears its squiggles; caret positions are sent
+in UTF-16 code units. A command with no server says "No language server for
+this file" (or "still starting"). Tests: `lux::lsp::tests` (binding,
+closed-document, failed start, UTF-16, no-server message) and the ignored
+real-server test `replace_all_is_reflected_by_an_incremental_server`. Not yet
+verified against a live rust-analyzer in the running app: none is installed
+on the machine that made this change.
 
 **Scope note (`lux-lsp` server management — discovery, launch, capability
 handshake, clean shutdown, crash restart, one server per language+root, and
