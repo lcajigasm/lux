@@ -117,7 +117,8 @@ not by a date.
 *Nothing else ships until the UI stops lying. Small, fast items.*
 
 ### A-01 — Remove or flag every simulated surface
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `IN_PROGRESS`
+- Done: git identity from config + message prompt, honest importers, JetBrains importer, locale switches and fake Run Project Task removed. Left: plugin sample install from the bundle (X-01).
 - Scope:
   - `Git: Commit Staged Changes`: remove until A-01b/G-01 gives it a real
     message prompt and the identity from git config (`user.name`,
@@ -132,7 +133,7 @@ not by a date.
   command whose handler ignores its input. A test per removed fallback.
 
 ### A-02 — `experimental.*` flag infrastructure
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `DONE`
 - Scope: a typed `experimental` settings section in `lux-config`; palette,
   menu and keymap entries can declare a required flag and are hidden when it
   is off; `docs/STATUS.md` "Experimental" lists each flag.
@@ -445,7 +446,8 @@ requests; the app must use them.*
 ## Track X — Extensions (P1/P2)
 
 ### X-01 — Flag the plugin host (fixes F2 for now)
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `IN_PROGRESS`
+- Done: every `plugin.*` command behind `experimental.plugins`; STATUS corrected. Left: sample install reads bundle resources on a worker.
 - Scope: every plugin command behind `experimental.plugins`; sample install
   reads from the app bundle resources, on a worker; STATUS downgraded.
 
