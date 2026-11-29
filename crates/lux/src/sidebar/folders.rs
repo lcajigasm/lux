@@ -320,7 +320,6 @@ fn detach_closed_repo(app: &mut crate::app::App, closed: &std::path::Path) {
     app.ui.git.active_popup = None;
     app.ui.git.conflict_blocks.clear();
     app.ui.git.branch_picker = None;
-    app.ui.git.commit_message.clear();
     crate::git::new_gutter_context(app);
     app.ui.git.folder_epoch = app.ui.git.folder_epoch.wrapping_add(1);
 }

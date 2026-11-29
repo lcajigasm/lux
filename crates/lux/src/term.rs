@@ -175,7 +175,9 @@ impl TerminalState {
         }
     }
 
-    /// Starts a project task command in the TaskPanel.
+    /// Starts a project task command in the TaskPanel (tests; builds use
+    /// [`Self::run_task_with`]).
+    #[cfg(test)]
     pub(crate) fn run_task(
         &mut self,
         name: &str,

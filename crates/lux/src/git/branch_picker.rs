@@ -1,6 +1,9 @@
 //! Local branch list. The status bar and `Git: Switch Branch` open it.
 //! Enter on a name checks that branch out. Enter on the create row adds
 //! a branch at the current commit and leaves the worktree as it is.
+//!
+//! `Git: Commit Staged Changes` opens the same card as a one-line prompt:
+//! the field is the commit message and Enter commits the index.
 
 use lux_platform::event::KeyEvent;
 use lux_platform::{Key, NamedKey};
@@ -13,11 +16,13 @@ pub(crate) struct BranchPicker {
     names: Vec<String>,
     pub(crate) selected_index: usize,
     creating: bool,
+    committing: bool,
 }
 
 enum Row {
     Create,
     Branch(String),
+    Commit,
 }
 
 impl BranchPicker {
@@ -27,6 +32,23 @@ impl BranchPicker {
             names,
             selected_index: 0,
             creating,
+            committing: false,
+        }
+    }
+
+    /// The commit-message prompt: one row, no branch names.
+    pub(crate) fn commit_prompt() -> Self {
+        Self {
+            committing: true,
+            ..Self::new(Vec::new(), false)
+        }
+    }
+
+    pub(crate) fn placeholder(&self) -> &'static str {
+        if self.committing {
+            "Commit message for the staged changes…"
+        } else {
+            "Select or create a branch…"
         }
     }
 
@@ -46,6 +68,7 @@ impl BranchPicker {
             .into_iter()
             .map(|row| match row {
                 Row::Create => (self.create_label(), Vec::new()),
+                Row::Commit => (self.commit_label(), Vec::new()),
                 Row::Branch(name) => {
                     let hits = lux_search::fuzzy::substring_span(&name, query)
                         .into_iter()
@@ -57,6 +80,9 @@ impl BranchPicker {
     }
 
     fn row_kinds(&self) -> Vec<Row> {
+        if self.committing {
+            return vec![Row::Commit];
+        }
         let query = self.query.text().trim();
         let mut rows = Vec::new();
         let exact = self.names.iter().any(|name| name == query);
@@ -70,6 +96,15 @@ impl BranchPicker {
             }
         }
         rows
+    }
+
+    fn commit_label(&self) -> String {
+        let message = self.query.text().trim();
+        if message.is_empty() {
+            "Type a commit message".into()
+        } else {
+            format!("Commit staged changes: {message}")
+        }
     }
 
     fn create_label(&self) -> String {
@@ -211,6 +246,12 @@ fn close(app: &mut crate::app::App) {
     app.scheduler.invalidate_all();
 }
 
+enum Choice {
+    Create(String),
+    Switch(String),
+    Commit(String),
+}
+
 fn confirm(app: &mut crate::app::App) {
     let choice = {
         let Some(picker) = app.ui.git.branch_picker.as_ref() else {
@@ -219,26 +260,78 @@ fn confirm(app: &mut crate::app::App) {
         let rows = picker.row_kinds();
         let row = rows.get(picker.selected_index);
         match row {
-            Some(Row::Branch(name)) => Some(Err(name.clone())),
+            Some(Row::Commit) => {
+                let message = picker.query.text().trim().to_string();
+                Some(Choice::Commit(message))
+            }
+            Some(Row::Branch(name)) => Some(Choice::Switch(name.clone())),
             Some(Row::Create) => {
                 let name = picker.query.text().trim().to_string();
                 if name.is_empty() {
                     None
                 } else {
-                    Some(Ok(name))
+                    Some(Choice::Create(name))
                 }
             }
             None => None,
         }
     };
+    if matches!(&choice, Some(Choice::Commit(message)) if message.is_empty()) {
+        // Keep the prompt open: an empty message is never committed.
+        app.ui.announcement = Some("Type a commit message".into());
+        app.scheduler.invalidate_all();
+        return;
+    }
     app.ui.git.branch_picker = None;
     crate::focus::focus_editor(app);
     match choice {
-        Some(Ok(name)) => super::job::request_create_branch(app, name),
-        Some(Err(name)) => super::job::request_switch_branch(app, name),
+        Some(Choice::Create(name)) => super::job::request_create_branch(app, name),
+        Some(Choice::Switch(name)) => super::job::request_switch_branch(app, name),
+        Some(Choice::Commit(message)) => super::job::request_commit(app, message),
         None => {
             app.ui.announcement = Some("Type a branch name".into());
             app.scheduler.invalidate_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BranchPicker;
+
+    #[test]
+    fn commit_prompt_has_one_row_that_echoes_the_message() {
+        let mut picker = BranchPicker::commit_prompt();
+        assert_eq!(picker.rows(), vec!["Type a commit message".to_string()]);
+        picker.query.push_str("Fix the gutter");
+        assert_eq!(
+            picker.rows(),
+            vec!["Commit staged changes: Fix the gutter".to_string()]
+        );
+        assert_eq!(
+            picker.placeholder(),
+            "Commit message for the staged changes…"
+        );
+    }
+
+    #[test]
+    fn branch_picker_keeps_its_branch_placeholder() {
+        let picker = BranchPicker::new(vec!["main".into()], false);
+        assert_eq!(picker.placeholder(), "Select or create a branch…");
+        assert!(picker.rows().contains(&"main".to_string()));
+    }
+
+    #[test]
+    fn enter_on_an_empty_commit_message_keeps_the_prompt_open() {
+        let mut app = crate::app::App::new(
+            include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec(),
+        );
+        super::super::open_commit_prompt(&mut app);
+        super::confirm(&mut app);
+        assert!(app.ui.git.branch_picker.is_some());
+        assert_eq!(
+            app.ui.announcement.as_deref(),
+            Some("Type a commit message")
+        );
     }
 }

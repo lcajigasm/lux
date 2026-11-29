@@ -158,8 +158,6 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "View: Toggle Line Ending (LF/CRLF)",
             "View",
         ),
-        ("view.locale_en", "View: Switch Language to English", "View"),
-        ("view.locale_es", "View: Switch Language to Spanish", "View"),
         (
             "view.toggle_indentation",
             "View: Toggle Indentation (Spaces/Tabs)",
@@ -263,11 +261,6 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
         (
             "terminal.close",
             "Terminal: Close Current Terminal",
-            "Terminal",
-        ),
-        (
-            "terminal.run_task",
-            "Terminal: Run Project Task",
             "Terminal",
         ),
         (

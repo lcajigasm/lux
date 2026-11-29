@@ -24,9 +24,8 @@ pub(crate) mod snapshot;
 pub(crate) use branch_picker::handle_branch_picker_key;
 pub(crate) use job::new_gutter_context;
 pub(crate) use job::{
-    poll, register_waker, request_blame, request_branch_list, request_commit, request_diff,
-    request_history, request_stage_cursor_hunk, request_stage_file, request_status,
-    request_unstage_cursor_hunk,
+    poll, register_waker, request_blame, request_branch_list, request_diff, request_history,
+    request_stage_cursor_hunk, request_stage_file, request_status, request_unstage_cursor_hunk,
 };
 pub(crate) use live::{note_disk_changes, note_edit, note_folder};
 pub(crate) use marks::{git_marks_label, publish_git_marks};
@@ -72,8 +71,6 @@ pub(crate) struct GitState {
     pub(crate) selected_file_index: usize,
     pub(crate) active_popup: Option<GutterHunkPopup>,
     pub(crate) conflict_blocks: Vec<ConflictMarkerBlock>,
-    pub(crate) commit_message: String,
-    pub(crate) source_control_visible: bool,
     pub(crate) branch_picker: Option<branch_picker::BranchPicker>,
     /// First gutter generation of the current document. Results from an
     /// older one belong to another tab or a discarded refresh.
@@ -114,6 +111,12 @@ pub(crate) fn head_label(repo: &lux_git::gix::Repository) -> Option<String> {
 
 pub(crate) fn open_branch_picker(app: &mut App, names: Vec<String>, creating: bool) {
     app.ui.git.branch_picker = Some(branch_picker::BranchPicker::new(names, creating));
+    app.scheduler.invalidate_all();
+}
+
+/// Opens the commit-message prompt over the editor.
+pub(crate) fn open_commit_prompt(app: &mut App) {
+    app.ui.git.branch_picker = Some(branch_picker::BranchPicker::commit_prompt());
     app.scheduler.invalidate_all();
 }
 

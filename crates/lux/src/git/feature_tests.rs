@@ -12,7 +12,12 @@ use crate::app::App;
 
 fn note_repo() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let repo = lux_git::gix::init(dir.path()).expect("init");
+    lux_git::gix::init(dir.path()).expect("init");
+    let config = dir.path().join(".git/config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("[user]\n\tname = Ada Lovelace\n\temail = ada@example.org\n");
+    std::fs::write(&config, text).unwrap();
+    let repo = lux_git::gix::open(dir.path()).expect("reopen");
     let file = dir.path().join("note.txt");
     std::fs::write(&file, "alpha\n").unwrap();
     lux_git::staging::stage(&repo, Path::new("note.txt")).unwrap();
@@ -94,6 +99,16 @@ fn commit_writes_the_message() {
     let message = commit.message().unwrap();
     let title = std::str::from_utf8(message.title).unwrap_or("");
     assert!(title.starts_with("second"), "{title}");
+    let author = commit.author().unwrap();
+    assert_eq!(author.name, "Ada Lovelace");
+    assert_eq!(author.email, "ada@example.org");
+}
+
+#[test]
+fn commit_refuses_an_empty_message() {
+    let (dir, _file) = note_repo();
+    let error = snapshot::commit_index(dir.path(), "  \n").unwrap_err();
+    assert!(error.contains("empty"), "{error}");
 }
 
 #[test]
