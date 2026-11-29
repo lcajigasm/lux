@@ -14,6 +14,7 @@
 pub mod build_system;
 pub mod completion;
 pub mod editorconfig;
+pub mod experimental;
 pub mod font_settings;
 pub mod gitattributes;
 pub mod import;

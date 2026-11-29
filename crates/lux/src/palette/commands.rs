@@ -5,6 +5,14 @@ use lux_platform::PlatformContext;
 use crate::app::App;
 
 pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_id: &str) {
+    // Keys, menus and macros reach here without the palette's filter.
+    if let Some(flag) = lux_config::experimental::flag_for_command(command_id)
+        && !app.ui.settings.experimental_flags().contains(&flag.key)
+    {
+        app.ui.announcement = Some(format!("{command_id} needs \"{}\": true", flag.key));
+        app.scheduler.invalidate_all();
+        return;
+    }
     match command_id {
         "file.new" => app.request_document(ctx, crate::document::Request::New),
         "file.new_window" => crate::menu::file::open_new_window(app),

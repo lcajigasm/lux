@@ -127,9 +127,9 @@ The `.deb` depends on `libfontconfig1` and `libegl1` (the GPU loader the Linux b
 - **Integrated PTY Terminal (`lux-term`)**: Native terminal panel (`Cmd+\``) with ANSI 256/truecolor support, multiple named shell tabs, background tasks panel with cancellation, and clickable compiler error jump links.
 - **Build System Runner**: Build (`Cmd+B`), Build With... (`Cmd+Shift+B`), automatic detection for Cargo, `package.json`, and custom build definitions, streaming output, and error navigation (`F4`/`Shift+F4`).
 - **Sandboxed WASM Plugins (`lux-plugin`)**: Wasmtime Component Model host with fuel consumption caps, memory quotas, and explicit user permission prompts.
-- **Accessibility & i18n**: AccessKit node hierarchy with VoiceOver live announcer (`ANNOUNCER_ID`), F6 focus ring navigation, and complete English/Spanish localization.
+- **Accessibility & i18n**: AccessKit node hierarchy with VoiceOver live announcer (`ANNOUNCER_ID`), and F6 focus ring navigation. The UI is English-only.
 - **Workspace Projects**: `.sublime-project` and `.lux-project` multi-root workspace support with Quick Switch Project (`Cmd+Ctrl+P`).
-- **Settings Importers**: Layered JSONC configuration (`~/.config/lux/config.jsonc`) with hot-reload and one-click import from VS Code, Sublime Text 3, and JetBrains.
+- **Settings Importers**: Layered JSONC configuration (`~/.config/lux/config.jsonc`) with hot-reload and import from your VS Code or Sublime Text user settings file.
 
 ---
 

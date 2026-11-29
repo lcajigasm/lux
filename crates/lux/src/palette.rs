@@ -14,6 +14,8 @@ pub(crate) struct CommandPaletteState {
     pub(crate) motion: crate::overlay_motion::OverlayMotion,
     /// Set while the palette asks for text instead of a command.
     pub(crate) prompt: Option<PalettePrompt>,
+    /// `experimental.*` flags that were on when the palette opened.
+    pub(crate) experimental: Vec<&'static str>,
 }
 
 impl Default for CommandPaletteState {
@@ -33,6 +35,7 @@ impl CommandPaletteState {
             shortcuts: HashMap::new(),
             motion: crate::overlay_motion::OverlayMotion::open(),
             prompt: None,
+            experimental: Vec::new(),
         }
     }
 
@@ -41,7 +44,14 @@ impl CommandPaletteState {
         if self.prompt.is_some() {
             return Vec::new();
         }
-        self.registry.search(&self.query, ctx)
+        if self.experimental.is_empty() {
+            return self.registry.search(&self.query, ctx);
+        }
+        let mut ctx = ctx.clone();
+        for flag in &self.experimental {
+            ctx.set(*flag, true);
+        }
+        self.registry.search(&self.query, &ctx)
     }
 
     /// The hint shown in the empty query field.
@@ -260,6 +270,45 @@ mod tests {
             .expect("Color Theme matches `th`");
         let spans = lux_search::fuzzy::char_spans(&theme.command.title, &theme.indices);
         assert_eq!(spans, vec![6..7, 7..8], "{spans:?}");
+    }
+
+    fn plugin_ids(palette: &CommandPaletteState) -> Vec<String> {
+        palette
+            .results(&Context::new())
+            .iter()
+            .map(|entry| entry.command.id.clone())
+            .filter(|id| id.starts_with("plugin."))
+            .collect()
+    }
+
+    #[test]
+    fn plugin_commands_are_listed_only_with_the_experimental_flag() {
+        let mut palette = CommandPaletteState::new();
+        palette.query = crate::field::QueryField::from_text("plugin");
+        assert!(plugin_ids(&palette).is_empty());
+        palette.experimental = vec!["experimental.plugins"];
+        assert!(
+            plugin_ids(&palette).contains(&"plugin.run_echo".to_string()),
+            "{:?}",
+            plugin_ids(&palette)
+        );
+    }
+
+    #[test]
+    fn a_flagged_command_does_not_run_while_the_flag_is_off() {
+        let font = include_bytes!("../../lux-render/tests/fixtures/ahem.ttf").to_vec();
+        let mut app = crate::app::App::new(font);
+        let ctx = crate::document::tests::Context::new(
+            None,
+            None,
+            lux_platform::dialog::SaveDecision::Cancel,
+        );
+        commands::execute_command(&mut app, &ctx, "plugin.run_echo");
+        let announcement = app.ui.announcement.clone().unwrap_or_default();
+        assert!(
+            announcement.contains("experimental.plugins"),
+            "{announcement}"
+        );
     }
 
     #[test]

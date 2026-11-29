@@ -107,6 +107,12 @@ pub const PROPERTIES: &[PropertySchema] = &[
         kind: PropertyKind::Enum(&["corner", "classic"]),
         description: "Dock icon. corner is the default. classic is the previous icon.",
     },
+    PropertySchema {
+        key: "experimental.plugins",
+        kind: PropertyKind::Boolean,
+        description: "Experimental: show the WASM plugin commands. The plugin host \
+                      exposes no editor API yet. Off by default.",
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static PropertySchema> {

@@ -43,7 +43,8 @@ pub(crate) const DEFAULT_SETTINGS_JSON: &str = r#"{
   "editor.distractionFreeColumnWidth": 80,
   "workbench.colorTheme": "monokai",
   "workbench.keymap": "sublime",
-  "workbench.icon": "corner"
+  "workbench.icon": "corner",
+  "experimental.plugins": false
 }"#;
 
 pub(crate) fn default_settings_dir() -> PathBuf {
@@ -144,6 +145,12 @@ impl SettingsState {
             }
         }
         reloaded
+    }
+
+    /// The `experimental.*` flags switched on in the resolved settings.
+    pub(crate) fn experimental_flags(&self) -> Vec<&'static str> {
+        let config = self.config.lock().unwrap();
+        lux_config::experimental::enabled(config.resolved())
     }
 
     #[cfg(test)]

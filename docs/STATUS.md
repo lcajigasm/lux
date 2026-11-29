@@ -227,14 +227,18 @@
 > workspace file tree sidebar (`Cmd+B`), minimap overview with click-to-scroll, Sublime Option+Click multi-cursor
 > placement, in-process Git integration (`gix`), non-blocking LSP client (`async-lsp`), integrated PTY terminal panel
 > (`portable-pty`), sandboxed WASM plugin host (`wasmtime`), F6 focus ring navigation, complete AccessKit screen-reader
-> tree with live announcer (`ANNOUNCER_ID`), full Spanish and English i18n, layered settings UI & JSONC hot-reloading with
-> config importers, zero-telemetry local crash reporting (`lux-pack`), and release packaging (`scripts/package.sh`).
+> tree with live announcer (`ANNOUNCER_ID`), layered settings UI & JSONC hot-reloading with
+> VS Code and Sublime Text settings importers, zero-telemetry local crash reporting (`lux-pack`), and release packaging (`scripts/package.sh`).
 > Full workspace tests, limits checks, benchmarks, and xtask verification pass cleanly.
 
 Opening a file asks `lux-git` on a background thread for the branch and
 the gutter hunks of that buffer. `Git: Refresh Status`, `View File Diff`,
 `Stage Current File`, `Stage Hunk`, `Unstage Hunk`, `Commit Staged Changes`,
-`Blame`, and `File History` run there too. `Unstage Hunk` puts that
+`Blame`, and `File History` run there too. `Commit Staged Changes` asks
+for a message in the branch-list card and commits as the `user.name` and
+`user.email` from git config (repository, global, system, or
+`GIT_COMMITTER_*`). With no identity configured it refuses, as `git commit`
+does. An empty message keeps the prompt open. `Unstage Hunk` puts that
 staged hunk's `HEAD` lines back into the index and leaves the file on
 disk. The status-bar branch, `Git: Switch Branch`,
 and `Git: Create Branch` open the branch list. A checkout runs only when
@@ -301,7 +305,6 @@ integrated PTY terminal panel (`crates/lux/src/term.rs`) with color VT grid, nam
 sandboxed WASM plugins host (`crates/lux/src/plugin.rs`) with fuel caps and capability permission dialogs,
 keyboard navigation ring (`crates/lux/src/focus.rs`) with F6/Shift+F6 cycling and Escape untrap,
 AccessKit accessibility tree (`crates/lux/src/accessibility.rs`) with live status announcer,
-100% Spanish/English catalog coverage (`lux-ui::i18n`),
 and Preferences modal UI (`crates/lux/src/settings.rs`) with JSONC hot-reloading and settings migration importers,
 smart tabstop indentation and Enter auto-indent with bracket split (`crates/lux/src/input/indent.rs`),
 dynamic Language Mode picker modal & status bar switch (`crates/lux/src/language_picker.rs`),
@@ -2595,10 +2598,10 @@ crate rustdoc states the same. Android stays `not-started` (not in v0.7.0).
 
 | Capability | macOS | Windows | Linux | iPadOS/iOS | Android |
 |---|---|---|---|---|---|
-| `wasmtime` plugin host | implemented | not-started | not-started | not-started (subject to App Review — ADR 0006) | not-started |
+| `wasmtime` plugin host | experimental (`experimental.plugins`) | not-started | not-started | not-started (subject to App Review — ADR 0006) | not-started |
 | Capability-scoped permissions | implemented | not-started | not-started | not-started | not-started |
 | Sandboxed CPU/memory limits | implemented | not-started | not-started | not-started | not-started |
-| Extension points (commands, grammars, themes...) | implemented | not-started | not-started | not-started | not-started |
+| Extension points (commands, grammars, themes...) | not-started | not-started | not-started | not-started | not-started |
 | Local plugin install | implemented | not-started | not-started | not-started | not-started |
 
 **Scope note (`lux-plugin`; tracked in
@@ -2608,6 +2611,13 @@ Component Model execution with fuel quota and memory limits, explicit capability
 modal before running, sample plugins (`echo`, `theme-lux-dark-plus`, `identity-fmt`) registered
 and executable via the Command Palette. `cargo test -p lux-plugin` (10 tests) and `cargo test -p lux plugin::` clean.
 
+**Correction (2026-11-29)**: the component `Linker` is empty, so a plugin gets
+no host API: it can only export `run() -> u32`. It cannot read or edit a
+buffer, register a command, or contribute a theme or grammar; installed
+themes and grammars are copied to disk and never loaded. The plugin commands
+are therefore behind `experimental.plugins` (off by default) and the
+extension-points row is `not-started`. A real API is TODO.md X-02.
+
 ## Accessibility, i18n & polish (Phase 10, `v0.9.0`)
 
 | Capability | macOS | Windows | Linux | iPadOS/iOS | Android |
@@ -2615,15 +2625,17 @@ and executable via the Command Palette. `cargo test -p lux-plugin` (10 tests) an
 | Full keyboard navigation | implemented | not-started | not-started | not-started | not-started |
 | Screen reader support | implemented (VoiceOver) | not-started (NVDA) | not-started (Orca) | not-started | not-started (TalkBack) |
 | High contrast / UI scaling / reduced motion | implemented | not-started | not-started | not-started | not-started |
-| i18n (es/en) | implemented | not-started | not-started | not-started | not-started |
-| RTL layout | implemented | not-started | not-started | not-started | not-started |
+| i18n (es/en) | not-started (catalog only; the UI is English) | not-started | not-started | not-started | not-started |
+| RTL layout | not-started (`lux-ui::rtl` is not called by layout) | not-started | not-started | not-started | not-started |
 
 **Scope note (Phase 10 chrome; tracked in
 `docs/receipts/phase-10-accesskit-tree-validation.md` and `docs/receipts/phase-10-a11y-i18n-chrome.md`)**:
 `lux` implements full keyboard navigation via `FocusRing` (`F6`/`Shift+F6`, `Escape` untrap),
 full AccessKit window tree with live status announcer (`ANNOUNCER_ID`), 100% catalog key completeness
-for English and Spanish in `lux-ui::i18n` with dynamic palette language switching (`view.locale_en`, `view.locale_es`),
-and bidirectional text layout support (`lux-ui::rtl`). VoiceOver accessibility was validated on macOS
+for English and Spanish in `lux-ui::i18n`. Correction (2026-11-29): no UI
+string reads that catalog, so the window is English-only, and the two palette
+commands that switched `chrome.locale` were removed. `lux-ui::rtl` is not
+called by layout. VoiceOver accessibility was validated on macOS
 in an earlier pass. v1.2.0 adds an automated AccessKit tree check in the Linux CI
 job (see the v1.2.0 note at the top). NVDA and Orca have not been run, so the Windows
 and Linux screen-reader rows stay `not-started`.
@@ -2673,7 +2685,13 @@ release; these phase labels are the original plan names and are still not done.
 
 ## Experimental
 
-_Nothing is behind an `experimental.*` flag yet._
+Each flag is a boolean setting, off by default (`lux-config::experimental`).
+While a flag is off, the palette does not list the commands it gates and a
+key, menu or macro that names one of them only reports the flag it needs.
+
+| Flag | Gates | Why it is experimental |
+|---|---|---|
+| `experimental.plugins` | every `plugin.*` command | The WASM host exposes no editor API (TODO.md X-02). |
 
 ---
 
