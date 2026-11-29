@@ -13,6 +13,18 @@ use crate::latest_worker::LatestWorker;
 use lux_platform::PlatformContext;
 
 impl App {
+    /// Undoes on-save whitespace edits after the worker rejected the save.
+    pub(super) fn revert_rejected_save_transform(&mut self, pending: &Pending) {
+        if !pending.revert_transform || self.history.state_id() != pending.version {
+            return;
+        }
+        if let Some(selections) = self.history.undo(&mut self.buffer) {
+            self.cursors = MultiCursor::from_cursors(selections);
+            self.reset_goal_columns();
+            self.sync_syntax_full();
+        }
+    }
+
     /// Applies on-save transformations according to user/workspace settings:
     /// - `editor.trimTrailingWhitespace` / `trim_trailing_white_space_on_save`
     /// - `editor.insertFinalNewline` / `ensure_newline_at_eof_on_save`

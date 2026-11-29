@@ -1995,9 +1995,23 @@ a fixed file's empty list now clears its squiggles; caret positions are sent
 in UTF-16 code units. A command with no server says "No language server for
 this file" (or "still starting"). Tests: `lux::lsp::tests` (binding,
 closed-document, failed start, UTF-16, no-server message) and the ignored
-real-server test `replace_all_is_reflected_by_an_incremental_server`. Not yet
-verified against a live rust-analyzer in the running app: none is installed
-on the machine that made this change.
+real-server test `replace_all_is_reflected_by_an_incremental_server`.
+
+**Verified against a real server (2026-11-29, macOS, rust-analyzer
+0.3.3130 standalone)**: `lux::lsp::real_server_tests` opens a Cargo project
+file through the app's document worker, types a syntax error and receives
+its diagnostic, undoes and sees it cleared, then runs Go to Definition from a
+call site and lands on the definition (1.0 s). That run found and fixed three
+bugs the fake-server tests could not show: `didOpen` was sent before the
+server finished `initialize` (the worker now waits on the session state
+channel); documents were sent under their opened path, so a file reached
+through a symlink (macOS `/var` → `/private/var`) got no diagnostics (the
+worker now sends the canonical URL and maps replies back); and a fixed file
+kept its squiggles because `lux-lsp` drops a document from its map instead of
+storing an empty list (the forwarder now sends the empty update). The
+`lux-lsp` real-server suites pass for rust-analyzer, clangd and gopls on the
+same machine; pyright and typescript-language-server were not installed.
+These tests stay `#[ignore]` until CI installs the servers (TODO.md Q-04).
 
 **Scope note (`lux-lsp` server management — discovery, launch, capability
 handshake, clean shutdown, crash restart, one server per language+root, and

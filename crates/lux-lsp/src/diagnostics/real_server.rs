@@ -173,3 +173,30 @@ async fn publishes_a_real_error_then_clears_it_once_fixed() {
 
     session.stop().await;
 }
+
+#[ignore = "requires a real language server on PATH -- not installed in CI, run manually"]
+#[tokio::test]
+async fn an_error_introduced_by_replace_all_is_published() {
+    let root = rust_project_root();
+    let session = running_session(root.path()).await;
+    let sync = DocumentSync::new(session.clone());
+    let diagnostics = Diagnostics::new(session.clone());
+    let uri = lib_rs_uri(root.path());
+    sync.open(
+        uri.clone(),
+        "rust",
+        "pub fn one() -> i32 { 1 }\n".to_string(),
+    )
+    .expect("didOpen should succeed");
+    sync.replace_all(&uri, "pub fn broken( -> i32 { 1 }\n".to_string())
+        .expect("didChange should succeed");
+    let broken = wait_for_document_diagnostics(
+        &diagnostics,
+        &uri,
+        |ds| !ds.is_empty(),
+        Duration::from_secs(60),
+    )
+    .await;
+    assert!(!broken.is_empty());
+    session.stop().await;
+}

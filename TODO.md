@@ -260,7 +260,7 @@ requests; the app must use them.*
 
 ### L-01 — Wire the LSP session into the app (fixes F1)
 - Priority: P0 · State: `IN_PROGRESS`
-- Done: session handed back and bound per document (shared `DocumentSync` per server), full-text `didChange`, `didSave`, `didClose` on last view, event-driven diagnostics (empty lists clear), UTF-16 positions, start failures reported. Left: verify against a live rust-analyzer (CI job, Q-04); `jump_to_location` still opens the file on the UI thread.
+- Done: session handed back and bound per document (shared `DocumentSync` per server), full-text `didChange`, `didSave`, `didClose` on last view, event-driven diagnostics (empty lists clear), UTF-16 positions, canonical server URLs, wait for `initialize`, start failures reported. Verified in the app against a real rust-analyzer (`lsp::real_server_tests`, ignored until Q-04 installs servers in CI). Left: `jump_to_location` still opens a not-yet-open file on the UI thread.
 - Scope: the spawn thread hands `(session, DocumentSync)` back through the
   existing `LspEvent` channel; the app keeps one session per (language,
   root) and routes every open buffer of that language to it; `didChange`

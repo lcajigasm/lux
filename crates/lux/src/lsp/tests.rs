@@ -138,6 +138,7 @@ fn unreachable_binding() -> session::Binding {
     session::Binding {
         sync: lux_lsp::DocumentSync::new(Arc::clone(&session)),
         session,
+        server_url: Url::parse("file:///private/tmp/main.rs").unwrap(),
     }
 }
 
@@ -243,4 +244,15 @@ fn goto_definition_without_a_server_says_so() {
         app.documents.message.as_deref(),
         Some("No language server for this file")
     );
+}
+
+#[test]
+fn server_urls_map_back_to_the_path_the_app_opened() {
+    let mut bindings = session::Bindings::default();
+    let app_url = Url::parse("file:///tmp/main.rs").unwrap();
+    bindings.open.insert(app_url.clone(), unreachable_binding());
+    let server_url = Url::parse("file:///private/tmp/main.rs").unwrap();
+    assert_eq!(bindings.app_url(&server_url), app_url);
+    let other = Url::parse("file:///private/tmp/other.rs").unwrap();
+    assert_eq!(bindings.app_url(&other), other);
 }

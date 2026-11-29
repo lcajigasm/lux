@@ -2,6 +2,8 @@
 //! Powered by `lux-lsp` (`async-lsp`-backed, zero UI thread blocking).
 
 mod actions;
+#[cfg(test)]
+mod real_server_tests;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -168,6 +170,12 @@ impl LspState {
         Some(Arc::clone(&self.bindings.get(url)?.session))
     }
 
+    /// The active document's URL as its server knows it (canonical path).
+    pub(crate) fn server_url(&self) -> Option<Url> {
+        let url = self.current_url.as_ref()?;
+        Some(self.bindings.get(url)?.server_url.clone())
+    }
+
     /// The change channel for the active document, once it is open.
     pub(crate) fn sync(&self) -> Option<Arc<DocumentSync>> {
         let url = self.current_url.as_ref()?;
@@ -332,7 +340,9 @@ pub(crate) fn sync_document_change(app: &mut App, path: &Path, text: &str) {
     };
     // One full-content change: valid whatever sync kind the server chose.
     // Sending ranges straight from the edit transaction is TODO.md B-02.
-    let _ = binding.sync.replace_all(&url, text.to_string());
+    let _ = binding
+        .sync
+        .replace_all(&binding.server_url, text.to_string());
 }
 
 pub(crate) fn sync_document_save(app: &mut App, path: &Path) {
@@ -343,7 +353,7 @@ pub(crate) fn sync_document_save(app: &mut App, path: &Path) {
         return;
     };
     if let Some(binding) = app.ui.lsp.bindings.get(&url) {
-        let _ = binding.sync.save(&url);
+        let _ = binding.sync.save(&binding.server_url);
     }
 }
 
@@ -363,7 +373,7 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                         == Some(&url)
                 });
                 if !still_open {
-                    let _ = binding.sync.close(&url);
+                    let _ = binding.sync.close(&binding.server_url);
                     continue;
                 }
                 app.ui
@@ -373,7 +383,9 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                     .insert(url.clone(), binding.clone());
                 // Edits typed while the server started were not sent.
                 if app.ui.lsp.current_url.as_ref() == Some(&url) {
-                    let _ = binding.sync.replace_all(&url, app.buffer.text());
+                    let _ = binding
+                        .sync
+                        .replace_all(&binding.server_url, app.buffer.text());
                 }
                 needs_redraw = true;
             }
@@ -383,6 +395,7 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                 needs_redraw = true;
             }
             LspEvent::DiagnosticsUpdated { url, diagnostics } => {
+                let url = app.ui.lsp.bindings.app_url(&url);
                 let owner = app.documents.entries.iter().find_map(|entry| {
                     let entry_url = entry
                         .path
@@ -438,7 +451,7 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
             }
             LspEvent::DefinitionReady { locations } => {
                 if let Some(loc) = locations.first()
-                    && let Ok(target_path) = loc.uri.to_file_path()
+                    && let Ok(target_path) = app.ui.lsp.bindings.app_url(&loc.uri).to_file_path()
                 {
                     actions::jump_to_location(
                         app,
@@ -451,7 +464,7 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
             }
             LspEvent::ReferencesReady { locations } => {
                 if let Some(loc) = locations.first()
-                    && let Ok(target_path) = loc.uri.to_file_path()
+                    && let Ok(target_path) = app.ui.lsp.bindings.app_url(&loc.uri).to_file_path()
                 {
                     actions::jump_to_location(
                         app,

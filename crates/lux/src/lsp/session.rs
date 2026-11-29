@@ -13,17 +13,28 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use lux_lsp::async_lsp::lsp_types::Url;
-use lux_lsp::{DocumentSync, ServerRegistry, ServerSession};
+use lux_lsp::{DocumentSync, ServerRegistry, ServerSession, ServerStatus};
 
 use super::{DiagnosticItem, LspEvent};
 
 pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// The server and change channel one open document talks to.
+/// One running server and the change channel all its documents share.
+#[derive(Clone)]
+pub(crate) struct Server {
+    pub(crate) session: Arc<ServerSession>,
+    pub(crate) sync: Arc<DocumentSync>,
+}
+
+/// The server one open document talks to, and the name it has there.
 #[derive(Clone)]
 pub(crate) struct Binding {
     pub(crate) session: Arc<ServerSession>,
     pub(crate) sync: Arc<DocumentSync>,
+    /// The document's canonical `file://` URL. Servers resolve symlinks
+    /// (macOS `/var` is `/private/var`) and only analyze files under their
+    /// canonical root, so every message about this document uses this name.
+    pub(crate) server_url: Url,
 }
 
 /// Documents bound to a server, and documents whose server is starting.
@@ -32,7 +43,7 @@ pub(crate) struct Bindings {
     pub(crate) open: HashMap<Url, Binding>,
     pub(crate) pending: HashSet<Url>,
     /// One `DocumentSync` per running server, shared across its documents.
-    pub(crate) servers: Arc<Mutex<Vec<Binding>>>,
+    pub(crate) servers: Arc<Mutex<Vec<Server>>>,
 }
 
 impl Bindings {
@@ -44,14 +55,23 @@ impl Bindings {
     pub(crate) fn close(&mut self, url: &Url) {
         self.pending.remove(url);
         if let Some(binding) = self.open.remove(url) {
-            let _ = binding.sync.close(url);
+            let _ = binding.sync.close(&binding.server_url);
         }
+    }
+
+    /// The app's name for a URL a server sent (a diagnostic's document, a
+    /// definition's location). Unknown URLs are returned unchanged.
+    pub(crate) fn app_url(&self, server_url: &Url) -> Url {
+        self.open
+            .iter()
+            .find(|(_, binding)| &binding.server_url == server_url)
+            .map_or_else(|| server_url.clone(), |(url, _)| url.clone())
     }
 }
 
 pub(crate) struct OpenRequest {
     pub(crate) registry: Arc<ServerRegistry>,
-    pub(crate) servers: Arc<Mutex<Vec<Binding>>>,
+    pub(crate) servers: Arc<Mutex<Vec<Server>>>,
     pub(crate) sender: Sender<LspEvent>,
     pub(crate) wake: Wake,
     pub(crate) language: &'static str,
@@ -79,6 +99,14 @@ fn open_on_worker(request: OpenRequest) {
         url,
         text,
     } = request;
+    // Resolved here, off the UI thread (rule 6).
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let root = canonical(&root);
+    let server_url = url
+        .to_file_path()
+        .ok()
+        .and_then(|path| Url::from_file_path(canonical(&path)).ok())
+        .unwrap_or_else(|| url.clone());
     let session = match lux_lsp::block_on(registry.get_or_start(language, &root)) {
         Ok(session) => session,
         Err(error) => {
@@ -90,9 +118,19 @@ fn open_on_worker(request: OpenRequest) {
             return;
         }
     };
-    let binding = server_binding(&servers, &session, &sender, &wake);
-    if !binding.sync.is_open(&url)
-        && let Err(error) = binding.sync.open(url.clone(), language, text)
+    // `get_or_start` returns while the server is still initializing; a
+    // `didOpen` sent then fails with "not connected".
+    if let Err(reason) = wait_until_running(&session) {
+        let _ = sender.send(LspEvent::SessionFailed {
+            url,
+            message: format!("{language} language server: {reason}"),
+        });
+        wake();
+        return;
+    }
+    let server = server_for(&servers, &session, &sender, &wake);
+    if !server.sync.is_open(&server_url)
+        && let Err(error) = server.sync.open(server_url.clone(), language, text)
     {
         let _ = sender.send(LspEvent::SessionFailed {
             url,
@@ -101,32 +139,55 @@ fn open_on_worker(request: OpenRequest) {
         wake();
         return;
     }
+    let binding = Binding {
+        session: server.session,
+        sync: server.sync,
+        server_url,
+    };
     let _ = sender.send(LspEvent::SessionReady { url, binding });
     wake();
 }
 
-/// The shared binding for `session`, created with its diagnostics
+/// Blocks this worker, on the session's state channel (no polling), until
+/// the server answered `initialize`, or reports why it never will.
+fn wait_until_running(session: &ServerSession) -> Result<(), String> {
+    let mut state = session.watch();
+    loop {
+        let status = state.borrow_and_update().status.clone();
+        match status {
+            ServerStatus::Running => return Ok(()),
+            ServerStatus::Failed { reason } => return Err(reason),
+            ServerStatus::Stopped => return Err("stopped".into()),
+            _ => {}
+        }
+        if lux_lsp::block_on(state.changed()).is_err() {
+            return Err("stopped".into());
+        }
+    }
+}
+
+/// The shared handle for `session`, created with its diagnostics
 /// forwarder the first time the server is seen.
-fn server_binding(
-    servers: &Mutex<Vec<Binding>>,
+fn server_for(
+    servers: &Mutex<Vec<Server>>,
     session: &Arc<ServerSession>,
     sender: &Sender<LspEvent>,
     wake: &Wake,
-) -> Binding {
+) -> Server {
     let mut servers = servers.lock().expect("lsp servers poisoned");
     if let Some(found) = servers
         .iter()
-        .find(|binding| Arc::ptr_eq(&binding.session, session))
+        .find(|server| Arc::ptr_eq(&server.session, session))
     {
         return found.clone();
     }
-    let binding = Binding {
+    let server = Server {
         session: Arc::clone(session),
         sync: DocumentSync::new(Arc::clone(session)),
     };
-    servers.push(binding.clone());
+    servers.push(server.clone());
     forward_diagnostics(Arc::clone(session), sender.clone(), Arc::clone(wake));
-    binding
+    server
 }
 
 /// Publishes every document's diagnostics each time the server changes
@@ -136,15 +197,31 @@ fn forward_diagnostics(session: Arc<ServerSession>, sender: Sender<LspEvent>, wa
         .name("lux-lsp-diagnostics".into())
         .spawn(move || {
             let mut updates = lux_lsp::Diagnostics::new(session).watch();
+            // `lux-lsp` drops a document from the map when its list goes
+            // empty, so a document that had problems and is now missing
+            // gets an explicit empty update.
+            let mut reported: HashSet<Url> = HashSet::new();
             loop {
                 let snapshot = Arc::clone(&updates.borrow_and_update());
-                for (url, diagnostics) in snapshot.iter() {
-                    let items = diagnostics.iter().map(DiagnosticItem::from).collect();
+                let cleared: Vec<Url> = reported
+                    .iter()
+                    .filter(|url| !snapshot.contains_key(*url))
+                    .cloned()
+                    .collect();
+                let updates_now = snapshot
+                    .iter()
+                    .map(|(url, list)| {
+                        (url.clone(), list.iter().map(DiagnosticItem::from).collect())
+                    })
+                    .chain(cleared.into_iter().map(|url| (url, Vec::new())));
+                for (url, diagnostics) in updates_now {
+                    if diagnostics.is_empty() {
+                        reported.remove(&url);
+                    } else {
+                        reported.insert(url.clone());
+                    }
                     if sender
-                        .send(LspEvent::DiagnosticsUpdated {
-                            url: url.clone(),
-                            diagnostics: items,
-                        })
+                        .send(LspEvent::DiagnosticsUpdated { url, diagnostics })
                         .is_err()
                     {
                         return;

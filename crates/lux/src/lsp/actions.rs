@@ -43,11 +43,10 @@ pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
         report_no_server(app);
         return;
     };
-    let Some(url) = &app.ui.lsp.current_url else {
+    let Some(url) = app.ui.lsp.server_url() else {
         return;
     };
 
-    let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
@@ -69,13 +68,12 @@ pub(crate) fn request_hover(app: &mut App, ctx: &dyn PlatformContext) {
         report_no_server(app);
         return;
     };
-    let Some(url) = &app.ui.lsp.current_url else {
+    let Some(url) = app.ui.lsp.server_url() else {
         return;
     };
 
     let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
@@ -98,13 +96,12 @@ pub(crate) fn goto_definition(app: &mut App, ctx: &dyn PlatformContext) {
         report_no_server(app);
         return;
     };
-    let Some(url) = &app.ui.lsp.current_url else {
+    let Some(url) = app.ui.lsp.server_url() else {
         return;
     };
 
     let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
@@ -126,13 +123,12 @@ pub(crate) fn find_references(app: &mut App, ctx: &dyn PlatformContext) {
         report_no_server(app);
         return;
     };
-    let Some(url) = &app.ui.lsp.current_url else {
+    let Some(url) = app.ui.lsp.server_url() else {
         return;
     };
 
     let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
 
-    let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
@@ -154,11 +150,10 @@ pub(crate) fn format_document(app: &mut App, ctx: &dyn PlatformContext) {
         report_no_server(app);
         return;
     };
-    let Some(url) = &app.ui.lsp.current_url else {
+    let Some(url) = app.ui.lsp.server_url() else {
         return;
     };
 
-    let url = url.clone();
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
