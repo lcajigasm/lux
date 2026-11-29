@@ -113,9 +113,11 @@ not by a date.
 ### Design review against the captures
 
 Read from `docs/compare/monokai-side-by-side.png`, `selectors.png`,
-`tree.png` (macos-15 runs, 2026-11-02/12) and
-`docs/evidence/overlay/palette-monokai.png` (2026-11-26), with Sublime Text 4
-and Zed open on the same fixture.
+`tree.png` (macos-15 runs, 2026-11-02/12, Lux beside Sublime Text 4 and Zed
+on the same fixture), then re-checked on 2026-11-29 against fresh frames of
+the current release build (`lux --snapshot`, Retina 2×, empty `HOME`):
+`monokai.rs`, the palette with `sel`, and the fixtures folder. Each finding
+below says whether the fresh frame confirms it.
 
 - **D1 — Syntax color is coarse.** On the same Rust file Sublime colors the
   parameter `name` (orange italic), `&str` and `String` (cyan italic) and the
@@ -123,29 +125,39 @@ and Zed open on the same fixture.
   `color_scheme.rs` collapses every scheme rule into ~40 buckets, keeps only
   `foreground`, and nothing in the renderer draws italic or bold
   (`font_style` is ignored; no crate mentions italics). Monokai, Dracula and
-  One Dark all rely on italics.
+  One Dark all rely on italics. *Confirmed 2026-11-29:* `name`, `times` and
+  `->` are plain foreground, nothing is italic.
 - **D2 — Chrome typography is mixed.** The tab title, status bar and goto
   rows are the monospace editor face; the palette is the system UI face.
   Sublime and Zed set all chrome in the UI face and keep monospace for code.
+  *Confirmed 2026-11-29:* tab, status bar and sidebar are monospace; the
+  palette is SF.
 - **D3 — Gutter.** Line numbers are flush left against the window edge with
   the fold arrow touching them. Sublime right-aligns numbers, pads both
   sides, and brightens the caret line's number; Zed does the same.
+  *Confirmed 2026-11-29* (numbers start ~5 px from the window edge).
 - **D4 — Indent guide on the first column** of an indented block reads as a
   second caret (vertical bar at the start of `let` in the capture).
-- **D5 — Palette density and icons.** Rows are ~36 pt tall, so 9 rows fill
-  the card where Sublime shows 8 rows in half the height and Zed 11. Every
-  row carries a glyph (`⊢`, a white page) that encodes nothing the category
-  prefix doesn't already say. Zed adds a footer with the selected command's
-  keybinding actions.
+- **D5 — Palette density and icons.** In the 2026-11-26 evidence rows were
+  ~36 pt with a meaningless glyph each. *Resolved by 2026-11-29* (#163): 13
+  rows at 2×, no icons, bold match letters, keybindings right-aligned. What
+  remains: keybindings are as bright as titles (Sublime dims them), and Zed's
+  footer of actions for the selected row has no equivalent.
 - **D6 — Sidebar.** Files have a 2×8 px block instead of a file-type icon;
   folders have a pink double triangle and no folder glyph; there is no
   header row hover/selection treatment comparable to Sublime's.
+  *Confirmed 2026-11-29;* the root header is the folder name in muted caps
+  with no disclosure.
 - **D7 — Window title carries notifications.** "Untitled — Lux — Unsaved
   recovery session available: monokai.rs" puts a transient message in the
   title; Sublime and Zed use the title for the document only and show
   notices in-window.
 - **D8 — Minimap** is uniform bars (see V-02); Sublime's is a readable,
-  colored miniature.
+  colored miniature. *Confirmed 2026-11-29:* on a 7-line file it is four
+  faint strokes in the top corner.
+- **D9 — Opening a folder adds an empty "Untitled" tab** (fresh frame,
+  2026-11-29). Sublime and Zed open a folder with no tab until a file is
+  chosen.
 
 ---
 
@@ -424,17 +436,23 @@ requests; the app must use them.*
   between numbers and text; indent guides start at the first indent level
   and use the scheme's `guide` / `active_guide` colors.
 
-### D-04 — Overlay density (fixes D5)
+### D-04 — Overlay polish (rest of D5)
 - Priority: P2 · State: `OPEN`
-- Scope: row height from the UI font (≈ 1.6× line), icons only where they
-  carry information (file type, symbol kind), keybinding right-aligned and
-  dimmed; at least 12 rows visible at 1440×900.
+- Scope: density and icons are done (#163). Dim keybindings to the
+  scheme's muted foreground; icons only where they carry information (file
+  type, symbol kind).
 
 ### D-05 — Sidebar icons and states (fixes D6)
 - Priority: P2 · State: `OPEN`
 - Scope: a small bundled icon set (folder open/closed, common file types,
   generic file) tinted from the theme; hover, selection and focused-row
   treatment from the scheme; disclosure chevrons, not triangles.
+
+### D-07 — No empty tab for a folder (fixes D9)
+- Priority: P2 · State: `OPEN`
+- Scope: `lux <folder>` and Open Folder show the sidebar and an empty
+  editor well with no tab; the first file opened takes the first tab; Cmd+N
+  still makes an Untitled tab.
 
 ### D-06 — Notices in-window (fixes D7)
 - Priority: P2 · State: `OPEN`
