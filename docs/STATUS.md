@@ -2459,6 +2459,13 @@ visibility changes.
 | Build-error link detection | implemented | not-started | not-started | excluded | not-started |
 | Task panel with cancellation | implemented | not-started | not-started | excluded | not-started |
 
+**Output repaint (2026-11-29)**: the PTY reader thread of every terminal
+and task calls the event-loop waker after output reaches the grid and once
+more at end of stream (`Pty::spawn_notifying`). The app marks the dock dirty
+and repaints it. Before this, output appeared only when another event (a key,
+the caret blink) woke the loop. Tests: `output_wakes_the_listener_without_polling`
+(`lux-term`), `task_output_wakes_the_loop_and_marks_the_panel_dirty` (`lux`).
+
 **Scope note (`lux-term` PTY real — `portable-pty` + `alacritty_terminal`,
 signals, resize; tracked in
 `docs/receipts/phase-08-pty-real-portablepty-alacrittyterminal-senales.md`)**:

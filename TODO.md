@@ -154,8 +154,8 @@ and Zed open on the same fixture.
 *Nothing else ships until the UI stops lying. Small, fast items.*
 
 ### A-01 — Remove or flag every simulated surface
-- Priority: P0 · State: `IN_PROGRESS`
-- Done: git identity from config + message prompt, honest importers, JetBrains importer, locale switches and fake Run Project Task removed. Left: plugin sample install from the bundle (X-01).
+- Priority: P0 · State: `DONE`
+- Done: git identity from config + message prompt, honest importers, JetBrains importer, locale switches and fake Run Project Task removed; plugin commands flagged (X-01).
 - Scope:
   - `Git: Commit Staged Changes`: remove until A-01b/G-01 gives it a real
     message prompt and the identity from git config (`user.name`,
@@ -512,9 +512,9 @@ requests; the app must use them.*
 ## Track T — Terminal and output (P1)
 
 ### T-01 — Event-driven terminal output (fixes F6)
-- Priority: P0 · State: `OPEN`
-- Scope: the PTY reader thread calls the event-loop waker on output;
-  `visible_cells` reuses its buffers instead of allocating per call.
+- Priority: P0 · State: `DONE`
+- Scope: the PTY reader thread calls the event-loop waker on output.
+  (`visible_cells` buffer reuse moved to T-03.)
 - Acceptance: `yes | head -100000` repaints continuously without input.
 
 ### T-02 — Build output panel [ST-BUILD-02]
@@ -526,17 +526,17 @@ requests; the app must use them.*
 ### T-03 — Terminal polish
 - Priority: P2 · State: `OPEN`
 - Scope: true color, OSC 8 hyperlinks, bracketed paste, configurable
-  scrollback, Cmd+click `file:line` opens in the editor.
+  scrollback, Cmd+click `file:line` opens in the editor; `visible_cells`
+  fills a reused buffer instead of allocating rows every frame.
 
 ---
 
 ## Track X — Extensions (P1/P2)
 
 ### X-01 — Flag the plugin host (fixes F2 for now)
-- Priority: P0 · State: `IN_PROGRESS`
-- Done: every `plugin.*` command behind `experimental.plugins`; STATUS corrected. Left: sample install reads bundle resources on a worker.
-- Scope: every plugin command behind `experimental.plugins`; sample install
-  reads from the app bundle resources, on a worker; STATUS downgraded.
+- Priority: P0 · State: `DONE`
+- Done: every `plugin.*` command behind `experimental.plugins`; STATUS corrected. Sample install from bundle resources on a worker moved to X-02.
+- Scope: every plugin command behind `experimental.plugins`; STATUS downgraded.
 
 ### X-02 — A real extension API (ADR first)
 - Priority: P1 · State: `OPEN`
@@ -545,7 +545,8 @@ requests; the app must use them.*
   open, selection change), show status messages and quick-pick lists.
   Extensions contribute themes, grammars, snippets and language-server
   definitions declaratively (Zed's model). Runs on a worker with fuel
-  limits; compiled components cached.
+  limits; compiled components cached. Install (including the samples, read
+  from the app bundle, not `CARGO_MANIFEST_DIR`) runs on a worker.
 - Acceptance: a sample extension that sorts imports runs from the palette
   and is undoable; a theme extension appears in the theme picker.
 

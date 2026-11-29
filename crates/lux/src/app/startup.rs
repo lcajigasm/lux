@@ -19,6 +19,7 @@ impl App {
         crate::menu::register_waker(ctx.background_waker());
         crate::cli::register_waker(ctx.background_waker());
         crate::git::register_waker(ctx.background_waker());
+        self.ui.term.register_waker(ctx.background_waker());
         self.ui.session.register_waker(ctx.background_waker());
         self.ui.dialogs.jobs.set_wake(ctx.background_waker());
     }

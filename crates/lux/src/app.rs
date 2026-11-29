@@ -356,6 +356,9 @@ impl PlatformEventHandler for App {
         crate::find_stream::pump(self);
         crate::find_stream::pump_panel(self);
         self.poll_settings_watcher();
+        if self.ui.term.take_output() && self.ui.term.visible {
+            self.scheduler.invalidate_all();
+        }
     }
     fn resumed(&mut self, ctx: &dyn PlatformContext) {
         self.register_wakers(ctx);
