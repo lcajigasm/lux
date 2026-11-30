@@ -2,6 +2,7 @@
 //! Powered by `lux-lsp` (`async-lsp`-backed, zero UI thread blocking).
 
 mod actions;
+mod document_sync;
 #[cfg(test)]
 mod real_server_tests;
 mod session;
@@ -25,6 +26,7 @@ use lux_platform::{Key, NamedKey, PlatformContext};
 use lux_syntax::LanguageId;
 
 use crate::app::App;
+pub(crate) use document_sync::sync_document_edits;
 
 #[derive(Debug, Clone)]
 pub(crate) struct DiagnosticItem {
@@ -326,23 +328,6 @@ pub(crate) fn sync_document_open(
 /// Sends `didClose` for a document whose last view closed.
 pub(crate) fn close_document(app: &mut App, url: &Url) {
     app.ui.lsp.bindings.close(url);
-}
-
-pub(crate) fn sync_document_change(app: &mut App, path: &Path, text: &str) {
-    if app.ui.settings.is_settings_path(path) {
-        crate::settings::SettingsState::validate_buffer(app, path, text);
-    }
-    let Ok(url) = Url::from_file_path(path) else {
-        return;
-    };
-    let Some(binding) = app.ui.lsp.bindings.get(&url) else {
-        return;
-    };
-    // One full-content change: valid whatever sync kind the server chose.
-    // Sending ranges straight from the edit transaction is TODO.md B-02.
-    let _ = binding
-        .sync
-        .replace_all(&binding.server_url, text.to_string());
 }
 
 pub(crate) fn sync_document_save(app: &mut App, path: &Path) {

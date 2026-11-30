@@ -300,16 +300,11 @@ impl App {
                 }
                 "x" => self.cut_to_clipboard(clipboard),
                 "v" => self.paste_from_clipboard(clipboard),
-                "z" if !self.buffer.is_huge_file_mode() => {
-                    let restored = if self.modifiers.shift {
-                        self.history.redo(&mut self.buffer)
+                "z" => {
+                    if self.modifiers.shift {
+                        self.redo_step();
                     } else {
-                        self.history.undo(&mut self.buffer)
-                    };
-                    if let Some(selections) = restored {
-                        self.cursors = MultiCursor::from_cursors(selections);
-                        self.reset_goal_columns();
-                        self.sync_syntax_full();
+                        self.undo_step();
                     }
                 }
                 "a" => {
@@ -554,6 +549,8 @@ mod goto_tests;
 mod layout_tests;
 #[cfg(test)]
 mod macro_tests;
+#[cfg(test)]
+mod multi_edit_syntax_tests;
 #[cfg(test)]
 mod nav_tests;
 #[cfg(test)]

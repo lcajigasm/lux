@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_lsp::lsp_types::{
-    HoverContents, HoverParams, MarkupContent, TextDocumentPositionParams, WorkDoneProgressParams,
+    HoverContents, HoverParams, MarkupContent, Position, TextDocumentPositionParams,
+    WorkDoneProgressParams,
 };
 use async_lsp::{ErrorCode, ServerSocket};
 
@@ -223,6 +224,56 @@ async fn replace_all_is_reflected_by_an_incremental_server() {
     )
     .await;
     assert!(hover.contains("fn three"), "got: {hover}");
+    session.stop().await;
+}
+
+#[ignore = "requires a real language server on PATH -- not installed in CI, run manually"]
+#[tokio::test]
+async fn sequential_char_edits_are_reflected_by_the_server() {
+    let root = rust_project_root();
+    let session = running_session(root.path()).await;
+    let sync = DocumentSync::new(session.clone());
+    let uri = lib_rs_uri(root.path());
+    sync.open(uri.clone(), "rust", "pub fn one() -> i32 { 1 }\n".into())
+        .expect("didOpen should succeed");
+    // Rename `one` to `four` the way typing does: delete, then insert at the
+    // offset the delete left; then append a line.
+    let len = sync
+        .edit(
+            &uri,
+            &[
+                CharEdit {
+                    start: 7,
+                    removed: 3,
+                    inserted: "",
+                },
+                CharEdit {
+                    start: 7,
+                    removed: 0,
+                    inserted: "four",
+                },
+                CharEdit {
+                    start: 27,
+                    removed: 0,
+                    inserted: "pub fn five() -> i32 { 5 }\n",
+                },
+            ],
+        )
+        .expect("didChange should succeed");
+    let expected = "pub fn four() -> i32 { 1 }\npub fn five() -> i32 { 5 }\n";
+    assert_eq!(len, expected.chars().count());
+    assert_eq!(sync.text(&uri).as_deref(), Some(expected));
+    let mut socket = session.socket().expect("session should still be connected");
+    for (line, name) in [(0, "fn four"), (1, "fn five")] {
+        let hover = hover_markup(
+            &mut socket,
+            &uri,
+            Position { line, character: 8 },
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(hover.contains(name), "got: {hover}");
+    }
     session.stop().await;
 }
 

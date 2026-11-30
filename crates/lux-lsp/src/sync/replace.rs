@@ -32,10 +32,10 @@ impl DocumentSync {
             let doc = documents
                 .get_mut(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
-            if doc.text == text {
+            if doc.text == text.as_str() {
                 return Ok(());
             }
-            doc.text.clone_from(&text);
+            doc.text = ropey::Rope::from_str(&text);
             doc.version += 1;
             DidChangeTextDocumentParams {
                 text_document: VersionedTextDocumentIdentifier {

@@ -39,7 +39,7 @@ pub(crate) mod carets;
 mod folding;
 mod selection;
 pub(crate) mod startup;
-mod syntax;
+pub(crate) mod syntax;
 mod types;
 pub(crate) mod view_bind;
 mod views;

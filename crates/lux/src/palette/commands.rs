@@ -47,22 +47,12 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             app.new_view_into_file();
         }
         "edit.undo" => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.undo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.undo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
         "edit.redo" => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.redo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.redo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }

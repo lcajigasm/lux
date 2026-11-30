@@ -9,12 +9,16 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use async_lsp::LanguageServer;
 use async_lsp::lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DidSaveTextDocumentParams, Position, Range, ServerCapabilities, TextDocumentContentChangeEvent,
+    DidSaveTextDocumentParams, Range, ServerCapabilities, TextDocumentContentChangeEvent,
     TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncCapability, TextDocumentSyncKind,
     TextDocumentSyncSaveOptions, Url, VersionedTextDocumentIdentifier,
 };
 
+use ropey::Rope;
+
 use crate::session::ServerSession;
+pub use text::CharEdit;
+use text::apply_text_edit;
 
 /// A single edit to apply to an open document: replace `range` with
 /// `new_text`. `range` uses UTF-16 code unit columns, per the LSP spec's
@@ -47,7 +51,7 @@ pub enum SyncError {
 struct OpenDocument {
     language_id: String,
     version: i32,
-    text: String,
+    text: Rope,
 }
 
 /// Tracks one session's open documents and speaks `didOpen`/`didChange`/
@@ -92,7 +96,7 @@ impl DocumentSync {
             OpenDocument {
                 language_id,
                 version: 0,
-                text,
+                text: Rope::from_str(&text),
             },
         );
         Ok(())
@@ -116,7 +120,7 @@ impl DocumentSync {
                 .get_mut(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
             for edit in &edits {
-                doc.text = apply_edit(&doc.text, edit);
+                apply_text_edit(&mut doc.text, edit);
             }
             doc.version += 1;
             DidChangeTextDocumentParams {
@@ -166,7 +170,7 @@ impl DocumentSync {
                 .text;
             let mut new_text = current.clone();
             for edit in edits {
-                new_text = apply_edit(&new_text, edit);
+                apply_text_edit(&mut new_text, edit);
             }
             computed.push((uri.clone(), new_text));
         }
@@ -196,7 +200,7 @@ impl DocumentSync {
             .lock()
             .expect("documents poisoned")
             .get(uri)
-            .map(|doc| doc.text.clone())
+            .map(|doc| doc.text.to_string())
     }
 
     /// Send `didSave`, including the current text only if the server asked
@@ -209,7 +213,7 @@ impl DocumentSync {
             let doc = documents
                 .get(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
-            want_text.then(|| doc.text.clone())
+            want_text.then(|| doc.text.to_string())
         };
         socket.did_save(DidSaveTextDocumentParams {
             text_document: TextDocumentIdentifier { uri: uri.clone() },
@@ -263,7 +267,7 @@ impl DocumentSync {
                     uri: uri.clone(),
                     language_id: doc.language_id.clone(),
                     version: 0,
-                    text: doc.text.clone(),
+                    text: doc.text.to_string(),
                 },
             });
         }
@@ -344,14 +348,10 @@ fn sort_edits_for_application(edits: &mut [TextEdit]) {
 fn content_changes_for(
     sync_kind: TextDocumentSyncKind,
     edits: &[TextEdit],
-    full_text_after: &str,
+    full_text_after: &Rope,
 ) -> Vec<TextDocumentContentChangeEvent> {
     if sync_kind == TextDocumentSyncKind::FULL {
-        vec![TextDocumentContentChangeEvent {
-            range: None,
-            range_length: None,
-            text: full_text_after.to_string(),
-        }]
+        vec![replace::full_text_change(full_text_after.to_string())]
     } else {
         edits
             .iter()
@@ -365,40 +365,10 @@ fn content_changes_for(
     }
 }
 
-/// Splice `edit` into `text`, resolving `edit.range` as UTF-16 code unit
-/// columns within 0-indexed lines, exactly as the LSP spec's default
-/// position encoding requires.
-fn apply_edit(text: &str, edit: &TextEdit) -> String {
-    let start = position_to_byte_offset(text, edit.range.start);
-    let end = position_to_byte_offset(text, edit.range.end);
-    let mut result = String::with_capacity(text.len() - (end - start) + edit.new_text.len());
-    result.push_str(&text[..start]);
-    result.push_str(&edit.new_text);
-    result.push_str(&text[end..]);
-    result
-}
-
-fn position_to_byte_offset(text: &str, position: Position) -> usize {
-    let mut byte_offset = 0;
-    for (line_index, line) in text.split_inclusive('\n').enumerate() {
-        if line_index as u32 == position.line {
-            let mut utf16_units = 0u32;
-            for (offset_in_line, ch) in line.char_indices() {
-                if utf16_units >= position.character {
-                    return byte_offset + offset_in_line;
-                }
-                utf16_units += ch.len_utf16() as u32;
-            }
-            return byte_offset + line.trim_end_matches('\n').len();
-        }
-        byte_offset += line.len();
-    }
-    byte_offset
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_lsp::lsp_types::Position;
 
     fn pos(line: u32, character: u32) -> Position {
         Position { line, character }
@@ -410,11 +380,11 @@ mod tests {
 
     fn apply_edits_in_order(text: &str, edits: &mut [TextEdit]) -> String {
         sort_edits_for_application(edits);
-        let mut result = text.to_string();
+        let mut result = Rope::from_str(text);
         for edit in edits.iter() {
-            result = apply_edit(&result, edit);
+            apply_text_edit(&mut result, edit);
         }
-        result
+        result.to_string()
     }
 
     #[test]
@@ -462,53 +432,6 @@ mod tests {
             apply_edits_in_order(text, &mut edits),
             "let index = index + 1;\n"
         );
-    }
-
-    #[test]
-    fn applies_a_single_line_replacement() {
-        let text = "fn add(a: i32, b: i32) -> i32 { a + b }\n";
-        let edit = TextEdit {
-            range: range(pos(0, 3), pos(0, 6)),
-            new_text: "sum".into(),
-        };
-        assert_eq!(
-            apply_edit(text, &edit),
-            "fn sum(a: i32, b: i32) -> i32 { a + b }\n"
-        );
-    }
-
-    #[test]
-    fn applies_an_insertion_at_a_zero_width_range() {
-        let text = "fn add() {}\n";
-        let edit = TextEdit {
-            range: range(pos(0, 9), pos(0, 9)),
-            new_text: "/* body */".into(),
-        };
-        assert_eq!(apply_edit(text, &edit), "fn add() /* body */{}\n");
-    }
-
-    #[test]
-    fn applies_a_multi_line_replacement() {
-        let text = "line one\nline two\nline three\n";
-        let edit = TextEdit {
-            range: range(pos(1, 5), pos(2, 4)),
-            new_text: "TWO".into(),
-        };
-        assert_eq!(apply_edit(text, &edit), "line one\nline TWO three\n");
-    }
-
-    #[test]
-    fn resolves_utf16_columns_past_a_multi_byte_character() {
-        // "héllo" -- 'é' is 2 bytes in UTF-8 but 1 UTF-16 code unit, so the
-        // "llo" replacement's start column (2) must land right after 'é' in
-        // UTF-16 terms, i.e. UTF-8 byte offset 3, not byte offset 2 (which
-        // would land inside 'é's own 2-byte UTF-8 encoding).
-        let text = "héllo\n";
-        let edit = TextEdit {
-            range: range(pos(0, 2), pos(0, 5)),
-            new_text: "LLO".into(),
-        };
-        assert_eq!(apply_edit(text, &edit), "héLLO\n");
     }
 
     fn sync_options(
@@ -575,8 +498,10 @@ mod tests {
     }
 }
 
-/// End-to-end tests against a real `rust-analyzer` -- see `sync/real_server.rs`.
+mod edit;
 mod replace;
+mod text;
 
+/// End-to-end tests against a real `rust-analyzer` -- see `sync/real_server.rs`.
 #[cfg(test)]
 mod real_server;

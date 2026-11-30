@@ -8,80 +8,70 @@ use lux_core::buffer::Buffer;
 use lux_core::edit::Edit;
 use lux_core::folding::FoldRange;
 use lux_syntax::{InputEdit, Point};
+use ropey::Rope;
 
 use super::App;
 use super::types::SyntaxState;
 
-/// Computes the Tree-sitter `InputEdit` for an `Edit` that was just applied to `buffer`.
-pub(crate) fn compute_input_edit(buffer: &Buffer, edit: &Edit) -> InputEdit {
+/// The Tree-sitter `InputEdit`s for `edits`, which were just applied to
+/// `buffer` in this order. Each is in the coordinates of the text as the
+/// edits before it left it, which is what `Tree::edit` and the token shift
+/// expect. Multi-cursor edits run from the last cursor to the first, so the
+/// final text alone does not give those coordinates: the edits are undone
+/// one by one on a copy of the rope (cheap, it shares its nodes) to recover
+/// each intermediate text.
+pub(crate) fn input_edits(buffer: &Buffer, edits: &[Edit]) -> Vec<InputEdit> {
+    let mut rope = buffer.rope().clone();
+    let mut input_edits: Vec<InputEdit> = edits
+        .iter()
+        .rev()
+        .map(|edit| undo_into_input_edit(&mut rope, edit))
+        .collect();
+    input_edits.reverse();
+    input_edits
+}
+
+/// Turns `edit` into an `InputEdit` given `rope`, the text right after it
+/// applied, and leaves `rope` as the text right before.
+fn undo_into_input_edit(rope: &mut Rope, edit: &Edit) -> InputEdit {
     match edit {
         Edit::Insert { char_idx, text } => {
-            let start_char = *char_idx;
-            let start_byte = buffer.char_to_byte(start_char);
-            let char_count = text.chars().count();
-            let new_end_byte = buffer.char_to_byte(start_char + char_count);
-            let old_end_byte = start_byte;
-
-            let start_row = buffer.byte_to_line(start_byte);
-            let start_col = start_byte - buffer.line_to_byte(start_row);
-            let start_position = Point {
-                row: start_row,
-                column: start_col,
-            };
-            let old_end_position = start_position;
-
-            let new_end_row = buffer.byte_to_line(new_end_byte);
-            let new_end_col = new_end_byte - buffer.line_to_byte(new_end_row);
-            let new_end_position = Point {
-                row: new_end_row,
-                column: new_end_col,
-            };
-
+            let start_byte = rope.char_to_byte(*char_idx);
+            let new_end_byte = start_byte + text.len();
+            let start_position = point(rope, start_byte);
+            let new_end_position = point(rope, new_end_byte);
+            rope.remove(*char_idx..*char_idx + text.chars().count());
             InputEdit {
                 start_byte,
-                old_end_byte,
+                old_end_byte: start_byte,
                 new_end_byte,
                 start_position,
-                old_end_position,
+                old_end_position: start_position,
                 new_end_position,
             }
         }
         Edit::Delete { char_idx, text } => {
-            let start_char = *char_idx;
-            let start_byte = buffer.char_to_byte(start_char);
-            let new_end_byte = start_byte;
+            let start_byte = rope.char_to_byte(*char_idx);
+            let start_position = point(rope, start_byte);
+            rope.insert(*char_idx, text);
             let old_end_byte = start_byte + text.len();
-
-            let start_row = buffer.byte_to_line(start_byte);
-            let start_col = start_byte - buffer.line_to_byte(start_row);
-            let start_position = Point {
-                row: start_row,
-                column: start_col,
-            };
-            let new_end_position = start_position;
-
-            let newlines = text.bytes().filter(|&b| b == b'\n').count();
-            let old_end_row = start_row + newlines;
-            let old_end_col = if newlines == 0 {
-                start_col + text.len()
-            } else {
-                let last_line = text.rsplit('\n').next().unwrap_or("");
-                last_line.len()
-            };
-            let old_end_position = Point {
-                row: old_end_row,
-                column: old_end_col,
-            };
-
             InputEdit {
                 start_byte,
                 old_end_byte,
-                new_end_byte,
+                new_end_byte: start_byte,
                 start_position,
-                old_end_position,
-                new_end_position,
+                old_end_position: point(rope, old_end_byte),
+                new_end_position: start_position,
             }
         }
+    }
+}
+
+fn point(rope: &Rope, byte: usize) -> Point {
+    let row = rope.byte_to_line(byte);
+    Point {
+        row,
+        column: byte - rope.line_to_byte(row),
     }
 }
 
@@ -115,9 +105,7 @@ impl App {
 
     /// Initializes syntax state and starts the background highlighter when a document is opened.
     pub(crate) fn update_syntax_on_open(&mut self) {
-        if self.documents.path.is_none()
-            && self.buffer.text().is_empty()
-            && !self.history.can_undo()
+        if self.documents.path.is_none() && self.buffer.len_chars() == 0 && !self.history.can_undo()
         {
             self.documents.set_language(None);
             self.documents.saved_version = self.history.state_id();
@@ -235,11 +223,9 @@ impl App {
         syntax.version += 1;
         let version = syntax.version;
 
-        let mut input_edits = Vec::with_capacity(edits.len());
-        for edit in edits {
-            let input_edit = compute_input_edit(&self.buffer, edit);
-            lux_syntax::shift_tokens(&mut syntax.tokens, &input_edit);
-            input_edits.push(input_edit);
+        let input_edits = input_edits(&self.buffer, edits);
+        for input_edit in &input_edits {
+            lux_syntax::shift_tokens(&mut syntax.tokens, input_edit);
         }
 
         syntax.highlighter.submit(lux_syntax::Job::Edit {
@@ -251,33 +237,39 @@ impl App {
         if let Some(path) = self.documents.path.clone()
             && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync().is_some())
         {
-            crate::lsp::sync_document_change(self, &path, &self.buffer.text());
+            crate::lsp::sync_document_edits(self, &path, edits);
         }
     }
 
-    /// Full rope synchronization without string allocation (e.g. on undo/redo).
-    pub(crate) fn sync_syntax_full(&mut self) {
+    /// Undoes one step and sends its edits to the highlighter and the
+    /// language server. Returns whether there was a step to undo.
+    pub(crate) fn undo_step(&mut self) -> bool {
         if self.buffer.is_huge_file_mode() {
-            self.clear_syntax();
-            return;
+            return false;
         }
-        let Some(syntax) = &mut self.syntax else {
-            return;
+        let Some(selections) = self.history.undo(&mut self.buffer) else {
+            return false;
         };
-        syntax.version += 1;
-        let version = syntax.version;
-        syntax.highlighter.submit(lux_syntax::Job::SetRope {
-            rope: self.buffer.rope().clone(),
-            version,
-        });
+        self.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
+        self.reset_goal_columns();
+        let edits = self.history.undone_edits();
+        self.sync_syntax_incremental(&edits);
+        true
+    }
 
-        self.poll_syntax_highlighter();
-
-        if let Some(path) = self.documents.path.clone()
-            && (self.ui.settings.is_settings_path(&path) || self.ui.lsp.sync().is_some())
-        {
-            crate::lsp::sync_document_change(self, &path, &self.buffer.text());
+    /// Redoes one step; see [`Self::undo_step`].
+    pub(crate) fn redo_step(&mut self) -> bool {
+        if self.buffer.is_huge_file_mode() {
+            return false;
         }
+        let Some(selections) = self.history.redo(&mut self.buffer) else {
+            return false;
+        };
+        self.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
+        self.reset_goal_columns();
+        let edits = self.history.redone_edits();
+        self.sync_syntax_incremental(&edits);
+        true
     }
 
     /// Polls the background highlighter for newly parsed results without blocking.

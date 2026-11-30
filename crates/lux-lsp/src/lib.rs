@@ -46,6 +46,6 @@ pub use runtime::block_on;
 pub use semantic_tokens::{ResolvedToken, SemanticTokensClient, SemanticTokensError};
 pub use session::{ProgressInfo, ServerSession, ServerState, ServerStatus};
 pub use signature::{Signature, SignatureError, active_parameter_label, active_signature};
-pub use sync::{DocumentSync, SyncError, TextEdit};
+pub use sync::{CharEdit, DocumentSync, SyncError, TextEdit};
 
 pub use async_lsp;

@@ -5,7 +5,6 @@
 //! tabs before the answer comes back. The result belongs to the tab that
 //! asked, not to whichever tab is active when it lands.
 
-use lux_core::multicursor::MultiCursor;
 use lux_platform::PlatformContext;
 use lux_ui::tabs::TabId;
 
@@ -111,11 +110,7 @@ impl App {
         if owner_gone || !pending.revert_transform || self.history.state_id() != pending.version {
             return;
         }
-        if let Some(selections) = self.history.undo(&mut self.buffer) {
-            self.cursors = MultiCursor::from_cursors(selections);
-            self.reset_goal_columns();
-            self.sync_syntax_full();
-        }
+        self.undo_step();
     }
 }
 
