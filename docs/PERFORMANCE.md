@@ -128,6 +128,28 @@ none` before this table's numbers were captured — re-run `--save-baseline
 none` to refresh it if these benchmarks change in a way where you want a
 new zero-point.
 
+**2026-11-30, TODO B-02 no whole-buffer copies, same machine, `--release`
+(`cargo bench -p lux-benches --bench phase3_budgets -- 20k`):**
+
+| Metric | Budget | Measured | Result |
+|---|---|---|---|
+| Reparse + incremental highlight after a keystroke, 20k lines | < 2 ms | **1.35 ms** (mean) | pass |
+| Same, keystroke that leaves a syntax error | < 2 ms | **2.47 ms** (mean) | **fails** — TODO B-01 |
+| Tree-sitter reparse alone | — | **1.25 ms** (mean) | the floor |
+| Fold ranges, 20k lines | — | **2.81 ms** (mean) | not on the color path |
+| H2-style key to frame, p99, 20k-line **Rust** file, release `Lux.app` driven by `scripts/h2-key-frame.sh` with a `.rs` file (developer machine) | < 8 ms | **3.93 ms** and **4.27 ms** (two runs, 39-40 keys) | pass on this machine; not the gated H2 row, which uses a plain-text file |
+
+The re-highlight no longer compares every token with every dirty range,
+which accounts for most of the drop from 1.71 / 2.95 ms. Allocation tests
+(byte counts, not timers, so they run in CI): one keystroke allocates 37 KB
+on the UI thread in a 100k-line Rust file (`input/keystroke_allocation_tests.rs`);
+the syntax worker's highlight and patch for one keystroke allocate 1.1 KB of
+Rust memory on 100k lines, where it used to clone a 12 MB token list
+(`lux-syntax/tests/edit_allocations.rs`); a `didChange` for one keystroke on
+a 100k-line document allocates under 16 KB (`lux-lsp`, `sync::edit`);
+Cmd+D, select all occurrences, Find All and expand-to-tag on a 4.9 MB buffer
+allocate 9-42 KB each (`lux-core/tests/rope_search_allocations.rs`).
+
 **2026-11-30, TODO B-01 incremental highlighting, Apple Silicon Mac (developer machine, not gated hardware), `--release`
 (`cargo bench -p lux-benches --bench phase3_budgets -- 20k`):**
 

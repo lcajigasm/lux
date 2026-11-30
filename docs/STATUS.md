@@ -823,6 +823,27 @@ span are no longer emitted (the Markdown golden file lost three).
 Inactive split panes are still highlighted whole on the UI thread when a
 split opens (TODO B-04).
 
+**Update, 2.0 (TODO B-02):** a keystroke no longer copies the document
+anywhere on the edit path. The language server gets one ranged
+`didChange` event per edit, in the order the edits applied (servers that
+negotiated full sync still get the text, as they asked), and the client's
+mirror of the document is a rope. Undo and redo send the edits they
+applied instead of a full reparse and the whole text. The syntax worker
+sends the UI a patch per edit (the slice of tokens that changed) instead of
+its whole token list, and applies all queued edits in one reparse. Find
+All, the search bar's live matches, Cmd+D, select all occurrences and
+expand-to-tag search the rope in place (ADR 0021). Allocation tests cover
+each of these (`docs/PERFORMANCE.md`). Fixed on the way: multi-cursor
+edits gave tree-sitter shifted offsets for every edit but the last; an edit
+that splits a `\r\n` produced a position LSP cannot express; expand-to-tag
+mixed byte and char offsets after non-ASCII text. Checked in the release
+app on macOS: typing 40 keys at the top of a 20k-line Rust file, key to
+frame p99 3.93-4.27 ms on a developer machine, and the colors settle to
+those of a full highlight. Replace All still reads the document into a
+string (an explicit command), the git gutter's worker copies the text to
+diff it, and the rendered Markdown view copies and reparses the whole
+document each frame (TODO B-04).
+
 **Token-based themes** is `lux-syntax::theme`: a self-contained theme format
 (background/foreground pair plus a scope-to-color table, the same shape as
 a TextMate/VS Code theme) resolved with TextMate-style dotted-prefix

@@ -238,29 +238,71 @@ within budget on the reference machine.*
   JavaScript and HTML, plus error-free edit runs in Rust and Python that
   exercise the walk without the fallback (5000 seeds each when this
   landed; `LUX_SYNTAX_FUZZ_SEEDS`).
-- Left: a keystroke that leaves a syntax error measures 2.95 ms on the same
-  file, over the 2 ms budget: the whole-tree `changed_ranges` scan costs
-  ~1 ms there. Typing in the middle of code often passes through such
-  states. Bounding that scan needs a walk that is safe under error
-  recovery; nothing found so far is.
+- Left: a keystroke that leaves a syntax error measures 2.47 ms on the same
+  file (2.95 ms when B-01 landed; B-02 removed a quadratic token check),
+  over the 2 ms budget: the whole-tree `changed_ranges` scan costs ~1 ms
+  there. Typing in the middle of code often passes through such states.
+  Bounding that scan needs a walk that is safe under error recovery;
+  nothing found so far is.
 - Deviations: tokens stay in one sorted list with absolute offsets rather
   than per line; shifting 55k tokens costs ~0.09 ms, so a per-line
   structure did not earn its complexity. Folds are recomputed whole (after
   the colors are sent): an edit inside an error can move rows far from
   any shape change, so limiting the walk was not safe.
 - H2 is measured on a plain-text file (`scripts/h2-key-frame.sh`), so it
-  does not exercise highlighting; it stays open under B-02/B-04.
+  does not exercise highlighting; it stays open under B-04 (the macos-15 run
+  measured 28.80 ms). A run of the same script on a 20k-line Rust file on
+  a developer machine measured 3.93-4.27 ms (B-02).
 - Found: opening a split parses and highlights each inactive pane's file
   on the UI thread (`split.rs`, `session.rs::pane_tokens`); added to B-04.
+- Found (B-02): an error near the top of a long file can make tree-sitter's
+  Rust grammar recover the rest of the file as one deeply nested `ERROR`.
+  Each reparse then takes 1.65 s on 20k lines and 4.3 s on 100k (release;
+  a fresh parse costs the same), and until the error is fixed every `fn`
+  below loses its keyword color and every line gets a fold. The worker
+  now applies queued edits in one reparse and stays linear in that tree
+  (it used to overflow its stack and go quadratic), but the reparse
+  itself is tree-sitter's. Options: a parse timeout through
+  `parse_with_options` that keeps the last good tree's colors, or
+  limiting a reparse to the edited top-level items. Needs a decision.
 
 ### B-02 — No whole-buffer copies on the edit path
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `DONE`
 - Scope: remove `buffer.text()` from `app/syntax.rs` edit sync; LSP sync sends
   incremental `TextDocumentContentChangeEvent`s from the edit transaction
   (UTF-16 ranges) and drops its `String` mirror; Find All / Cmd+D / tag
   matching search the rope (chunked regex or `memchr` over chunks).
 - Acceptance: an allocation test proves no allocation proportional to buffer
   size per keystroke or per Cmd+D on a 100k-line file.
+- Done: `DocumentSync::edit` sends one ranged change per edit of the
+  transaction, in order, from a rope mirror (an edit inside a `\r\n` is
+  widened over it, since LSP has no position there; a property test found
+  that); undo and redo send their edits too (`App::undo_step`/`redo_step`
+  replace four copies), so they no longer reparse from scratch either. The
+  syntax worker sends a patch per edit instead of its whole token list (a
+  `TokenMirror` on the UI applies it; empty tokens are kept by shifts so
+  indices stay valid) and applies queued edits in one reparse. Find All, the
+  search bar's live matches, Cmd+D, select all occurrences and
+  expand-to-tag search the rope with `regex-cursor` (ADR 0021). Allocation
+  tests on 100k lines / 4.9 MB: 37 KB on the UI thread per keystroke with
+  the syntax worker running, 1.1 KB of Rust allocations in the worker per
+  keystroke (was a 12 MB token clone), < 16 KB per `didChange`, 9-42 KB
+  per search. Checked in the release app (20k-line Rust file, 40 keys):
+  key to frame p99 3.93-4.27 ms on a developer machine; colors settle to
+  a full highlight.
+- Fixed on the way: multi-cursor (and Replace All, and undo) edits gave
+  tree-sitter offsets computed on the final text, wrong for every edit but
+  the last; expand-to-tag mixed byte and char offsets and copied the buffer
+  once per candidate tag (9.4 GB allocated, 142 s on 4.9 MB; now 42 KB).
+- Deviations: servers that negotiate full sync still get the whole text
+  per change (the protocol requires it). Fold ranges are still sent whole,
+  once typing pauses (they are recomputed whole, see B-01). Replace All
+  reads the document into a string to expand capture groups (an explicit
+  command). Lines are ropey's lines, which also break on U+2028, NEL, VT
+  and FF where LSP does not; the app's existing positions already did.
+- Not covered: the git gutter's worker copies the text to diff it
+  (debounced, off the UI thread); the rendered Markdown view copies and
+  reparses the document every frame it draws (added to B-04).
 
 ### B-03 — Huge files [carries H3/H4/H6]
 - Priority: P0 · State: `OPEN`
@@ -275,7 +317,10 @@ within budget on the reference machine.*
   for the first frame (grammars, themes beyond the active one, session tabs
   beyond the active one, git, watchers). Highlight inactive split panes on
   the syntax worker instead of the UI thread. Bound per-frame work while scrolling
-  (glyph cache warmup, minimap).
+  (glyph cache warmup, minimap). The rendered Markdown view copies and
+  reparses the whole document every frame it draws (`render/markdown.rs`).
+  Opening a file waits on the UI thread for the first parse
+  (`App::start_highlighter` calls `recv`).
 - Acceptance: cold start < 150 ms; no scroll frame > 16 ms on 50k lines.
 
 ### B-05 — Gate budgets on repeatable hardware
