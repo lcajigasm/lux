@@ -211,13 +211,47 @@ below says whether the fresh frame confirms it.
 within budget on the reference machine.*
 
 ### B-01 — Incremental highlighting and folding
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `IN_PROGRESS`
 - Scope: re-highlight only `changed_ranges` ∪ visible range after an edit;
   keep tokens per line in a structure that shifts on line insert/delete;
   recompute folds lazily from changed ranges. Intern capture names (no
   `String` per token).
 - Acceptance: 20k-line reparse + highlight < 2 ms after one keystroke
   (today 16.77 ms whole-doc); H2 p99 < 8 ms.
+- Done: `lux_syntax::Highlights` re-queries only the edited lines plus the
+  spans whose tree shape changed, each grown to the node around it (a
+  pattern can capture an unchanged node because a sibling changed) and
+  over the cached tokens it touches; the other tokens shift by the edit and
+  the changed slice is spliced in. Shape changes come from `tree_diff`,
+  which walks only the edited path; when either tree has a syntax error,
+  tree-sitter's whole-tree `changed_ranges` scan is added, because error
+  recovery rebuilds nodes away from the edit. Capture names are interned (`Token::kind` is
+  `&'static str`). The worker sends the colors first and the folds after,
+  and skips the fold walk while more edits are queued; the walk itself
+  skips one-line subtrees and no longer calls `Node::parent` (9.4 → 3.0 ms
+  on 20k lines). Markdown inline tokens are scoped to the paragraphs that
+  meet the range instead of copying the whole rope. Measured (dev machine,
+  not gated hardware): 1.71 ms after one keystroke on 20k lines, of which
+  the tree-sitter reparse is ~1.5 ms; whole-document highlight is 23.2 ms on
+  the same machine. Fuzz: tokens and folds equal a full highlight of the
+  same tree after random edit batches in Rust, Markdown, Python,
+  JavaScript and HTML, plus error-free edit runs in Rust and Python that
+  exercise the walk without the fallback (5000 seeds each when this
+  landed; `LUX_SYNTAX_FUZZ_SEEDS`).
+- Left: a keystroke that leaves a syntax error measures 2.95 ms on the same
+  file, over the 2 ms budget: the whole-tree `changed_ranges` scan costs
+  ~1 ms there. Typing in the middle of code often passes through such
+  states. Bounding that scan needs a walk that is safe under error
+  recovery; nothing found so far is.
+- Deviations: tokens stay in one sorted list with absolute offsets rather
+  than per line; shifting 55k tokens costs ~0.09 ms, so a per-line
+  structure did not earn its complexity. Folds are recomputed whole (after
+  the colors are sent): an edit inside an error can move rows far from
+  any shape change, so limiting the walk was not safe.
+- H2 is measured on a plain-text file (`scripts/h2-key-frame.sh`), so it
+  does not exercise highlighting; it stays open under B-02/B-04.
+- Found: opening a split parses and highlights each inactive pane's file
+  on the UI thread (`split.rs`, `session.rs::pane_tokens`); added to B-04.
 
 ### B-02 — No whole-buffer copies on the edit path
 - Priority: P0 · State: `OPEN`
@@ -239,7 +273,8 @@ within budget on the reference machine.*
 - Priority: P0 · State: `OPEN`
 - Scope: profile the 706 ms / 246 ms cold start; defer everything not needed
   for the first frame (grammars, themes beyond the active one, session tabs
-  beyond the active one, git, watchers). Bound per-frame work while scrolling
+  beyond the active one, git, watchers). Highlight inactive split panes on
+  the syntax worker instead of the UI thread. Bound per-frame work while scrolling
   (glyph cache warmup, minimap).
 - Acceptance: cold start < 150 ms; no scroll frame > 16 ms on 50k lines.
 

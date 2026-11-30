@@ -806,6 +806,23 @@ byte-identical against the existing golden token tests) — a per-keystroke
 UI should call `highlight_range` with the visible range once wiring
 exists.
 
+**Update, 2.0 (TODO B-01):** the editor's background worker no longer
+re-highlights the whole document after each edit. `lux_syntax::Highlights`
+re-queries only the edited lines and the spans whose tree shape changed,
+keeps every other token shifted by the edit, and sends the colors before
+the fold ranges, which are recomputed after. After one keystroke in a
+20k-line Rust file this measures 1.71 ms including the ~1.5 ms tree-sitter
+reparse, and 2.95 ms when the keystroke leaves a syntax error (tree-sitter's
+whole-tree change scan runs then), against 23.2 ms for a whole-document
+highlight on the same machine (Apple Silicon developer machine, not gated
+hardware; `cargo bench -p lux-benches --bench phase3_budgets -- 20k`). A fuzz test checks that
+the tokens and folds equal a full highlight of the same tree after random
+edits in Rust, Markdown, Python, JavaScript and HTML. Capture names are
+interned, so a token no longer allocates a `String`. Tokens with an empty
+span are no longer emitted (the Markdown golden file lost three).
+Inactive split panes are still highlighted whole on the UI thread when a
+split opens (TODO B-04).
+
 **Token-based themes** is `lux-syntax::theme`: a self-contained theme format
 (background/foreground pair plus a scope-to-color table, the same shape as
 a TextMate/VS Code theme) resolved with TextMate-style dotted-prefix

@@ -3249,6 +3249,7 @@ dependencies = [
  "lux-syntax",
  "lux-ui",
  "lux-workspace",
+ "ropey",
  "tempfile",
  "tree-sitter",
 ]

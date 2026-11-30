@@ -248,7 +248,7 @@ fn kind_covering(app: &App, needle: &str) -> Option<String> {
     let start = text.find(needle)?;
     let end = start + needle.len();
     app.syntax.as_ref()?.tokens.iter().find_map(|token| {
-        (token.start_byte <= start && token.end_byte >= end).then(|| token.kind.clone())
+        (token.start_byte <= start && token.end_byte >= end).then(|| token.kind.to_owned())
     })
 }
 

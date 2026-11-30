@@ -6,19 +6,25 @@
 //! upstream issue #3095 (ABI/version drift between the core crate and
 //! grammar crates).
 
+use std::borrow::Cow;
 use std::ops::Range;
 use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator, Tree};
 
 pub mod brackets;
 pub mod folding;
 pub mod html_preview;
+pub mod incremental;
 pub mod indent_rules;
+mod intern;
 pub mod language;
 pub mod markdown;
 pub mod symbols;
 pub mod theme;
+mod tree_diff;
+mod worker;
 
 pub use html_preview::preview_html;
+pub use incremental::{Highlights, shift_tokens};
 pub use language::LanguageId;
 pub use markdown::{PreviewBlock, PreviewSpan, preview_document};
 pub use symbols::{
@@ -26,14 +32,17 @@ pub use symbols::{
     extract_symbols_from_source,
 };
 pub use tree_sitter::{InputEdit, Point};
+pub use worker::{BackgroundHighlighter, HighlightResult, Job};
 
 /// One highlighted span: a byte range plus the highlight query capture name
 /// that matched it (e.g. `"keyword"`, `"function"`, `"string"`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `kind` is interned: every token of one capture shares one `&'static str`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Token {
     pub start_byte: usize,
     pub end_byte: usize,
-    pub kind: String,
+    pub kind: &'static str,
 }
 
 /// An incrementally-parsed document: owns the parser, the last parse tree
@@ -50,6 +59,7 @@ pub struct Document {
     parser: Parser,
     tree: Option<Tree>,
     highlight_query: Query,
+    capture_kinds: Vec<&'static str>,
     markdown_inline: Option<std::cell::RefCell<markdown::InlineHighlighter>>,
 }
 
@@ -68,6 +78,7 @@ impl Document {
             });
         Self {
             markdown_inline: markdown::inline_for(language),
+            capture_kinds: intern::capture_kinds(&highlight_query),
             language,
             parser,
             tree: None,
@@ -83,17 +94,7 @@ impl Document {
     /// Parses from a `ropey::Rope` using chunk-based streaming without materializing
     /// full text copies.
     pub fn set_rope(&mut self, rope: &ropey::Rope) {
-        self.tree = self.parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= rope.len_bytes() {
-                    return &[] as &[u8];
-                }
-                let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
-                &chunk.as_bytes()[offset - chunk_start..]
-            },
-            None,
-            None,
-        );
+        self.tree = parse_rope(&mut self.parser, rope, None);
     }
 
     /// Applies `edit` to the previous tree, then reparses `new_source`.
@@ -112,17 +113,7 @@ impl Document {
         if let Some(tree) = self.tree.as_mut() {
             tree.edit(edit);
         }
-        self.tree = self.parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= rope.len_bytes() {
-                    return &[] as &[u8];
-                }
-                let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
-                &chunk.as_bytes()[offset - chunk_start..]
-            },
-            self.tree.as_ref(),
-            None,
-        );
+        self.tree = parse_rope(&mut self.parser, rope, self.tree.as_ref());
     }
 
     /// Applies multiple `edits` to the previous tree in sequence, then reparses `rope`
@@ -133,17 +124,7 @@ impl Document {
                 tree.edit(edit);
             }
         }
-        self.tree = self.parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= rope.len_bytes() {
-                    return &[] as &[u8];
-                }
-                let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
-                &chunk.as_bytes()[offset - chunk_start..]
-            },
-            self.tree.as_ref(),
-            None,
-        );
+        self.tree = parse_rope(&mut self.parser, rope, self.tree.as_ref());
     }
 
     /// Runs this document's language's highlight query over the current
@@ -166,20 +147,31 @@ impl Document {
             return Vec::new();
         };
         let mut cursor = QueryCursor::new();
-        cursor.set_byte_range(byte_range);
+        cursor.set_byte_range(byte_range.clone());
         let mut tokens = Vec::new();
         let mut captures =
             cursor.captures(&self.highlight_query, tree.root_node(), source.as_bytes());
         while let Some((mat, index)) = captures.next() {
             let capture = mat.captures[*index];
+            if capture.node.end_byte() <= capture.node.start_byte() {
+                continue;
+            }
             tokens.push(Token {
                 start_byte: capture.node.start_byte(),
                 end_byte: capture.node.end_byte(),
-                kind: self.highlight_query.capture_names()[capture.index as usize].to_string(),
+                kind: self.capture_kinds[capture.index as usize],
             });
         }
         if let Some(inline) = &self.markdown_inline {
-            markdown::append_inline_tokens(inline, tree.root_node(), source, &mut tokens);
+            let mut text =
+                |range: Range<usize>| Cow::Borrowed(source.get(range).unwrap_or_default());
+            markdown::append_inline_tokens(
+                inline,
+                tree.root_node(),
+                byte_range,
+                &mut text,
+                &mut tokens,
+            );
         }
         tokens.sort_by_key(|t| (t.start_byte, t.end_byte));
         tokens
@@ -192,7 +184,7 @@ impl Document {
             return Vec::new();
         };
         let mut cursor = QueryCursor::new();
-        cursor.set_byte_range(byte_range);
+        cursor.set_byte_range(byte_range.clone());
         let mut tokens = Vec::new();
         let mut text_provider = |node: tree_sitter::Node<'_>| {
             let range = node.byte_range();
@@ -209,15 +201,28 @@ impl Document {
             cursor.captures(&self.highlight_query, tree.root_node(), &mut text_provider);
         while let Some((mat, index)) = captures.next() {
             let capture = mat.captures[*index];
+            if capture.node.end_byte() <= capture.node.start_byte() {
+                continue;
+            }
             tokens.push(Token {
                 start_byte: capture.node.start_byte(),
                 end_byte: capture.node.end_byte(),
-                kind: self.highlight_query.capture_names()[capture.index as usize].to_string(),
+                kind: self.capture_kinds[capture.index as usize],
             });
         }
         if let Some(inline) = &self.markdown_inline {
-            let text = rope.slice(..).to_string();
-            markdown::append_inline_tokens(inline, tree.root_node(), &text, &mut tokens);
+            let mut text = |range: Range<usize>| {
+                let end = range.end.min(rope.len_bytes());
+                let start = range.start.min(end);
+                Cow::Owned(rope.byte_slice(start..end).to_string())
+            };
+            markdown::append_inline_tokens(
+                inline,
+                tree.root_node(),
+                byte_range,
+                &mut text,
+                &mut tokens,
+            );
         }
         tokens.sort_by_key(|t| (t.start_byte, t.end_byte));
         tokens
@@ -237,127 +242,23 @@ impl Document {
     }
 }
 
-/// Result returned by the background parse worker to the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HighlightResult {
-    pub tokens: Vec<Token>,
-    pub fold_ranges: Vec<folding::FoldRange>,
-    pub version: usize,
-}
-
-/// A unit of work for the background parse worker: either a fresh file/rope or
-/// an edit applied to the document it already holds.
-#[derive(Debug, Clone)]
-pub enum Job {
-    SetRope {
-        rope: ropey::Rope,
-        version: usize,
-    },
-    Edit {
-        edits: Vec<InputEdit>,
-        rope: ropey::Rope,
-        version: usize,
-    },
-}
-
-/// Runs parsing and highlighting on a dedicated thread, so the caller (the
-/// UI thread, per golden rule #6) never blocks on tree-sitter work. Driven
-/// entirely by non-blocking / event-driven channels (golden rule #5).
-pub struct BackgroundHighlighter {
-    jobs: Option<crossbeam_channel::Sender<Job>>,
-    results: crossbeam_channel::Receiver<HighlightResult>,
-    worker: Option<std::thread::JoinHandle<()>>,
-}
-
-impl BackgroundHighlighter {
-    #[must_use]
-    pub fn spawn(
-        language: LanguageId,
-        waker: Option<std::sync::Arc<dyn Fn() + Send + Sync + 'static>>,
-    ) -> Self {
-        let (job_tx, job_rx) = crossbeam_channel::unbounded::<Job>();
-        let (result_tx, result_rx) = crossbeam_channel::unbounded::<HighlightResult>();
-        let worker = std::thread::spawn(move || {
-            let mut doc = Document::new(language);
-            while let Ok(job) = job_rx.recv() {
-                let mut current_job = Some(job);
-                let mut current_rope = ropey::Rope::new();
-                let mut latest_version = 0;
-                while let Some(j) = current_job {
-                    match j {
-                        Job::SetRope { rope, version } => {
-                            doc.set_rope(&rope);
-                            current_rope = rope;
-                            latest_version = version;
-                        }
-                        Job::Edit {
-                            edits,
-                            rope,
-                            version,
-                        } => {
-                            doc.edit_rope_batch(&edits, &rope);
-                            current_rope = rope;
-                            latest_version = version;
-                        }
-                    }
-                    current_job = job_rx.try_recv().ok();
-                }
-                let tokens = doc.highlight_rope(&current_rope);
-                let fold_ranges = folding::folding_ranges(&doc);
-                if result_tx
-                    .send(HighlightResult {
-                        tokens,
-                        fold_ranges,
-                        version: latest_version,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-                if let Some(waker) = &waker {
-                    waker();
-                }
+/// Parses `rope` by streaming its chunks, reusing `old`'s unchanged subtrees.
+pub(crate) fn parse_rope(
+    parser: &mut Parser,
+    rope: &ropey::Rope,
+    old: Option<&Tree>,
+) -> Option<Tree> {
+    parser.parse_with_options(
+        &mut |offset, _| {
+            if offset >= rope.len_bytes() {
+                return &[] as &[u8];
             }
-        });
-        Self {
-            jobs: Some(job_tx),
-            results: result_rx,
-            worker: Some(worker),
-        }
-    }
-
-    /// Queues a job via non-blocking channel. Never blocks the caller.
-    pub fn submit(&self, job: Job) -> bool {
-        if let Some(jobs) = self.jobs.as_ref() {
-            jobs.send(job).is_ok()
-        } else {
-            false
-        }
-    }
-
-    /// Non-blocking check for the latest parse result, draining any intermediate
-    /// stale results in the queue.
-    pub fn try_recv(&self) -> Option<HighlightResult> {
-        let mut latest = None;
-        while let Ok(res) = self.results.try_recv() {
-            latest = Some(res);
-        }
-        latest
-    }
-
-    /// Blocks until the worker finishes the next queued job (for initial loads or tests).
-    pub fn recv(&self) -> Option<HighlightResult> {
-        self.results.recv().ok()
-    }
-}
-
-impl Drop for BackgroundHighlighter {
-    fn drop(&mut self) {
-        self.jobs.take();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
+            let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
+            &chunk.as_bytes()[offset - chunk_start..]
+        },
+        old,
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -439,7 +340,16 @@ mod tests {
 
         let result = highlighter.recv().expect("should receive parse result");
         assert_eq!(result.version, 1);
-        assert!(!result.tokens.is_empty());
+        assert!(
+            !result
+                .tokens
+                .expect("a fresh parse sends tokens")
+                .is_empty()
+        );
+        assert!(
+            result.fold_ranges.is_some(),
+            "a fresh parse sends its folds too"
+        );
         woke_rx
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("waker should run after the result is queued");

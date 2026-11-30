@@ -85,33 +85,11 @@ pub(crate) fn compute_input_edit(buffer: &Buffer, edit: &Edit) -> InputEdit {
     }
 }
 
-/// Shifts cached syntax tokens in response to an edit, preserving colors during active typing.
-pub(crate) fn shift_tokens(tokens: &mut Vec<lux_syntax::Token>, edit: &InputEdit) {
-    let start_byte = edit.start_byte;
-    let old_end_byte = edit.old_end_byte;
-    let new_end_byte = edit.new_end_byte;
-    let delta = new_end_byte as isize - old_end_byte as isize;
-
-    let start_idx = tokens.partition_point(|t| t.end_byte <= start_byte);
-    let mut write_idx = start_idx;
-    for read_idx in start_idx..tokens.len() {
-        let token = &mut tokens[read_idx];
-        if token.start_byte >= old_end_byte {
-            token.start_byte = (token.start_byte as isize + delta).max(0) as usize;
-            token.end_byte =
-                (token.end_byte as isize + delta).max(token.start_byte as isize) as usize;
-        } else {
-            let new_end = (token.end_byte as isize + delta).max(token.start_byte as isize) as usize;
-            token.end_byte = new_end;
-        }
-        if token.end_byte > token.start_byte {
-            if write_idx != read_idx {
-                tokens.swap(write_idx, read_idx);
-            }
-            write_idx += 1;
-        }
-    }
-    tokens.truncate(write_idx);
+fn core_folds(folds: Vec<lux_syntax::folding::FoldRange>) -> Vec<FoldRange> {
+    folds
+        .into_iter()
+        .map(|fold| FoldRange::new(fold.start_row, fold.end_row))
+        .collect()
 }
 
 /// A token generation no other `SyntaxState` has had, so a new highlighter
@@ -173,14 +151,10 @@ impl App {
             highlighter.submit(lux_syntax::Job::SetRope { rope, version: 0 });
             let initial_res = highlighter.recv();
             let (tokens, fold_ranges) = match initial_res {
-                Some(res) => {
-                    let ranges: Vec<FoldRange> = res
-                        .fold_ranges
-                        .into_iter()
-                        .map(|r| FoldRange::new(r.start_row, r.end_row))
-                        .collect();
-                    (res.tokens, ranges)
-                }
+                Some(res) => (
+                    res.tokens.unwrap_or_default(),
+                    core_folds(res.fold_ranges.unwrap_or_default()),
+                ),
                 None => (Vec::new(), Vec::new()),
             };
             self.store_syntax(SyntaxState {
@@ -214,14 +188,10 @@ impl App {
             highlighter.submit(lux_syntax::Job::SetRope { rope, version: 0 });
             let initial_res = highlighter.recv();
             let (tokens, fold_ranges) = match initial_res {
-                Some(res) => {
-                    let ranges: Vec<FoldRange> = res
-                        .fold_ranges
-                        .into_iter()
-                        .map(|r| FoldRange::new(r.start_row, r.end_row))
-                        .collect();
-                    (res.tokens, ranges)
-                }
+                Some(res) => (
+                    res.tokens.unwrap_or_default(),
+                    core_folds(res.fold_ranges.unwrap_or_default()),
+                ),
                 None => (Vec::new(), Vec::new()),
             };
             self.store_syntax(SyntaxState {
@@ -268,7 +238,7 @@ impl App {
         let mut input_edits = Vec::with_capacity(edits.len());
         for edit in edits {
             let input_edit = compute_input_edit(&self.buffer, edit);
-            shift_tokens(&mut syntax.tokens, &input_edit);
+            lux_syntax::shift_tokens(&mut syntax.tokens, &input_edit);
             input_edits.push(input_edit);
         }
 
@@ -315,22 +285,24 @@ impl App {
         let Some(syntax) = &mut self.syntax else {
             return;
         };
-        if let Some(res) = syntax.highlighter.try_recv()
-            && res.version >= syntax.version
-        {
-            syntax.tokens = res.tokens;
+        let Some(res) = syntax.highlighter.try_recv() else {
+            return;
+        };
+        if res.version < syntax.version {
+            return;
+        }
+        if let Some(tokens) = res.tokens {
+            syntax.tokens = tokens;
             syntax.generation = next_generation();
-            let ranges: Vec<FoldRange> = res
-                .fold_ranges
-                .into_iter()
-                .map(|r| FoldRange::new(r.start_row, r.end_row))
-                .collect();
+        }
+        if let Some(folds) = res.fold_ranges {
+            let ranges = core_folds(folds);
             syntax.fold_ranges = ranges.clone();
             self.fold_state.set_foldable_ranges(ranges);
-            self.scheduler.invalidate_all();
-            if let Some(gpu) = &self.gpu_window {
-                gpu.window.request_redraw();
-            }
+        }
+        self.scheduler.invalidate_all();
+        if let Some(gpu) = &self.gpu_window {
+            gpu.window.request_redraw();
         }
     }
 }

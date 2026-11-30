@@ -2,7 +2,9 @@
 //! The block grammar stays the one already vendored; inline emphasis, code
 //! spans, and links come from `markdown_inline`.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
+use std::ops::Range;
 
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
 
@@ -32,6 +34,7 @@ pub enum PreviewBlock {
 pub(crate) struct InlineHighlighter {
     parser: Parser,
     query: Query,
+    kinds: Vec<&'static str>,
 }
 
 impl InlineHighlighter {
@@ -46,7 +49,12 @@ impl InlineHighlighter {
             include_str!("../queries/markdown_inline/highlights.scm"),
         )
         .expect("markdown inline highlights.scm must match its grammar");
-        Self { parser, query }
+        let kinds = crate::intern::capture_kinds(&query);
+        Self {
+            parser,
+            query,
+            kinds,
+        }
     }
 
     pub(crate) fn tokens(&mut self, source: &str, base: usize) -> Vec<Token> {
@@ -58,10 +66,13 @@ impl InlineHighlighter {
         let mut captures = cursor.captures(&self.query, tree.root_node(), source.as_bytes());
         while let Some((mat, index)) = captures.next() {
             let capture = mat.captures[*index];
+            if capture.node.end_byte() <= capture.node.start_byte() {
+                continue;
+            }
             tokens.push(Token {
                 start_byte: base + capture.node.start_byte(),
                 end_byte: base + capture.node.end_byte(),
-                kind: self.query.capture_names()[capture.index as usize].to_string(),
+                kind: self.kinds[capture.index as usize],
             });
         }
         tokens
@@ -76,29 +87,49 @@ pub(crate) fn inline_for(language: LanguageId) -> Option<RefCell<InlineHighlight
     }
 }
 
-/// Adds inline captures for every `inline` node. Block tokens stay; the
-/// painter uses the first token that covers a byte, and inline captures
-/// start at or after the block token.
-pub(crate) fn append_inline_tokens(
+/// Adds inline captures for every `inline` node that meets `range`. Block
+/// tokens stay; the painter uses the first token that covers a byte, and
+/// inline captures start at or after the block token. `text` returns the
+/// source of one node's byte range, so a rope is read per paragraph instead
+/// of being copied whole.
+pub(crate) fn append_inline_tokens<'s>(
     inline: &RefCell<InlineHighlighter>,
     root: Node,
-    source: &str,
+    range: Range<usize>,
+    text: &mut dyn FnMut(Range<usize>) -> Cow<'s, str>,
     tokens: &mut Vec<Token>,
 ) {
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        if node.kind() == "inline" {
-            let start = node.start_byte();
-            let end = node.end_byte().min(source.len());
-            if start < end {
-                tokens.extend(inline.borrow_mut().tokens(&source[start..end], start));
-            }
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            stack.push(child);
+    for node in inline_nodes(root, &range) {
+        let source = text(node.clone());
+        if !source.is_empty() {
+            tokens.extend(inline.borrow_mut().tokens(&source, node.start));
         }
     }
+}
+
+/// The byte ranges of the `inline` nodes that meet `range`, in tree order.
+/// Subtrees outside `range` are not walked.
+pub(crate) fn inline_nodes(root: Node, range: &Range<usize>) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let span = node.byte_range();
+        let meets = span.start < range.end && span.end > range.start
+            || span.is_empty() && range.contains(&span.start);
+        if !meets && node.parent().is_some() {
+            continue;
+        }
+        if node.kind() == "inline" {
+            if !span.is_empty() {
+                found.push(span);
+            }
+            continue;
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node> = node.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    found
 }
 
 /// Structured preview of `doc`, which must already have been parsed.
