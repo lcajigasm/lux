@@ -10,6 +10,8 @@
 
 mod code_actions;
 mod completion;
+#[cfg(test)]
+mod counting_alloc;
 mod diagnostics;
 mod discovery;
 mod formatting;

@@ -512,7 +512,7 @@ impl App {
                             && self.documents.entries.len() == 1
                             && self.documents.path.is_none()
                             && !self.document_dirty()
-                            && self.buffer.text().is_empty();
+                            && self.buffer.len_chars() == 0;
                         if is_untouched {
                             let tab_id = self
                                 .documents

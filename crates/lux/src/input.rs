@@ -546,6 +546,8 @@ mod folding_tests;
 #[cfg(test)]
 mod goto_tests;
 #[cfg(test)]
+mod keystroke_allocation_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod macro_tests;

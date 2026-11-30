@@ -14,6 +14,8 @@ mod chrome;
 mod cli;
 mod color_scheme;
 mod conflict;
+#[cfg(test)]
+mod counting_alloc;
 mod dialog;
 mod distraction_free;
 mod document;

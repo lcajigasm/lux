@@ -142,4 +142,21 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_keystroke_on_a_large_document_sends_only_the_keystroke() {
+        let mut text = Rope::from_str(&"let value = compute(42);\n".repeat(100_000));
+        let keystroke = [CharEdit {
+            start: text.len_chars() / 2,
+            removed: 0,
+            inserted: "x",
+        }];
+        let (changes, bytes) =
+            crate::counting_alloc::allocated_by(|| apply_char_edits(&mut text, &keystroke, true));
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].text, "x");
+        // The rope copies the path to the edited leaf, nothing like the
+        // 2.5 MB document.
+        assert!(bytes < 16 * 1024, "allocated {bytes} bytes");
+    }
 }

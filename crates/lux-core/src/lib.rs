@@ -14,6 +14,7 @@ pub mod movement;
 pub mod multicursor;
 pub mod position;
 pub mod preserve_case;
+mod rope_search;
 pub mod selection;
 pub mod selection_history;
 pub mod selection_ops;

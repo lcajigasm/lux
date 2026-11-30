@@ -5,7 +5,10 @@
 //! 2. Exterior of nearest enclosing quotes or brackets (including delimiters).
 //! 3. Parent enclosing scopes iteratively.
 
+use std::collections::HashMap;
 use std::ops::Range;
+
+use regex_cursor::engines::meta::Regex;
 
 use crate::buffer::Buffer;
 use crate::position::Position;
@@ -230,6 +233,10 @@ fn scan_forward_for_matching_closer(
     None
 }
 
+/// The tags around `range`, innermost first, scanning back from it. The
+/// scan stops at the first tag that strictly contains `range`: with nested
+/// tags every tag further back that encloses it is larger, so it cannot be
+/// the next expansion.
 fn find_enclosing_tags(buffer: &Buffer, range: &Range<usize>) -> Vec<ScopeCandidate> {
     let mut candidates = Vec::new();
     let rope = buffer.rope();
@@ -238,17 +245,20 @@ fn find_enclosing_tags(buffer: &Buffer, range: &Range<usize>) -> Vec<ScopeCandid
         return candidates;
     }
 
+    let mut closers = HashMap::new();
     let mut search_from = range.start.min(len.saturating_sub(1));
     while let Some(lt_idx) = scan_backward_for_char(buffer, search_from, '<') {
-        if let Some((tag_name, tag_end)) = parse_opening_tag(buffer, lt_idx) {
-            // Find matching closing tag </tag_name>
-            if let Some((close_start, close_end)) =
-                find_matching_closing_tag(buffer, tag_end, &tag_name)
-            {
-                let outer = lt_idx..close_end;
-                let inner = tag_end..close_start;
-                if outer.start <= range.start && range.end <= outer.end {
-                    candidates.push(ScopeCandidate { inner, outer });
+        if let Some((tag_name, tag_end)) = parse_opening_tag(buffer, lt_idx)
+            && let Some((close_start, close_end)) =
+                find_matching_closing_tag(buffer, tag_end, &tag_name, &mut closers)
+        {
+            let outer = lt_idx..close_end;
+            let inner = tag_end..close_start;
+            if outer.start <= range.start && range.end <= outer.end {
+                let strictly = outer != *range;
+                candidates.push(ScopeCandidate { inner, outer });
+                if strictly {
+                    break;
                 }
             }
         }
@@ -312,45 +322,43 @@ fn parse_opening_tag(buffer: &Buffer, lt_idx: usize) -> Option<(String, usize)> 
     None
 }
 
+/// The char range of the `</tag_name>` that closes a `<tag_name ...>`
+/// whose `>` ends before char `from`, skipping nested pairs of the same
+/// tag. Searches the rope in place.
 fn find_matching_closing_tag(
     buffer: &Buffer,
     from: usize,
     tag_name: &str,
+    closers: &mut HashMap<String, Regex>,
 ) -> Option<(usize, usize)> {
-    let text = buffer.text();
-    let target_close = format!("</{tag_name}>");
-    let target_open = format!("<{tag_name}");
-
+    let rope = buffer.rope();
+    if !closers.contains_key(tag_name) {
+        let name = regex::escape(tag_name);
+        let regex = crate::rope_search::compile(&format!("</{name}>|<{name}")).ok()?;
+        closers.insert(tag_name.to_owned(), regex);
+    }
+    let regex = &closers[tag_name];
     let mut depth = 1;
-    let mut search = from;
-
-    while search < text.len() {
-        let next_close = text[search..].find(&target_close);
-        let next_open = text[search..].find(&target_open);
-
-        match (next_open, next_close) {
-            (Some(o_pos), Some(c_pos)) if o_pos < c_pos => {
-                let open_idx = search + o_pos;
-                // Verify it's actually an open tag and not </tag or tag prefix
-                if let Some((parsed, end_pos)) = parse_opening_tag(buffer, open_idx)
-                    && parsed == tag_name
-                {
-                    depth += 1;
-                    search = end_pos;
-                } else {
-                    search = open_idx + 1;
-                }
+    // A nested opening tag is skipped whole, so a `<tag` inside its
+    // attributes does not count.
+    let mut skip_to = from;
+    for found in crate::rope_search::matches(regex, rope, rope.char_to_byte(from)) {
+        let start = rope.byte_to_char(found.start);
+        if start < skip_to {
+            continue;
+        }
+        if rope.char(start + 1) == '/' {
+            depth -= 1;
+            let end = rope.byte_to_char(found.end);
+            if depth == 0 {
+                return Some((start, end));
             }
-            (_, Some(c_pos)) => {
-                depth -= 1;
-                let close_start = search + c_pos;
-                let close_end = close_start + target_close.chars().count();
-                if depth == 0 {
-                    return Some((close_start, close_end));
-                }
-                search = close_end;
-            }
-            _ => break,
+            skip_to = end;
+        } else if let Some((parsed, tag_end)) = parse_opening_tag(buffer, start)
+            && parsed == tag_name
+        {
+            depth += 1;
+            skip_to = tag_end;
         }
     }
     None
@@ -392,6 +400,24 @@ mod tests {
 
         let sel4 = expand_to_scope(&buf, sel3);
         assert_eq!(buf.text_range(sel4.char_range()), "[1, (2 + 3), 4]");
+    }
+
+    #[test]
+    fn expand_to_tag_counts_chars_after_non_ascii_text_and_nested_tags() {
+        let text = "<p>héllo ñ <p>ü</p> <b>x</b> 😀</p>";
+        let buf = Buffer::from_bytes(text.as_bytes()).unwrap();
+        let inside = text[..text.find('x').unwrap()].chars().count();
+        let sel = expand_to_tag(&buf, Selection::cursor(pos_at(&buf, inside)));
+        assert_eq!(buf.text_range(sel.char_range()), "x");
+        let sel = expand_to_tag(&buf, sel);
+        assert_eq!(buf.text_range(sel.char_range()), "<b>x</b>");
+        let sel = expand_to_tag(&buf, sel);
+        assert_eq!(
+            buf.text_range(sel.char_range()),
+            "héllo ñ <p>ü</p> <b>x</b> 😀"
+        );
+        let sel = expand_to_tag(&buf, sel);
+        assert_eq!(buf.text_range(sel.char_range()), text);
     }
 
     #[test]

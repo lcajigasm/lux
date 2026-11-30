@@ -3,12 +3,15 @@
 //! four search modes through a single compiled `regex::Regex` — literal
 //! text becomes a regex via `regex::escape`, whole-word wraps it in `\b`,
 //! and case-insensitivity is the `(?i)` flag — rather than maintaining a
-//! separate literal-search code path alongside a regex one.
+//! separate literal-search code path alongside a regex one. Searching runs
+//! on the rope in place ([`crate::rope_search`]); only Replace All, an
+//! explicit command, still reads the text into one string.
 
 use crate::buffer::Buffer;
 use crate::edit::Edit;
 use crate::history::Transaction;
 use crate::position::Position;
+use crate::rope_search;
 use crate::selection::Selection;
 use regex::{Captures, Regex};
 use std::fmt;
@@ -57,7 +60,7 @@ impl Query {
         self
     }
 
-    fn compile(&self) -> Result<Regex, QueryError> {
+    fn pattern(&self) -> String {
         let core = if self.is_regex {
             self.pattern.clone()
         } else {
@@ -68,12 +71,28 @@ impl Query {
         } else {
             core
         };
-        let flagged = if self.case_sensitive {
+        if self.case_sensitive {
             bounded
         } else {
             format!("(?i){bounded}")
-        };
-        Regex::new(&flagged).map_err(|e| QueryError(e.to_string()))
+        }
+    }
+
+    fn compile(&self) -> Result<Regex, QueryError> {
+        Regex::new(&self.pattern()).map_err(|e| QueryError(e.to_string()))
+    }
+
+    /// The same pattern, compiled to search the rope in place.
+    fn compile_for_rope(&self) -> Result<regex_cursor::engines::meta::Regex, QueryError> {
+        let pattern = self.pattern();
+        rope_search::compile(&pattern).map_err(|message| {
+            // `regex`'s message points at the error in the pattern.
+            QueryError(
+                Regex::new(&pattern)
+                    .err()
+                    .map_or(message, |e| e.to_string()),
+            )
+        })
     }
 }
 
@@ -112,14 +131,12 @@ pub fn find_all(buffer: &Buffer, query: &Query) -> Result<Vec<Selection>, QueryE
     if query.pattern.is_empty() {
         return Ok(Vec::new());
     }
-    let regex = query.compile()?;
-    let text = buffer.text();
-    Ok(regex
-        .find_iter(&text)
-        .map(|m| {
+    let regex = query.compile_for_rope()?;
+    Ok(rope_search::matches(&regex, buffer.rope(), 0)
+        .map(|found| {
             Selection::new(
-                Position::from_byte(buffer, m.start()),
-                Position::from_byte(buffer, m.end()),
+                Position::from_byte(buffer, found.start),
+                Position::from_byte(buffer, found.end),
             )
         })
         .collect())
