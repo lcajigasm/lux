@@ -64,7 +64,7 @@ pub(crate) fn pane_for_tab(app: &App, tab: TabId) -> PaneView {
         pane.viewport.scroll_x = app.viewport.scroll_x;
         pane.viewport.scroll_y = app.viewport.scroll_y;
         if let Some(syntax) = &app.syntax {
-            pane.tokens.replace(syntax.tokens.clone());
+            pane.tokens.replace(syntax.tokens.to_vec());
         }
     } else if let Some(entry) = app.documents.entries.iter().find(|e| e.tab_id == tab) {
         pane.cursors = entry.cursors.clone();
@@ -106,7 +106,7 @@ pub(crate) fn store_active_pane(app: &mut App) {
     pane.viewport.scroll_x = app.viewport.scroll_x;
     pane.viewport.scroll_y = app.viewport.scroll_y;
     if let Some(syntax) = &app.syntax {
-        pane.tokens.replace(syntax.tokens.clone());
+        pane.tokens.replace(syntax.tokens.to_vec());
     }
 }
 

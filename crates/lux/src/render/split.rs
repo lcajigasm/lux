@@ -182,14 +182,11 @@ fn render_single_pane(
             params.active_cursors,
             params.active_fold_state,
             params.active_bookmarks,
-            params
-                .active_syntax
-                .map(|s| s.tokens.as_slice())
-                .unwrap_or(&[]),
+            params.active_syntax.map(|s| &s.tokens[..]).unwrap_or(&[]),
         )
     } else if is_cloned_active_buffer {
         let tok_slice = if let Some(syntax) = params.active_syntax {
-            syntax.tokens.as_slice()
+            &syntax.tokens[..]
         } else if !pane.tokens.is_empty() {
             pane.tokens.as_slice()
         } else {

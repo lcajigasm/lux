@@ -44,7 +44,7 @@ fn settles_to_fresh_tokens(app: &mut App, _hits: &AtomicUsize) -> bool {
         if app
             .syntax
             .as_ref()
-            .is_some_and(|syntax| syntax.tokens == expected)
+            .is_some_and(|syntax| syntax.tokens[..] == expected[..])
         {
             return true;
         }

@@ -18,6 +18,7 @@ pub mod indent_rules;
 mod intern;
 pub mod language;
 pub mod markdown;
+mod mirror;
 pub mod symbols;
 pub mod theme;
 mod tree_diff;
@@ -27,6 +28,7 @@ pub use html_preview::preview_html;
 pub use incremental::{Highlights, shift_tokens};
 pub use language::LanguageId;
 pub use markdown::{PreviewBlock, PreviewSpan, preview_document};
+pub use mirror::{TokenMirror, TokenUpdate, VersionedUpdate};
 pub use symbols::{
     DocumentSymbol, SymbolKind, document_symbols, extract_fallback_symbols,
     extract_symbols_from_source,
@@ -340,12 +342,10 @@ mod tests {
 
         let result = highlighter.recv().expect("should receive parse result");
         assert_eq!(result.version, 1);
-        assert!(
-            !result
-                .tokens
-                .expect("a fresh parse sends tokens")
-                .is_empty()
-        );
+        assert!(matches!(
+            result.updates.as_slice(),
+            [VersionedUpdate { version: 1, update: TokenUpdate::Full(tokens) }] if !tokens.is_empty()
+        ));
         assert!(
             result.fold_ranges.is_some(),
             "a fresh parse sends its folds too"

@@ -17,7 +17,7 @@ use ropey::Rope;
 use tree_sitter::{InputEdit, Tree};
 
 use crate::folding::{self, FoldRange};
-use crate::{Document, Token, markdown, parse_rope, tree_diff};
+use crate::{Document, Token, TokenUpdate, markdown, parse_rope, tree_diff};
 
 /// Above this many changed spans after one edit, they are merged into one.
 const MAX_SHAPE_SPANS: usize = 32;
@@ -37,6 +37,22 @@ pub struct Highlights {
     /// are found by binary search on their starts. An upper bound: edits
     /// that insert inside a token raise it, a fresh highlight resets it.
     longest: usize,
+    /// What the last [`Self::full`] or [`Self::apply`] did to the tokens,
+    /// for [`Self::update`].
+    change: Change,
+}
+
+/// See [`Highlights::update`].
+#[derive(Debug, Clone, Default)]
+enum Change {
+    #[default]
+    Whole,
+    /// Tokens `removed` of the shifted list were replaced by `inserted`
+    /// tokens starting at `removed.start`.
+    Splice {
+        removed: Range<usize>,
+        inserted: usize,
+    },
 }
 
 impl Highlights {
@@ -50,6 +66,21 @@ impl Highlights {
             folds: folding::folding_ranges(doc),
             folds_stale: false,
             retired: None,
+            change: Change::Whole,
+        }
+    }
+
+    /// What the last [`Self::full`] or [`Self::apply`] changed, for a
+    /// [`crate::TokenMirror`]: the whole list after a fresh parse, else the
+    /// slice that was re-highlighted.
+    #[must_use]
+    pub fn update(&self) -> TokenUpdate {
+        match &self.change {
+            Change::Whole => TokenUpdate::Full(self.tokens.clone()),
+            Change::Splice { removed, inserted } => TokenUpdate::Splice {
+                removed: removed.clone(),
+                tokens: self.tokens[removed.start..removed.start + inserted].to_vec(),
+            },
         }
     }
 
@@ -93,6 +124,7 @@ impl Highlights {
             self.tokens.clear();
             self.folds.clear();
             self.folds_stale = false;
+            self.change = Change::Whole;
             return Vec::new();
         };
         let mut ranges = edited_ranges(edits);
@@ -152,6 +184,10 @@ impl Highlights {
     /// of that range, keeping the list sorted.
     fn rehighlight(&mut self, doc: &Document, rope: &Rope, dirty: &[Range<usize>]) {
         if dirty.is_empty() {
+            self.change = Change::Splice {
+                removed: 0..0,
+                inserted: 0,
+            };
             return;
         }
         // `dirty` is sorted and disjoint and a token is contiguous, so a
@@ -176,7 +212,9 @@ impl Highlights {
         let mut fresh = fresh.into_iter().peekable();
         let mut rebuilt = Vec::with_capacity(last - first + fresh.len());
         for kept in &self.tokens[first..last] {
-            if meets_any(kept, dirty) {
+            // Tokens emptied by the edit go here too: shifting keeps them so
+            // indices stay stable for the mirror (see `shift_tokens`).
+            if kept.start_byte == kept.end_byte || meets_any(kept, dirty) {
                 continue;
             }
             while let Some(token) = fresh.next_if(|token| key(token) < key(kept)) {
@@ -185,6 +223,10 @@ impl Highlights {
             rebuilt.push(*kept);
         }
         rebuilt.extend(fresh);
+        self.change = Change::Splice {
+            removed: first..last,
+            inserted: rebuilt.len(),
+        };
         self.tokens.splice(first..last, rebuilt);
     }
 
@@ -243,13 +285,15 @@ fn map_end(pos: usize, edit: &InputEdit) -> usize {
 }
 
 /// Moves `tokens` by `edit` so cached colors stay on their text while a
-/// reparse is pending. Tokens left empty are dropped; order is kept.
-pub fn shift_tokens(tokens: &mut Vec<Token>, edit: &InputEdit) {
-    tokens.retain_mut(|token| {
+/// reparse is pending. Order is kept, and so is every token: one whose text
+/// was deleted becomes empty and stays until a re-highlight of its line
+/// drops it, so indices mean the same before and after a shift (the
+/// [`crate::TokenMirror`] patches by index).
+pub fn shift_tokens(tokens: &mut [Token], edit: &InputEdit) {
+    for token in tokens {
         token.start_byte = map_start(token.start_byte, edit);
         token.end_byte = map_end(token.end_byte, edit).max(token.start_byte);
-        token.end_byte > token.start_byte
-    });
+    }
 }
 
 /// Each edit's inserted span, carried through the edits after it, in the

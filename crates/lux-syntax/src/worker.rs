@@ -4,14 +4,15 @@
 //! incrementally ([`Highlights::apply`]).
 
 use crate::folding::FoldRange;
-use crate::{Document, Highlights, InputEdit, LanguageId, Token};
+use crate::{Document, Highlights, InputEdit, LanguageId, VersionedUpdate};
 
-/// Result returned by the background parse worker to the UI thread. After
-/// an edit the tokens come first and the folds follow in a second result,
-/// so `None` means "unchanged by this result", not "empty".
+/// Result returned by the background parse worker to the UI thread: one
+/// token update per job it ran, in order, for a [`crate::TokenMirror`].
+/// After an edit the tokens come first and the folds follow in a second
+/// result, so `None` folds mean "unchanged by this result", not "empty".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighlightResult {
-    pub tokens: Option<Vec<Token>>,
+    pub updates: Vec<VersionedUpdate>,
     pub fold_ranges: Option<Vec<FoldRange>>,
     pub version: usize,
 }
@@ -52,19 +53,19 @@ impl BackgroundHighlighter {
             let mut highlights = Highlights::default();
             while let Ok(job) = job_rx.recv() {
                 // Every queued job is applied, since each edit's dirty lines
-                // must be re-highlighted; one result covers them all.
-                let mut version = run(&mut doc, &mut highlights, job);
+                // must be re-highlighted; one result carries their updates.
+                let mut updates = vec![run(&mut doc, &mut highlights, job)];
                 while let Ok(next) = job_rx.try_recv() {
-                    version = run(&mut doc, &mut highlights, next);
+                    updates.push(run(&mut doc, &mut highlights, next));
                 }
-                let tokens = Some(highlights.tokens().to_vec());
+                let version = updates.last().map_or(0, |update| update.version);
                 // A fresh parse has its folds already; send them together.
                 let fold_ranges = (!highlights.folds_stale()).then(|| highlights.folds().to_vec());
                 if !send(
                     &result_tx,
                     waker.as_ref(),
                     HighlightResult {
-                        tokens,
+                        updates,
                         fold_ranges,
                         version,
                     },
@@ -75,7 +76,7 @@ impl BackgroundHighlighter {
                 // the next round recomputes them anyway.
                 if job_rx.is_empty() && highlights.refresh_folds(&doc) {
                     let folds = HighlightResult {
-                        tokens: None,
+                        updates: Vec::new(),
                         fold_ranges: Some(highlights.folds().to_vec()),
                         version,
                     };
@@ -102,17 +103,21 @@ impl BackgroundHighlighter {
     }
 
     /// Non-blocking check for parse results: drains the queue and returns
-    /// the newest tokens and the newest folds in it, with the newest version.
+    /// every token update in it, in order, with the newest folds and
+    /// version.
     pub fn try_recv(&self) -> Option<HighlightResult> {
         let mut latest: Option<HighlightResult> = None;
         while let Ok(res) = self.results.try_recv() {
             latest = Some(match latest {
                 None => res,
-                Some(older) => HighlightResult {
-                    tokens: res.tokens.or(older.tokens),
-                    fold_ranges: res.fold_ranges.or(older.fold_ranges),
-                    version: res.version,
-                },
+                Some(mut older) => {
+                    older.updates.extend(res.updates);
+                    HighlightResult {
+                        updates: older.updates,
+                        fold_ranges: res.fold_ranges.or(older.fold_ranges),
+                        version: res.version,
+                    }
+                }
             });
         }
         latest
@@ -139,8 +144,8 @@ fn send(
     true
 }
 
-fn run(doc: &mut Document, highlights: &mut Highlights, job: Job) -> usize {
-    match job {
+fn run(doc: &mut Document, highlights: &mut Highlights, job: Job) -> VersionedUpdate {
+    let version = match job {
         Job::SetRope { rope, version } => {
             *highlights = Highlights::full(doc, &rope);
             version
@@ -153,6 +158,10 @@ fn run(doc: &mut Document, highlights: &mut Highlights, job: Job) -> usize {
             highlights.apply(doc, &edits, &rope);
             version
         }
+    };
+    VersionedUpdate {
+        version,
+        update: highlights.update(),
     }
 }
 

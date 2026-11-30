@@ -2,7 +2,7 @@ use ropey::Rope;
 use tree_sitter::{InputEdit, Point};
 
 use super::*;
-use crate::LanguageId;
+use crate::{LanguageId, TokenMirror, VersionedUpdate};
 
 /// A small deterministic generator, so a failure reproduces.
 struct Lcg(u64);
@@ -88,12 +88,37 @@ fn check_matches_full(
     let mut rope = Rope::from_str(source);
     let mut doc = Document::new(language);
     let mut highlights = Highlights::full(&mut doc, &rope);
+    // The UI's copy, fed the worker's updates late and in random bursts.
+    let mut mirror = TokenMirror::default();
+    let mut in_flight = std::collections::VecDeque::from([VersionedUpdate {
+        version: 0,
+        update: highlights.update(),
+    }]);
     for round in 0..rounds {
         let batch = 1 + rng.below(3);
         let edits: Vec<InputEdit> = (0..batch)
             .map(|_| random_edit(&mut rope, &mut rng, snippets))
             .collect();
+        let version = round + 1;
+        mirror.edit(version, edits.clone());
         highlights.apply(&mut doc, &edits, &rope);
+        in_flight.push_back(VersionedUpdate {
+            version,
+            update: highlights.update(),
+        });
+        for _ in 0..rng.below(in_flight.len() + 1) {
+            assert!(mirror.apply(in_flight.pop_front().unwrap()));
+        }
+        if in_flight.is_empty() || round + 1 == rounds {
+            for update in in_flight.drain(..) {
+                assert!(mirror.apply(update));
+            }
+            assert_eq!(
+                &*mirror,
+                highlights.tokens(),
+                "{language:?} seed {seed} round {round}: the mirror differs for\n{rope}"
+            );
+        }
         assert!(highlights.refresh_folds(&doc));
 
         // Against a full highlight of the same tree: an incremental reparse

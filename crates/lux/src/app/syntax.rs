@@ -103,6 +103,33 @@ impl App {
         self.syntax = Some(syntax);
     }
 
+    /// Starts a highlighter for `lang` on the current buffer and waits for
+    /// its first parse.
+    fn start_highlighter(&mut self, lang: lux_syntax::LanguageId) {
+        let rope = self.buffer.rope().clone();
+        let highlighter = lux_syntax::BackgroundHighlighter::spawn(lang, self.ui.session.waker());
+        highlighter.submit(lux_syntax::Job::SetRope { rope, version: 0 });
+        let mut tokens = lux_syntax::TokenMirror::default();
+        let mut fold_ranges = Vec::new();
+        if let Some(res) = highlighter.recv() {
+            for update in res.updates {
+                tokens.apply(update);
+            }
+            fold_ranges = core_folds(res.fold_ranges.unwrap_or_default());
+        }
+        self.store_syntax(SyntaxState {
+            buffer_id: self.documents.active_buffer_id().unwrap_or(0),
+            highlighter,
+            language: lang,
+            theme: self.active_syntax_theme(),
+            tokens,
+            fold_ranges: fold_ranges.clone(),
+            version: 0,
+            generation: 0,
+        });
+        self.fold_state.set_foldable_ranges(fold_ranges);
+    }
+
     /// Initializes syntax state and starts the background highlighter when a document is opened.
     pub(crate) fn update_syntax_on_open(&mut self) {
         if self.documents.path.is_none() && self.buffer.len_chars() == 0 && !self.history.can_undo()
@@ -133,29 +160,7 @@ impl App {
         });
         if let Some(lang) = language {
             self.documents.set_language(Some(lang));
-            let rope = self.buffer.rope().clone();
-            let highlighter =
-                lux_syntax::BackgroundHighlighter::spawn(lang, self.ui.session.waker());
-            highlighter.submit(lux_syntax::Job::SetRope { rope, version: 0 });
-            let initial_res = highlighter.recv();
-            let (tokens, fold_ranges) = match initial_res {
-                Some(res) => (
-                    res.tokens.unwrap_or_default(),
-                    core_folds(res.fold_ranges.unwrap_or_default()),
-                ),
-                None => (Vec::new(), Vec::new()),
-            };
-            self.store_syntax(SyntaxState {
-                buffer_id: self.documents.active_buffer_id().unwrap_or(0),
-                highlighter,
-                language: lang,
-                theme: self.active_syntax_theme(),
-                tokens,
-                fold_ranges: fold_ranges.clone(),
-                version: 0,
-                generation: 0,
-            });
-            self.fold_state.set_foldable_ranges(fold_ranges);
+            self.start_highlighter(lang);
         } else {
             self.clear_syntax();
         }
@@ -170,29 +175,7 @@ impl App {
             return;
         }
         if let Some(lang) = language {
-            let rope = self.buffer.rope().clone();
-            let highlighter =
-                lux_syntax::BackgroundHighlighter::spawn(lang, self.ui.session.waker());
-            highlighter.submit(lux_syntax::Job::SetRope { rope, version: 0 });
-            let initial_res = highlighter.recv();
-            let (tokens, fold_ranges) = match initial_res {
-                Some(res) => (
-                    res.tokens.unwrap_or_default(),
-                    core_folds(res.fold_ranges.unwrap_or_default()),
-                ),
-                None => (Vec::new(), Vec::new()),
-            };
-            self.store_syntax(SyntaxState {
-                buffer_id: self.documents.active_buffer_id().unwrap_or(0),
-                highlighter,
-                language: lang,
-                theme: self.active_syntax_theme(),
-                tokens,
-                fold_ranges: fold_ranges.clone(),
-                version: 0,
-                generation: 0,
-            });
-            self.fold_state.set_foldable_ranges(fold_ranges);
+            self.start_highlighter(lang);
             let name = crate::status_bar::language_name(Some(lang));
             crate::accessibility::announce(self, format!("Language mode set to {name}"));
         } else {
@@ -224,9 +207,7 @@ impl App {
         let version = syntax.version;
 
         let input_edits = input_edits(&self.buffer, edits);
-        for input_edit in &input_edits {
-            lux_syntax::shift_tokens(&mut syntax.tokens, input_edit);
-        }
+        syntax.tokens.edit(version, input_edits.clone());
 
         syntax.highlighter.submit(lux_syntax::Job::Edit {
             edits: input_edits,
@@ -280,14 +261,24 @@ impl App {
         let Some(res) = syntax.highlighter.try_recv() else {
             return;
         };
-        if res.version < syntax.version {
-            return;
-        }
-        if let Some(tokens) = res.tokens {
-            syntax.tokens = tokens;
+        if !res.updates.is_empty() {
             syntax.generation = next_generation();
         }
-        if let Some(folds) = res.fold_ranges {
+        for update in res.updates {
+            if !syntax.tokens.apply(update) {
+                // The list no longer matches what the worker patches; start
+                // it over from the whole document.
+                syntax.version += 1;
+                syntax.highlighter.submit(lux_syntax::Job::SetRope {
+                    rope: self.buffer.rope().clone(),
+                    version: syntax.version,
+                });
+                break;
+            }
+        }
+        if res.version >= syntax.version
+            && let Some(folds) = res.fold_ranges
+        {
             let ranges = core_folds(folds);
             syntax.fold_ranges = ranges.clone();
             self.fold_state.set_foldable_ranges(ranges);

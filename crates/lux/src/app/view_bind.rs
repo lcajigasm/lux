@@ -59,7 +59,7 @@ impl ViewCache {
     fn tokens(&self, buffer_id: u64) -> Option<Vec<lux_syntax::Token>> {
         self.syntax
             .get(&buffer_id)
-            .map(|syntax| syntax.tokens.clone())
+            .map(|syntax| syntax.tokens.to_vec())
     }
 }
 
@@ -245,7 +245,7 @@ fn tokens_for(app: &App, buffer_id: Option<u64>, active: Option<u64>) -> Vec<lux
         return app
             .syntax
             .as_ref()
-            .map(|syntax| syntax.tokens.clone())
+            .map(|syntax| syntax.tokens.to_vec())
             .unwrap_or_default();
     }
     buffer_id
