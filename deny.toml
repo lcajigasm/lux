@@ -20,6 +20,13 @@ ignore = [
     # unmaintained notice is not a vulnerability. Revisit when `trash` drops
     # chrono.
     "RUSTSEC-2026-0543",
+    # curve25519-dalek 4.1.3 (via ed25519-dalek in lux-pack, which only
+    # verifies update signatures): the bug is in the AVX-512 backend, which
+    # 4.1.x selects only when built with nightly. Lux builds with the pinned
+    # stable toolchain (rust-toolchain.toml) and sets no backend cfg, so the
+    # serial/AVX2 backends are used. Drop when ed25519-dalek moves to
+    # curve25519-dalek 5.1.
+    "RUSTSEC-2026-0620",
 ]
 yanked = "warn"
 
