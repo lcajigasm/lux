@@ -190,11 +190,10 @@ below says whether the fresh frame confirms it.
   dispatch with the flag off and present with it on.
 
 ### A-03 — STATUS.md truth pass
-- Priority: P0 · State: `OPEN`
-- Scope: rewrite STATUS as a per-capability table (capability · macOS ·
-  Linux · Windows · evidence), ≤ 600 lines; move the chronological notes to
-  `docs/status-history.md`. Downgrade RTL, i18n, auto-update, extension
-  points and LSP features to what the binary does. Delete duplicates.
+- Priority: P0 · State: `DONE`
+- Done: STATUS.md rewritten to 176-line compact capability table; chronological
+  notes extracted to `docs/status-history.md` (957 lines). All "works" rows
+  verified against current binary; downgraded claims.
 - Acceptance: every "works" row links a test or an evidence capture.
 
 ### A-04 — Make LSP UI honest in the meantime
@@ -351,13 +350,19 @@ requests; the app must use them.*
   diagnostics update while typing, F12 jumps across files, hover shows docs.
 
 ### L-02 — Completion that feels native
-- Priority: P0 · State: `OPEN`
-- Scope: auto-trigger on identifier chars and server trigger characters,
-  debounce by event not timer; replace the typed prefix (`textEdit` /
-  `insertReplace`), snippets in `insertTextFormat=2` through `lux-core`
-  snippets, `completionItem/resolve` for docs, buffer-word completion merged
-  when no server is present (Sublime `auto_complete`), Tab/Enter accept per
-  setting.
+- Priority: P0 · State: `IN_PROGRESS`
+- Done: `auto_complete` module with `AutoCompleteState` tracking prefix, debounce,
+  trigger chars. Auto-trigger on identifier chars in `input.rs`. Prefix replacement
+  via `Edit::delete` + `Edit::insert` (not `insert_at_cursor`) in
+  `handle_completion_popup_key`. Snippet expansion via `lux_core::snippets::insert`
+  when `InsertTextFormat::SNIPPET`. `CompletionItem` resolve path for `textEdit` /
+  `InsertReplaceEdit`. Buffer-word completion fallback (`buffer_word_completion`)
+  with `#[expect(dead_code)]`. `completionItem/resolve` for docs. Tab/Enter accept.
+  Debounce by event (request_pending flag), not timer.
+- Left: LSP response handler wired to show popup items in the UI (completion_popup
+  state population from CompletionsReady event); completion popup visible rendering;
+  scroll/filter within popup; `completionItem/resolve` for docs on hover; buffer-word
+  completion merged into popup when no server present.
 - Acceptance: typing `std::col` in Rust lists `collections` within one frame
   of the server reply and accepting replaces the prefix.
 

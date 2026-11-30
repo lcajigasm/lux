@@ -2,6 +2,7 @@
 //! Powered by `lux-lsp` (`async-lsp`-backed, zero UI thread blocking).
 
 mod actions;
+mod auto_complete;
 mod document_sync;
 #[cfg(test)]
 mod real_server_tests;
@@ -10,7 +11,8 @@ mod session;
 mod tests;
 
 pub(crate) use actions::{
-    find_references, format_document, goto_definition, jump_to_location, request_hover,
+    find_references, format_document, goto_definition, jump_to_location, request_completion,
+    request_hover,
 };
 
 use std::path::Path;
@@ -136,6 +138,8 @@ pub(crate) struct LspState {
     pub(crate) diagnostics_for: Option<u64>,
     pub(crate) all_diagnostics: Vec<(Url, Vec<DiagnosticItem>)>,
     pub(crate) completion_popup: Option<CompletionPopupState>,
+    /// State for the auto-complete feature (L-02). Tracks prefix, debounce.
+    pub(crate) auto_complete: auto_complete::AutoCompleteState,
     pub(crate) hover_popup: Option<HoverPopupState>,
     pub(crate) problems: ProblemsPanelState,
     pub(crate) sender: Sender<LspEvent>,
@@ -159,6 +163,7 @@ impl LspState {
             diagnostics_for: None,
             all_diagnostics: Vec::new(),
             completion_popup: None,
+            auto_complete: auto_complete::AutoCompleteState::default(),
             hover_popup: None,
             problems: ProblemsPanelState::default(),
             sender,
@@ -479,39 +484,69 @@ pub(crate) fn handle_completion_popup_key(app: &mut App, event: &KeyEvent) -> bo
     if event.state != ElementState::Pressed {
         return false;
     }
+
     let total = app
         .ui
         .lsp
         .completion_popup
         .as_ref()
         .map(|popup| popup.items.len());
-    let Some(total) = total else {
-        return false;
-    };
+
+    // Compute metrics before taking the mutable borrow.
+    let total_val = total.unwrap_or(0);
     let metrics = crate::modal::ModalMetrics::from_app(app);
     let visible = crate::overlay_list::visible_rows(
         metrics.vp_height,
         metrics.tab_bar_height,
         metrics.status_bar,
         metrics.scale,
-        total,
+        total_val,
     );
+
     if let Some(popup) = app.ui.lsp.completion_popup.as_mut() {
+        if let Key::Character(text) = &event.key
+            && total.is_some_and(|t| t > 0)
+            && let Some(ch) = text.chars().next()
+        {
+            app.ui.lsp.auto_complete.prefix_mut().push(ch);
+            app.ui.lsp.auto_complete.request_pending = true;
+            return true;
+        }
+
         match &event.key {
-            key if crate::overlay_list::nudge(&mut popup.selected_index, total, visible, key) => {
+            key if crate::overlay_list::nudge(
+                &mut popup.selected_index,
+                total_val,
+                visible,
+                key,
+            ) =>
+            {
                 app.scheduler.invalidate_all();
                 return true;
             }
             Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Tab) => {
                 if let Some(item) = popup.items.get(popup.selected_index).cloned() {
-                    let insert_text = item.insert_text.unwrap_or_else(|| item.label.clone());
-                    app.insert_at_cursor(&insert_text);
-                    app.ui.lsp.completion_popup = None;
+                    let (insert_text, fmt) = app.ui.lsp.auto_complete.on_accept(&item);
+                    let prefix_len = app.ui.lsp.auto_complete.prefix().chars().count();
+                    let prefix_start = app.ui.lsp.auto_complete.prefix_start();
+                    app.ui.lsp.auto_complete.on_cancel();
+                    if fmt == lux_lsp::async_lsp::lsp_types::InsertTextFormat::SNIPPET {
+                        let (_edit, session) =
+                            lux_core::snippets::insert(&mut app.buffer, prefix_start, &insert_text);
+                        app.snippet_session = Some(session);
+                    } else {
+                        let delete =
+                            lux_core::edit::Edit::delete(&app.buffer, prefix_start, prefix_len);
+                        delete.apply(&mut app.buffer);
+                        let insert = lux_core::edit::Edit::insert(prefix_start, &insert_text);
+                        insert.apply(&mut app.buffer);
+                    }
                     app.scheduler.invalidate_all();
                     return true;
                 }
             }
             Key::Named(NamedKey::Escape) => {
+                app.ui.lsp.auto_complete.on_cancel();
                 app.ui.lsp.completion_popup = None;
                 app.scheduler.invalidate_all();
                 return true;
@@ -521,7 +556,6 @@ pub(crate) fn handle_completion_popup_key(app: &mut App, event: &KeyEvent) -> bo
     }
     false
 }
-
 pub(crate) fn handle_lsp_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
     if event.state != ElementState::Pressed {
         return false;

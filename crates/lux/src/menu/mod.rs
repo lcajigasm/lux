@@ -363,15 +363,17 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             app.toggle_command_palette();
         }
         MenuAction::InstallCommand => {
-            app.ui.announcement = Some(match crate::cli::install_command() {
-                Ok(message) => message,
-                Err(message) => message,
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::install_command(),
+                ))
             });
         }
         MenuAction::UninstallCommand => {
-            app.ui.announcement = Some(match crate::cli::uninstall_command() {
-                Ok(message) => message,
-                Err(message) => message,
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::uninstall_command(),
+                ))
             });
         }
         MenuAction::Fold => {

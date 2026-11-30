@@ -49,9 +49,10 @@ pub(crate) fn readable_session_file(root: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// [`readable_session_file`] with sessions kept under `data_dir`.
+/// All callers run on a worker.
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 pub(crate) fn readable_session_file_in(data_dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
     let current = session_store::session_file(data_dir, root);

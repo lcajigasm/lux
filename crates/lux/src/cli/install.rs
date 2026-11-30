@@ -11,7 +11,7 @@ use super::is_bundle_cli;
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 pub(crate) fn command_source() -> PathBuf {
     let Ok(exe) = std::env::current_exe() else {
@@ -55,7 +55,7 @@ fn home_bin() -> PathBuf {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 fn unix_writable(dir: &Path) -> bool {
     #[cfg(unix)]
@@ -74,7 +74,7 @@ fn unix_writable(dir: &Path) -> bool {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 pub(crate) fn install_link(dir: &Path, source: &Path) -> Result<PathBuf, String> {
     #[cfg(not(unix))]
@@ -109,7 +109,7 @@ pub(crate) fn install_link(dir: &Path, source: &Path) -> Result<PathBuf, String>
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 pub(crate) fn uninstall_link(dir: &Path) -> Result<PathBuf, String> {
     let dest = dir.join("lux");
@@ -124,7 +124,7 @@ pub(crate) fn uninstall_link(dir: &Path) -> Result<PathBuf, String> {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "all callers run on a ui_io worker (TODO.md Q-02)"
 )]
 pub(crate) fn install_command() -> Result<String, String> {
     let source = command_source();

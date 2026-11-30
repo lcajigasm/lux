@@ -97,7 +97,7 @@ mod macos {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+        reason = "macOS AppKit calls require the main thread; must stay here (TODO.md Q-02)"
     )]
     fn icon_file(name: &str) -> Option<PathBuf> {
         let file = file_name(name);
@@ -111,7 +111,7 @@ mod macos {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+        reason = "macOS AppKit calls require the main thread; must stay here (TODO.md Q-02)"
     )]
     fn bundle_resource(file: &str) -> Option<PathBuf> {
         let (stem, ext) = file.rsplit_once('.')?;

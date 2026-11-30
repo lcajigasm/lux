@@ -56,7 +56,7 @@ fn store_path() -> PathBuf {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "reads on first use for Open Recent menu; migrate to async worker (TODO.md Q-02)"
 )]
 fn load_disk() -> Vec<PathBuf> {
     let path = store_path();

@@ -51,8 +51,8 @@ static WAKE_STARTED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
     fn pipe(fds: *mut i32) -> i32;
-    fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
-    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+    fn read(fd: i32, buf: *mut std::ffi::c_void, count: usize) -> isize;
+    fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
 }
 
@@ -65,7 +65,7 @@ extern "C" fn on_usr1(sig: i32) {
     if fd >= 0 {
         let byte = [1u8];
         unsafe {
-            write(fd, byte.as_ptr(), 1);
+            write(fd, byte.as_ptr() as *const std::ffi::c_void, 1);
         }
     }
 }
@@ -116,7 +116,13 @@ pub(crate) fn listen_usr1(paths: Vec<PathBuf>, scale: f32) {
         .spawn(move || {
             let mut buf = [0u8; 16];
             loop {
-                let n = unsafe { read(read_fd, buf.as_mut_ptr(), buf.len()) };
+                let n = unsafe {
+                    read(
+                        read_fd,
+                        buf.as_mut_ptr() as *mut std::ffi::c_void,
+                        buf.len(),
+                    )
+                };
                 if n <= 0 {
                     break;
                 }

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 1.5.14 — 2026-11-30
+
+Test build. Not a closed release.
+
+### Added
+
+- `experimental.*` settings flags. Plugin commands are hidden unless `experimental.plugins` is on (#173).
+- Git: Commit Staged Changes asks for a message and commits as the identity in git config, and refuses when none is set (#173).
+
+### Changed
+
+- Syntax highlighting re-colors only the lines an edit can change: about 1.4 ms after a keystroke in a 20,000-line file, where the whole document took about 23 ms. Fold markers update after the colors (#173).
+- Typing no longer copies the document: the language server receives each edit as a range, undo and redo send their edits, and the highlighter sends only the tokens that changed (#173).
+- Find All, the find bar's matches, Cmd+D, and Expand Selection to Tag search the text in place instead of copying it (#173).
+- The language server session stays connected to open documents, waits for the server to start, and clears diagnostics once they are fixed. Go to Definition into an unopened file opens it in the background (#173).
+- Terminal output repaints as it arrives (#173).
+
+### Removed
+
+- The JetBrains settings importer, which never read the user's files; the two language switches, which changed nothing; and Terminal: Run Project Task, which always ran `cargo check` (#173).
+
+### Fixed
+
+- Typing with several carets gave the highlighter wrong positions for all but one of the edits (#173).
+- An edit between the `\r` and `\n` of a Windows line ending reached the language server at the wrong place (#173).
+- Expand Selection to Tag picked the wrong range after non-ASCII text, and was very slow on large files (#173).
+- A syntax error near the top of a long file could crash the highlighter thread or stall it for minutes (#173).
+
 ## 1.5.13 — 2026-11-27
 
 Test build. Not a closed release.

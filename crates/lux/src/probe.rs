@@ -58,9 +58,9 @@ static WAKE_STARTED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
     fn pipe(fds: *mut i32) -> i32;
-    fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
-    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    fn read(fd: i32, buf: *mut std::ffi::c_void, count: usize) -> isize;
+    fn write(fd: i32, buf: *const std::ffi::c_void, count: usize) -> isize;
 }
 
 extern "C" fn on_usr2(sig: i32) {
@@ -70,9 +70,9 @@ extern "C" fn on_usr2(sig: i32) {
     ARMED.fetch_add(1, Ordering::Release);
     let fd = WAKE_WRITE.load(Ordering::Acquire);
     if fd >= 0 {
-        let byte = [1u8];
+        let byte: [u8; 1] = [1];
         unsafe {
-            write(fd, byte.as_ptr(), 1);
+            write(fd, byte.as_ptr() as *const _, 1);
         }
     }
 }
@@ -141,7 +141,13 @@ pub(crate) fn listen() {
         .spawn(move || {
             let mut buf = [0u8; 16];
             loop {
-                let n = unsafe { read(read_fd, buf.as_mut_ptr(), buf.len()) };
+                let n = unsafe {
+                    read(
+                        read_fd,
+                        buf.as_mut_ptr() as *mut std::ffi::c_void,
+                        buf.len(),
+                    )
+                };
                 if n <= 0 {
                     break;
                 }
@@ -236,8 +242,7 @@ pub(crate) fn on_frame(app: &App, frame: Duration) {
     }
 }
 
-/// Handles queued SIGUSR2 signals. Opening a bench file consumes one
-/// signal. Writing the probe file consumes one signal.
+/// Handles queued SIGUSR2 signals for bench opening and probe file writing.
 ///
 /// Redraw calls this before shaping. The wide-file check reads the dump
 /// from `about_to_wait`, which cannot run while that redraw is on the stack.
@@ -252,17 +257,14 @@ pub(crate) fn poll(app: &mut App, ctx: &dyn PlatformContext) {
         if armed <= taken {
             return;
         }
-        let open = {
-            let Ok(mut guard) = SLOT.lock() else {
-                return;
-            };
+        if let Some(path) = {
+            let Ok(mut guard) = SLOT.lock() else { return };
             let Some(slot) = guard.as_mut() else {
                 TAKEN.store(armed, Ordering::Release);
                 return;
             };
             slot.bench_open.take()
-        };
-        if let Some(path) = open {
+        } {
             if let Ok(mut guard) = SLOT.lock()
                 && let Some(slot) = guard.as_mut()
             {
@@ -272,10 +274,8 @@ pub(crate) fn poll(app: &mut App, ctx: &dyn PlatformContext) {
             app.request_document(ctx, crate::document::Request::Open(Some(path)));
             continue;
         }
-        let body = {
-            let Ok(guard) = SLOT.lock() else {
-                return;
-            };
+        let (path, body) = {
+            let Ok(guard) = SLOT.lock() else { return };
             let Some(slot) = guard.as_ref() else {
                 TAKEN.store(armed, Ordering::Release);
                 return;
@@ -290,8 +290,8 @@ pub(crate) fn poll(app: &mut App, ctx: &dyn PlatformContext) {
         let _ = std::thread::Builder::new()
             .name("lux-probe-write".into())
             .spawn(move || {
-                if let Ok(mut file) = std::fs::File::create(&body.0) {
-                    let _ = file.write_all(body.1.as_bytes());
+                if let Ok(mut file) = std::fs::File::create(&path) {
+                    let _ = file.write_all(body.as_bytes());
                 }
             });
     }
@@ -563,9 +563,12 @@ fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
+            '\\' | '\n' | '\r' => out.push_str(match ch {
+                '\\' => "\\\\",
+                '\n' => "\\n",
+                '\r' => "\\r",
+                _ => unreachable!(),
+            }),
             _ => out.push(ch),
         }
     }
@@ -588,8 +591,7 @@ mod tests {
 
     #[test]
     fn p99_uses_the_high_end_of_the_sample() {
-        let samples: Vec<u64> = (1..=100).collect();
-        assert_eq!(percentile_99(&samples), Some(99));
+        assert_eq!(percentile_99(&(1..=100).collect::<Vec<_>>()), Some(99));
         assert_eq!(percentile_99(&[]), None);
         assert_eq!(percentile_99(&[8]), Some(8));
     }

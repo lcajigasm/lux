@@ -492,6 +492,18 @@ impl App {
         if !self.command_modifier()
             && let Some(text) = &event.text
         {
+            if text.chars().count() == 1
+                && !self.ui.lsp.completion_popup.is_some()
+                && !self.ui.lsp.auto_complete.request_pending()
+                && let Some(_prefix) = self
+                    .ui
+                    .lsp
+                    .auto_complete
+                    .on_char_typed(self.cursors.primary().head.char, text)
+                && let Some(ctx) = ctx
+            {
+                crate::lsp::request_completion(self, ctx);
+            }
             let handled = text.chars().count() == 1
                 && text
                     .chars()

@@ -45,10 +45,10 @@ impl Macro {
             .map_err(|e| format!("Failed to serialize macro to JSON: {e}"))
     }
 
-    /// Saves the macro to disk at the given path.
+    /// Saves the macro to disk at the given path. All callers run on a worker.
     #[expect(
         clippy::disallowed_methods,
-        reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+        reason = "all callers run on a ui_io worker (TODO.md Q-02)"
     )]
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
@@ -64,7 +64,7 @@ impl Macro {
     /// instead of replacing a file that is already there.
     #[expect(
         clippy::disallowed_methods,
-        reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+        reason = "all callers run on a ui_io worker (TODO.md Q-02)"
     )]
     pub fn save_to_new_file(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;

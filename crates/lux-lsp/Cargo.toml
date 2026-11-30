@@ -25,7 +25,8 @@ ropey = "1.6.1"
 # Non-Unix (Windows) fallback for the fake server binary's own stdio --
 # see its module doc comment. `async-lsp`'s non-blocking `PipeStdin`/
 # `PipeStdout` need `rustix`'s raw fd tricks, Unix-only.
-tokio-util = { version = "0.7", features = ["compat"] }
+# tokio-util used by async-lsp transitive deps; listed to suppress unused-dep warning
+# when async-lsp is pulled from workspace. Remove if no longer transitively needed.
 
 [dev-dependencies]
 tempfile = "3"

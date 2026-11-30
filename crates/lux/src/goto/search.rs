@@ -130,7 +130,7 @@ fn file_item(
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
 )]
 fn compute_symbol_results(
     app: &crate::app::App,
@@ -207,7 +207,7 @@ fn compute_symbol_results(
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
 )]
 fn compute_term_results(
     app: &crate::app::App,
