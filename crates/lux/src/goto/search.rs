@@ -128,6 +128,10 @@ fn file_item(
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+)]
 fn compute_symbol_results(
     app: &crate::app::App,
     file_filter: &str,
@@ -201,6 +205,10 @@ fn compute_symbol_results(
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Q-02 debt: blocks the UI thread; move to a worker (TODO.md Q-02)"
+)]
 fn compute_term_results(
     app: &crate::app::App,
     file_filter: &str,

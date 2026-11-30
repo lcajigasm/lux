@@ -336,6 +336,10 @@ fn settled(app: &App) -> bool {
     true
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "headless snapshot tool: no interactive UI thread"
+)]
 fn write_texture(
     gpu_window: &mut GpuWindow,
     base: DrawList<'_>,

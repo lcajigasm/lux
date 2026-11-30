@@ -154,6 +154,10 @@ pub(crate) fn read_bundled(font: &BundledFont, dirs: &[PathBuf]) -> Option<(Stri
     read_first(dirs.iter().map(|dir| dir.join(font.file)))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before the event loop starts"
+)]
 fn read_first(paths: impl IntoIterator<Item = PathBuf>) -> Option<(String, Vec<u8>)> {
     paths.into_iter().find_map(|path| {
         std::fs::read(&path)

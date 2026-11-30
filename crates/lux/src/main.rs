@@ -2,6 +2,9 @@
 //! `lux-platform` + `lux-render` + `lux-ui` into one running application,
 //! closing out Phase 2 (see `docs/receipts/phase-02-lux-app-binario-unificado.md`).
 
+// Tests may touch the disk directly; the app may not (rule 6, crates/lux/clippy.toml).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 mod about;
 mod accessibility;
 mod app;
@@ -273,6 +276,10 @@ enum LaunchKind {
 /// The first directory opens the workspace. Another directory is a second
 /// sidebar folder. Later file paths open as their own tabs. A project
 /// file is only recognized when it is the sole argument.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before the event loop starts"
+)]
 fn apply_positionals(app: &mut app::App, paths: &[std::path::PathBuf]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());

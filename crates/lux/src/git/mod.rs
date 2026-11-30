@@ -89,6 +89,10 @@ impl GitState {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Q-02 debt: also called from revert_gutter_hunk on the UI thread (TODO.md Q-02)"
+)]
 pub(crate) fn discover_repo(start: &Path) -> Option<lux_git::gix::Repository> {
     let start = if start.is_file() {
         start.parent().unwrap_or(start)

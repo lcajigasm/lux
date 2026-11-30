@@ -97,6 +97,7 @@ pub(crate) struct CoverageFace {
 }
 
 /// Reads every coverage face that exists. Disk I/O: call it on a worker.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn read_coverage_faces() -> Vec<CoverageFace> {
     COVERAGE_FACES
         .iter()
@@ -124,6 +125,10 @@ pub(crate) fn install_coverage_faces(
 /// successfully, along with the path it came from (for the window title and
 /// startup log). `None` only if every candidate is missing — a real,
 /// reportable failure, not a silent fallback to nothing.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "called from workers and pre-event-loop startup only (font::editor::read_face)"
+)]
 pub fn load_system_monospace_font() -> Option<(String, Vec<u8>)> {
     candidates().into_iter().find_map(|path| {
         std::fs::read(&path)
@@ -242,6 +247,7 @@ static UI_FACE: UiFaceCell = UiFaceCell::new();
 
 /// Reads the system UI face into its cache. Disk I/O: call it on a worker,
 /// then `install_ui_font` on the UI thread once the worker reports back.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn load_ui_font() {
     UI_FACE.load(|path| std::fs::read(path));
 }

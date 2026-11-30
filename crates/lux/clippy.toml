@@ -1,0 +1,28 @@
+# Rule 6: no I/O on the UI thread. Blocking filesystem calls are denied in
+# the app crate; code that runs on a worker thread, or before the event
+# loop starts, allows them locally with a reason (TODO.md Q-02).
+disallowed-methods = [
+  { path = "std::fs::read", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::read_to_string", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::write", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::metadata", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::symlink_metadata", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::read_dir", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::create_dir", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::create_dir_all", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::remove_file", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::remove_dir_all", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::rename", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::copy", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::canonicalize", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::File::open", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::fs::File::create", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::exists", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::is_file", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::is_dir", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::metadata", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::canonicalize", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "std::path::Path::read_dir", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "lux_core::buffer::Buffer::open", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "lux_core::buffer::Buffer::save", reason = "blocking I/O: run it on a worker (rule 6)" },
+]

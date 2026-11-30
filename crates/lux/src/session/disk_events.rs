@@ -175,6 +175,7 @@ fn is_open(app: &App, path: &Path) -> bool {
 }
 
 /// Reads `path` on a worker thread. The UI thread returns at once.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn start_reload(app: &mut App, path: PathBuf) {
     if !is_open(app, &path) || !is_clean(app, &path) {
         return;

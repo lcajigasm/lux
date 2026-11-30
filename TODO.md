@@ -607,7 +607,13 @@ requests; the app must use them.*
   copy-pasted LSP action functions into one request helper.
 
 ### Q-02 — Remove UI-thread I/O (fixes F6)
-- Priority: P0 · State: `OPEN`
+- Priority: P0 · State: `IN_PROGRESS`
+- Guard: `crates/lux/clippy.toml` denies blocking `std::fs`/`Path` calls and
+  `Buffer::open`/`save` in the app crate (CI runs clippy with `-D warnings`).
+  A runtime panic guard cannot intercept `std::fs`, so the lint is the
+  guard. Every remaining call carries `#[expect(clippy::disallowed_methods,
+  reason = …)]`: worker, startup and CLI sites say so; UI-thread sites say
+  "Q-02 debt" — `grep -rn "Q-02 debt" crates/lux/src` is the work left.
 - Scope: `goto/search.rs` (`file@sym`, `file#term`), `conflict.rs`
   Compare/Reload, build detection `exists()`, settings importers — all
   through the existing worker + notification pattern (ADR 0017).

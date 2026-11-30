@@ -66,6 +66,10 @@ pub(crate) fn note_open_failed(request: &Request) {
     retire(location.wait_token);
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes the scratch file on a spawned thread"
+)]
 pub(crate) fn apply_opened(app: &mut App) {
     let Some(path) = app.documents.path.clone() else {
         return;

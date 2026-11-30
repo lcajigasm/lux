@@ -34,6 +34,10 @@ It links `lux` at Contents/SharedSupport/bin/lux onto PATH.
 
 /// `FILE:LINE` and `FILE:LINE:COLUMN`. A path that exists is kept whole,
 /// so a file whose name really contains a colon stays that file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs in the command-line process before any window exists"
+)]
 pub(crate) fn split_location(arg: &str) -> (PathBuf, Option<u32>, Option<u32>) {
     let path = PathBuf::from(arg);
     if path.exists() {
@@ -110,6 +114,10 @@ pub(crate) fn prepare(
 
 /// Reads stdin into a scratch file. A terminal becomes an empty untitled
 /// buffer instead of blocking the command.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs in the command-line process before any window exists"
+)]
 pub(crate) fn read_stdin_scratch() -> Result<PathBuf, String> {
     use std::io::{IsTerminal, Read};
     let mut bytes = Vec::new();

@@ -130,6 +130,10 @@ fn listen_or_deliver(session: &Session) -> Result<Startup, String> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs in the command-line process before any window exists"
+)]
 fn bundle_cli_invocation() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
@@ -208,6 +212,10 @@ pub(super) fn serve(path: &Path, hub: &'static Hub) -> Result<(), String> {
     Ok(())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs in the command-line process before any window exists"
+)]
 fn bind_listener(path: &Path) -> Result<UnixListener, String> {
     match UnixListener::bind(path) {
         Ok(listener) => {
@@ -305,6 +313,10 @@ fn read_line(stream: &mut UnixStream) -> Result<Vec<u8>, String> {
     Ok(got)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs in the command-line process before any window exists"
+)]
 fn spawn_bundle_editor(socket: Option<&Path>, forward_args: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let gui = super::bundle_gui(&exe.canonicalize().unwrap_or(exe))

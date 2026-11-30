@@ -28,6 +28,7 @@ pub(crate) struct StatusShot {
     pub(crate) ignored: Vec<PathBuf>,
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn file_shot(path: Option<&Path>, text: &str) -> FileShot {
     let Some(path) = path else {
         return FileShot {
@@ -90,6 +91,7 @@ pub(crate) fn status_of(start: &Path) -> Result<StatusShot, String> {
     })
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn diff_text(root: &Path, file: &Path) -> Result<String, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let head_text = head_blob(&repo, file).unwrap_or_default();
@@ -209,6 +211,7 @@ pub(crate) fn stage_hunk_on_disk(root: &Path, file: &Path, hunk: &Hunk) -> Resul
 /// symlinks resolved, and the opened path may still be the link
 /// (`/var` versus `/private/var` on macOS). A failed strip used to hand
 /// the absolute path to the index, which then found no hunk.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn path_in_repo(root: &Path, file: &Path) -> PathBuf {
     if let Ok(rel) = file.strip_prefix(root) {
         return rel.to_path_buf();

@@ -125,8 +125,8 @@ impl App {
         self.scheduler.invalidate_all();
     }
 
-    /// Updates a setting key-value pair, saves to disk, and reloads user configuration.
-    #[allow(dead_code)]
+    /// Test helper: updates a setting, saves it to disk, and reloads.
+    #[cfg(test)]
     pub(crate) fn update_setting(&mut self, key: &str, val: serde_json::Value) {
         let path = self.ui.settings.settings_path.clone();
         let mut map: serde_json::Map<String, serde_json::Value> =

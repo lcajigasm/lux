@@ -241,6 +241,10 @@ pub(crate) fn on_frame(app: &App, frame: Duration) {
 ///
 /// Redraw calls this before shaping. The wide-file check reads the dump
 /// from `about_to_wait`, which cannot run while that redraw is on the stack.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "writes the probe body on a spawned thread"
+)]
 pub(crate) fn poll(app: &mut App, ctx: &dyn PlatformContext) {
     loop {
         let armed = ARMED.load(Ordering::Acquire);

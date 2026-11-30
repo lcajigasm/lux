@@ -107,6 +107,7 @@ pub(crate) fn spawn_open(request: OpenRequest) {
         .ok();
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn open_on_worker(request: OpenRequest) {
     let OpenRequest {
         registry,
