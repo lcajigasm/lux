@@ -52,12 +52,13 @@ impl BackgroundHighlighter {
             let mut doc = Document::new(language);
             let mut highlights = Highlights::default();
             while let Ok(job) = job_rx.recv() {
-                // Every queued job is applied, since each edit's dirty lines
-                // must be re-highlighted; one result carries their updates.
-                let mut updates = vec![run(&mut doc, &mut highlights, job)];
-                while let Ok(next) = job_rx.try_recv() {
-                    updates.push(run(&mut doc, &mut highlights, next));
-                }
+                // Everything queued is handled in one round: the edits of
+                // consecutive jobs are applied together, one reparse for
+                // all of them (a reparse can take seconds when an error
+                // makes tree-sitter rebuild a large file).
+                let mut jobs = vec![job];
+                jobs.extend(job_rx.try_iter());
+                let updates = run_all(&mut doc, &mut highlights, jobs);
                 let version = updates.last().map_or(0, |update| update.version);
                 // A fresh parse has its folds already; send them together.
                 let fold_ranges = (!highlights.folds_stale()).then(|| highlights.folds().to_vec());
@@ -144,25 +145,48 @@ fn send(
     true
 }
 
-fn run(doc: &mut Document, highlights: &mut Highlights, job: Job) -> VersionedUpdate {
-    let version = match job {
-        Job::SetRope { rope, version } => {
-            *highlights = Highlights::full(doc, &rope);
-            version
+/// Runs `jobs` in order and returns one update per parse. A fresh rope
+/// makes the edits queued before it moot; the edits of consecutive edit
+/// jobs are applied in one call, under the last job's version. A
+/// [`crate::TokenMirror`] drops every pending edit up to an update's
+/// version, so it needs no update for the versions in between.
+fn run_all(
+    doc: &mut Document,
+    highlights: &mut Highlights,
+    jobs: Vec<Job>,
+) -> Vec<VersionedUpdate> {
+    let mut updates = Vec::new();
+    let mut edits: Vec<InputEdit> = Vec::new();
+    let mut last: Option<(ropey::Rope, usize)> = None;
+    for job in jobs {
+        match job {
+            Job::SetRope { rope, version } => {
+                edits.clear();
+                last = None;
+                *highlights = Highlights::full(doc, &rope);
+                updates.push(VersionedUpdate {
+                    version,
+                    update: highlights.update(),
+                });
+            }
+            Job::Edit {
+                edits: more,
+                rope,
+                version,
+            } => {
+                edits.extend(more);
+                last = Some((rope, version));
+            }
         }
-        Job::Edit {
-            edits,
-            rope,
-            version,
-        } => {
-            highlights.apply(doc, &edits, &rope);
-            version
-        }
-    };
-    VersionedUpdate {
-        version,
-        update: highlights.update(),
     }
+    if let Some((rope, version)) = last {
+        highlights.apply(doc, &edits, &rope);
+        updates.push(VersionedUpdate {
+            version,
+            update: highlights.update(),
+        });
+    }
+    updates
 }
 
 impl Drop for BackgroundHighlighter {
@@ -171,5 +195,62 @@ impl Drop for BackgroundHighlighter {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Point, TokenMirror};
+
+    #[test]
+    fn queued_edits_reach_the_mirror_in_one_reparse_and_match_a_full_highlight() {
+        // Large enough that the edits queue up while the first parse runs.
+        let mut rope = ropey::Rope::from_str(&"fn item() -> u8 { 1 }\n".repeat(5_000));
+        let highlighter = BackgroundHighlighter::spawn(LanguageId::Rust, None);
+        let mut mirror = TokenMirror::default();
+        assert!(highlighter.submit(Job::SetRope {
+            rope: rope.clone(),
+            version: 0,
+        }));
+        // Type at the top of the file without waiting for the worker.
+        for (k, ch) in "let x = \"é\";".chars().enumerate() {
+            let at = rope.char_to_byte(k);
+            rope.insert(k, &ch.to_string());
+            let start = Point { row: 0, column: at };
+            let edit = InputEdit {
+                start_byte: at,
+                old_end_byte: at,
+                new_end_byte: at + ch.len_utf8(),
+                start_position: start,
+                old_end_position: start,
+                new_end_position: Point {
+                    row: 0,
+                    column: at + ch.len_utf8(),
+                },
+            };
+            mirror.edit(k + 1, vec![edit]);
+            assert!(highlighter.submit(Job::Edit {
+                edits: vec![edit],
+                rope: rope.clone(),
+                version: k + 1,
+            }));
+        }
+        let last = "let x = \"é\";".chars().count();
+        let mut parses = 0;
+        loop {
+            let result = highlighter.recv().expect("the worker is running");
+            parses += result.updates.len();
+            for update in result.updates {
+                assert!(mirror.apply(update));
+            }
+            if result.version == last && result.fold_ranges.is_some() {
+                break;
+            }
+        }
+        assert!(parses < last, "{parses} parses for {last} queued edits");
+        let mut doc = Document::new(LanguageId::Rust);
+        doc.set_rope(&rope);
+        assert_eq!(&*mirror, doc.highlight_rope(&rope).as_slice());
     }
 }
