@@ -35,6 +35,9 @@ pub(crate) struct Binding {
     /// (macOS `/var` is `/private/var`) and only analyze files under their
     /// canonical root, so every message about this document uses this name.
     pub(crate) server_url: Url,
+    /// The project root as the app spells it, and as the server resolved
+    /// it, so a location in a file that is not open yet maps back too.
+    pub(crate) roots: Arc<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 /// Documents bound to a server, and documents whose server is starting.
@@ -60,12 +63,28 @@ impl Bindings {
     }
 
     /// The app's name for a URL a server sent (a diagnostic's document, a
-    /// definition's location). Unknown URLs are returned unchanged.
+    /// definition's location). An open document keeps its own name; a file
+    /// under a project root gets the app's spelling of that root; anything
+    /// else is returned unchanged.
     pub(crate) fn app_url(&self, server_url: &Url) -> Url {
-        self.open
+        if let Some((url, _)) = self
+            .open
             .iter()
             .find(|(_, binding)| &binding.server_url == server_url)
-            .map_or_else(|| server_url.clone(), |(url, _)| url.clone())
+        {
+            return url.clone();
+        }
+        let Ok(path) = server_url.to_file_path() else {
+            return server_url.clone();
+        };
+        self.open
+            .values()
+            .find_map(|binding| {
+                let (app_root, server_root) = binding.roots.as_ref();
+                let rest = path.strip_prefix(server_root).ok()?;
+                Url::from_file_path(app_root.join(rest)).ok()
+            })
+            .unwrap_or_else(|| server_url.clone())
     }
 }
 
@@ -101,7 +120,8 @@ fn open_on_worker(request: OpenRequest) {
     } = request;
     // Resolved here, off the UI thread (rule 6).
     let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let root = canonical(&root);
+    let roots = Arc::new((root.clone(), canonical(&root)));
+    let root = roots.1.clone();
     let server_url = url
         .to_file_path()
         .ok()
@@ -143,6 +163,7 @@ fn open_on_worker(request: OpenRequest) {
         session: server.session,
         sync: server.sync,
         server_url,
+        roots,
     };
     let _ = sender.send(LspEvent::SessionReady { url, binding });
     wake();

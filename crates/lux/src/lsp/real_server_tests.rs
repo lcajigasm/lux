@@ -1,5 +1,5 @@
 //! The app against a real `rust-analyzer` on `PATH`: open, diagnostics while
-//! typing, and go to definition. Ignored by default (not installed in CI);
+//! typing, hover, and go to definition within and across files. Ignored by default (not installed in CI);
 //! run with `cargo test -p lux lsp::real_server_tests -- --ignored`.
 
 use std::time::{Duration, Instant};
@@ -12,7 +12,8 @@ use crate::app::App;
 use crate::document::Request;
 use crate::document::tests::Context;
 
-const LIB: &str = "pub fn one() -> i32 {\n    1\n}\n\npub fn two() -> i32 {\n    one()\n}\n";
+const LIB: &str = "pub mod util;\n\npub fn one() -> i32 {\n    1\n}\n\npub fn two() -> i32 {\n    one() + util::double(2)\n}\n";
+const UTIL: &str = "/// Doubles a number.\npub fn double(x: i32) -> i32 {\n    x * 2\n}\n";
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -23,6 +24,7 @@ fn project() -> tempfile::TempDir {
     .unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), LIB).unwrap();
+    std::fs::write(dir.path().join("src/util.rs"), UTIL).unwrap();
     dir
 }
 
@@ -52,6 +54,31 @@ fn pump_until(app: &mut App, ctx: &Context, what: &str, mut done: impl FnMut(&Ap
         ctx.wait_for_wake(Duration::from_secs(5));
         app.finish_document_operation(ctx);
         crate::lsp::poll_lsp_events(app, ctx);
+    }
+}
+
+/// Repeats a request until it lands: a server answers navigation with
+/// nothing until it has indexed the project.
+fn retry_until(
+    app: &mut App,
+    ctx: &Context,
+    what: &str,
+    mut send: impl FnMut(&mut App, &Context),
+    mut done: impl FnMut(&App) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        send(app, ctx);
+        let round = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < round {
+            if done(app) {
+                return;
+            }
+            ctx.wait_for_wake(Duration::from_millis(200));
+            app.finish_document_operation(ctx);
+            crate::lsp::poll_lsp_events(app, ctx);
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
     }
 }
 
@@ -90,12 +117,13 @@ fn rust_analyzer_drives_diagnostics_and_definition_in_the_app() {
         sent.contains("fn three"),
         "didChange did not carry the edit: {sent:?}"
     );
-    pump_until(&mut app, &ctx, "a diagnostic on line 8", |app| {
+    let error_line = LIB.lines().count() as u32;
+    pump_until(&mut app, &ctx, "a diagnostic on the typed line", |app| {
         app.ui
             .lsp
             .diagnostics
             .iter()
-            .any(|d| d.range.start.line == 7)
+            .any(|d| d.range.start.line == error_line)
     });
 
     // Removing it clears the squiggle (the server publishes an empty list).
@@ -104,11 +132,48 @@ fn rust_analyzer_drives_diagnostics_and_definition_in_the_app() {
         app.ui.lsp.diagnostics.is_empty()
     });
 
-    // F12 on the call to `one()` on line 6 jumps to its definition on line 1.
+    // Hover on a call to another file shows that function's doc comment.
+    let double = LIB.find("double(").unwrap();
+    caret_at(&mut app, double + 1);
+    retry_until(
+        &mut app,
+        &ctx,
+        "hover docs",
+        |a, c| crate::lsp::request_hover(a, c),
+        |app| {
+            app.ui
+                .lsp
+                .hover_popup
+                .as_ref()
+                .is_some_and(|popup| popup.text.contains("Doubles a number"))
+        },
+    );
+
+    // F12 on the call to `one()` jumps to its definition in the same file.
     let call = LIB.find("one()").unwrap();
     caret_at(&mut app, call + 1);
-    crate::lsp::goto_definition(&mut app, &ctx);
-    pump_until(&mut app, &ctx, "the definition jump", |app| {
-        app.cursors.primary().head.line == 0
-    });
+    let one_line = LIB.lines().position(|l| l.contains("fn one")).unwrap();
+    retry_until(
+        &mut app,
+        &ctx,
+        "the definition jump",
+        |a, c| crate::lsp::goto_definition(a, c),
+        |app| app.cursors.primary().head.line == one_line,
+    );
+
+    // F12 on `double` opens `util.rs` through the document worker and lands
+    // on its definition.
+    let double = LIB.find("double(").unwrap();
+    caret_at(&mut app, double + 1);
+    let util = dir.path().join("src/util.rs");
+    retry_until(
+        &mut app,
+        &ctx,
+        "the cross-file jump",
+        |a, c| crate::lsp::goto_definition(a, c),
+        |app| {
+            app.documents.path.as_deref() == Some(util.as_path())
+                && app.cursors.primary().head.line == 1
+        },
+    );
 }

@@ -2000,8 +2000,13 @@ real-server test `replace_all_is_reflected_by_an_incremental_server`.
 **Verified against a real server (2026-11-29, macOS, rust-analyzer
 0.3.3130 standalone)**: `lux::lsp::real_server_tests` opens a Cargo project
 file through the app's document worker, types a syntax error and receives
-its diagnostic, undoes and sees it cleared, then runs Go to Definition from a
-call site and lands on the definition (1.0 s). That run found and fixed three
+its diagnostic, undoes and sees it cleared, hovers a call into another file
+and gets that function's doc comment, runs Go to Definition within the file,
+and runs it across files (the target file, not yet open, is read by the
+document worker and the caret lands on the definition), in 4.6 s. Locations
+in files that are not open come back under the server's canonical root and
+are mapped to the project root as the app spells it, so the jump does not
+open a second tab for the same file. That run found and fixed three
 bugs the fake-server tests could not show: `didOpen` was sent before the
 server finished `initialize` (the worker now waits on the session state
 channel); documents were sent under their opened path, so a file reached

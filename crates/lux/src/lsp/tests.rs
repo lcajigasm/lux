@@ -139,6 +139,7 @@ fn unreachable_binding() -> session::Binding {
         sync: lux_lsp::DocumentSync::new(Arc::clone(&session)),
         session,
         server_url: Url::parse("file:///private/tmp/main.rs").unwrap(),
+        roots: Arc::new(("/tmp".into(), "/private/tmp".into())),
     }
 }
 
@@ -253,6 +254,51 @@ fn server_urls_map_back_to_the_path_the_app_opened() {
     bindings.open.insert(app_url.clone(), unreachable_binding());
     let server_url = Url::parse("file:///private/tmp/main.rs").unwrap();
     assert_eq!(bindings.app_url(&server_url), app_url);
-    let other = Url::parse("file:///private/tmp/other.rs").unwrap();
-    assert_eq!(bindings.app_url(&other), other);
+    // A file the app has not opened yet keeps the project's spelling.
+    let unopened = Url::parse("file:///private/tmp/src/util.rs").unwrap();
+    assert_eq!(
+        bindings.app_url(&unopened),
+        Url::parse("file:///tmp/src/util.rs").unwrap()
+    );
+    let outside = Url::parse("file:///opt/registry/lib.rs").unwrap();
+    assert_eq!(bindings.app_url(&outside), outside);
+}
+
+#[test]
+fn a_jump_into_an_unopened_file_opens_it_on_the_worker_then_moves() {
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("lib.rs");
+    std::fs::write(&target, "a\nb\nc\nd\n").unwrap();
+    let ctx = crate::document::tests::Context::new(
+        None,
+        None,
+        lux_platform::dialog::SaveDecision::Cancel,
+    );
+
+    jump_to_location(&mut app, Some(&ctx), &target, 2);
+    // Nothing was read on this thread: the file is not open yet.
+    assert_ne!(app.documents.path.as_deref(), Some(target.as_path()));
+
+    ctx.complete(&mut app);
+    poll_lsp_events(&mut app, &ctx);
+    assert_eq!(app.documents.path.as_deref(), Some(target.as_path()));
+    assert_eq!(app.cursors.primary().head.line, 2);
+}
+
+#[test]
+fn a_jump_whose_file_cannot_be_opened_is_dropped() {
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("gone.rs");
+    let ctx = crate::document::tests::Context::new(
+        None,
+        None,
+        lux_platform::dialog::SaveDecision::Cancel,
+    );
+
+    jump_to_location(&mut app, Some(&ctx), &missing, 5);
+    ctx.complete(&mut app);
+    poll_lsp_events(&mut app, &ctx);
+    assert!(app.documents.message.is_some());
 }
