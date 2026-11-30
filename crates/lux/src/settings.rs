@@ -66,6 +66,10 @@ pub(crate) fn default_settings_path() -> PathBuf {
 
 /// `editor.fontFamily` from the user settings file, read once before the
 /// event loop so the first frame already uses that face (ADR 0020).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before the event loop starts"
+)]
 pub(crate) fn startup_font_family() -> Option<String> {
     let text = fs::read_to_string(default_settings_path()).ok()?;
     let value = lux_config::layering::jsonc::parse(&text).ok()?;
@@ -99,6 +103,10 @@ impl Default for SettingsState {
 }
 
 impl SettingsState {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "App::new builds it before the event loop starts"
+    )]
     pub(crate) fn new(settings_path: PathBuf) -> Self {
         #[cfg(test)]
         BUILT.with(|built| built.set(built.get() + 1));
@@ -315,6 +323,10 @@ pub(crate) fn physical_text_metrics(font_size: f64, line_height: f64, scale: f32
 
 /// Opens the user settings file, creating it with defaults first. The
 /// create runs on a worker; the document worker then reads the file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the disk calls run in ui_io worker closures"
+)]
 pub(crate) fn open_settings_json(app: &mut App, ctx: &dyn PlatformContext) {
     let path = app.ui.settings.settings_path.clone();
     crate::ui_io::spawn(app, Some(ctx), move || {
@@ -368,6 +380,7 @@ pub(crate) fn reload_user_settings(app: &mut App) {
 /// file that cannot be read or does not parse is left untouched and the
 /// error is returned for the user: replacing it would lose every other
 /// setting. A missing file starts from an empty object.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn write_user_values(path: &Path, pairs: &[(String, Value)]) -> Result<(), String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,

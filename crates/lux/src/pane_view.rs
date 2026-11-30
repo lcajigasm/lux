@@ -158,7 +158,7 @@ mod tests {
         tokens.replace(vec![lux_syntax::Token {
             start_byte: 0,
             end_byte: 2,
-            kind: "keyword".into(),
+            kind: "keyword",
         }]);
         let copy = tokens.clone();
         assert!(std::ptr::eq(copy.as_slice(), tokens.as_slice()));

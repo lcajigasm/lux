@@ -69,6 +69,10 @@ pub(crate) enum Resolved {
 
 /// Runs the chosen action. The prompt closes at once; the disk read or
 /// write runs on a `ui_io` worker and lands through [`apply_resolved`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the disk calls run in ui_io worker closures"
+)]
 pub(crate) fn handle_conflict_action(
     app: &mut App,
     ctx: &dyn PlatformContext,

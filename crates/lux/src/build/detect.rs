@@ -23,6 +23,7 @@ pub(crate) struct Markers {
 
 impl Markers {
     /// Looks for the marker files on disk. Never call on the UI thread.
+    #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
     pub(crate) fn probe(workspace_root: Option<&Path>, current_file: Option<&Path>) -> Self {
         let in_root = |name: &str| workspace_root.is_some_and(|r| r.join(name).exists());
         let above_file = |name: &str| current_file.is_some_and(|f| has_ancestor_file(f, name));
@@ -196,6 +197,7 @@ pub(crate) fn variants(markers: &Markers, current_file: Option<&Path>) -> Vec<Bu
     variants
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn has_ancestor_file(path: &Path, file_name: &str) -> bool {
     let mut current = path.parent();
     while let Some(dir) = current {

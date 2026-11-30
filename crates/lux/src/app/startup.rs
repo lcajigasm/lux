@@ -26,6 +26,10 @@ impl App {
 
     /// Runs after every frame. Characters that frame drew as `.notdef` go
     /// to a worker that finds and reads a face for them.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the disk calls run in ui_io worker closures"
+    )]
     pub(crate) fn after_frame(&mut self) {
         if let Some(job) = crate::font::fallback::take_job(self.editor_view.text_layout_mut()) {
             let job = job.with_family(self.editor_view.family());

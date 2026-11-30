@@ -39,6 +39,7 @@ pub(crate) struct Loaded {
 impl Loaded {
     /// Reads `path` and works out the edits from `old` to it. Disk I/O
     /// and a diff: worker threads only.
+    #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
     pub(crate) fn read(path: PathBuf, old: &Buffer) -> std::io::Result<Self> {
         let buffer = Buffer::open(&path)?;
         let edits = if old.is_huge_file_mode() {
@@ -175,7 +176,6 @@ fn is_open(app: &App, path: &Path) -> bool {
 }
 
 /// Reads `path` on a worker thread. The UI thread returns at once.
-#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn start_reload(app: &mut App, path: PathBuf) {
     if !is_open(app, &path) || !is_clean(app, &path) {
         return;
