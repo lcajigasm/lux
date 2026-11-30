@@ -19,6 +19,9 @@ use tree_sitter::{InputEdit, Tree};
 use crate::folding::{self, FoldRange};
 use crate::{Document, Token, markdown, parse_rope, tree_diff};
 
+/// Above this many changed spans after one edit, they are merged into one.
+const MAX_SHAPE_SPANS: usize = 32;
+
 /// The highlight tokens and fold ranges of one document, kept current edit
 /// by edit. Tokens are sorted by `(start_byte, end_byte)`.
 #[derive(Debug, Clone, Default)]
@@ -106,6 +109,14 @@ impl Highlights {
                     .map(|range| range.start_byte..range.end_byte),
             );
         }
+        // Finding the node around a span costs as much as the number of
+        // siblings on its path, so when error recovery rebuilt many nodes
+        // they are covered by one span from the first to the last.
+        if shape.len() > MAX_SHAPE_SPANS {
+            let start = shape.iter().map(|span| span.start).min().unwrap_or(0);
+            let end = shape.iter().map(|span| span.end).max().unwrap_or(0);
+            shape = std::iter::once(start..end).collect();
+        }
         // A query pattern can capture a node that did not change because a
         // sibling did (`name: (identifier) @function value: (arrow_function)`),
         // so each change of shape covers the node around it in both trees.
@@ -143,13 +154,16 @@ impl Highlights {
         if dirty.is_empty() {
             return;
         }
+        // `dirty` is sorted and disjoint and a token is contiguous, so a
+        // token that met an earlier range also meets the one just before.
         let mut fresh = Vec::new();
         for (index, range) in dirty.iter().enumerate() {
+            let previous = index.checked_sub(1).map(|earlier| &dirty[earlier]);
             fresh.extend(
                 doc.highlight_range_rope(rope, range.clone())
                     .into_iter()
                     .filter(|token| meets(token, range))
-                    .filter(|token| !dirty[..index].iter().any(|earlier| meets(token, earlier))),
+                    .filter(|token| !previous.is_some_and(|earlier| meets(token, earlier))),
             );
         }
         fresh.sort_by_key(key);
@@ -162,7 +176,7 @@ impl Highlights {
         let mut fresh = fresh.into_iter().peekable();
         let mut rebuilt = Vec::with_capacity(last - first + fresh.len());
         for kept in &self.tokens[first..last] {
-            if dirty.iter().any(|range| meets(kept, range)) {
+            if meets_any(kept, dirty) {
                 continue;
             }
             while let Some(token) = fresh.next_if(|token| key(token) < key(kept)) {
@@ -194,6 +208,14 @@ fn key(token: &Token) -> (usize, usize) {
 
 fn meets(token: &Token, range: &Range<usize>) -> bool {
     token.start_byte < range.end && token.end_byte > range.start
+}
+
+/// Whether `token` meets any of `ranges`, which are sorted and disjoint.
+fn meets_any(token: &Token, ranges: &[Range<usize>]) -> bool {
+    let first_after = ranges.partition_point(|range| range.end <= token.start_byte);
+    ranges
+        .get(first_after)
+        .is_some_and(|range| meets(token, range))
 }
 
 /// Where a token that starts at `pos` starts after `edit`. A start inside

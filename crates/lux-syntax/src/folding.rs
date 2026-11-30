@@ -30,13 +30,16 @@ pub fn folding_ranges(document: &Document) -> Vec<FoldRange> {
         return Vec::new();
     };
     let mut ranges = Vec::new();
+    let root = tree.root_node().id();
     let mut cursor = tree.root_node().walk();
     loop {
         let node = cursor.node();
         let start = node.start_position();
         let end = node.end_position();
         let multi_line = end.row > start.row;
-        if multi_line && cursor.depth() > 0 {
+        // Not `cursor.depth() > 0`: that counts the cursor's whole stack,
+        // and error recovery can nest nodes tens of thousands deep.
+        if multi_line && node.id() != root {
             ranges.push(FoldRange {
                 start_row: start.row,
                 end_row: end.row,

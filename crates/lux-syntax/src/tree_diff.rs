@@ -30,11 +30,30 @@ use tree_sitter::{Node, Tree, TreeCursor};
 /// `edited` spans every byte the edits inserted, in new coordinates.
 pub(crate) fn changed_spans(old: &Tree, new: &Tree, edited: &Range<usize>) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
-    compare(old.root_node(), new.root_node(), edited, &mut spans);
+    // A worklist, not recursion: error recovery can nest nodes deeper than
+    // a thread's stack allows.
+    let mut pending = vec![(old.root_node(), new.root_node())];
+    while let Some((old, new)) = pending.pop() {
+        compare(old, new, edited, &mut spans, &mut pending);
+    }
     spans
 }
 
-fn compare(old: Node, new: Node, edited: &Range<usize>, spans: &mut Vec<Range<usize>>) {
+/// How many pairs of previous children the walk backs up over before it
+/// reports everything before the edit in the node instead.
+/// `TreeCursor::goto_previous_sibling` restarts from the parent, so each
+/// step costs as much as the child's index.
+const MAX_STEPS_BACK: usize = 64;
+
+/// Compares the children of `old` and `new` around the edit, reporting
+/// differing spans and queueing pairs to look inside.
+fn compare<'t>(
+    old: Node<'t>,
+    new: Node<'t>,
+    edited: &Range<usize>,
+    spans: &mut Vec<Range<usize>>,
+    pending: &mut Vec<(Node<'t>, Node<'t>)>,
+) {
     if old.id() == new.id() {
         return;
     }
@@ -63,11 +82,18 @@ fn compare(old: Node, new: Node, edited: &Range<usize>, spans: &mut Vec<Range<us
     // Error recovery can rebuild children before the edit (a string that
     // lost its inserted closing quote), so step back over every pair of
     // previous children that differ until one pair is the same subtree.
+    let mut steps = 0;
     loop {
         match (old_side.previous(), new_side.previous()) {
             (None, None) => break,
             (Some(x), Some(y)) if x.id() == y.id() => break,
+            _ if steps == MAX_STEPS_BACK => {
+                let start = old.start_byte().min(new.start_byte());
+                spans.push(start..edited.start.max(start));
+                break;
+            }
             (x, y) => {
+                steps += 1;
                 if x.is_some() {
                     old_side.step_back();
                 }
@@ -99,7 +125,7 @@ fn compare(old: Node, new: Node, edited: &Range<usize>, spans: &mut Vec<Range<us
                     && x.kind_id() == y.kind_id()
                     && x.is_named() == y.is_named()
                 {
-                    compare(x, y, edited, spans);
+                    pending.push((x, y));
                     a = next(&mut old_cursor);
                     b = next(&mut new_cursor);
                 } else {

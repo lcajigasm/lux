@@ -333,3 +333,40 @@ fn error_free_python_edits_match_a_full_highlight() {
         check_error_free_edits(LanguageId::Python, PYTHON, snippets, seed, 30);
     }
 }
+
+/// An error early in a long flat file makes tree-sitter nest the rest of
+/// the file thousands of levels deep and rebuild every item after it: the
+/// shape walk once recursed through that nesting (stack overflow), the
+/// fold walk paid for `TreeCursor::depth` at every node, and each changed
+/// item paid for a walk over its siblings.
+#[test]
+fn an_error_early_in_a_long_flat_file_stays_linear() {
+    let text = "fn value() -> usize { compute(42) }\n".repeat(20_000);
+    let mut rope = Rope::from_str(&text);
+    let mut doc = Document::new(LanguageId::Rust);
+    let mut highlights = Highlights::full(&mut doc, &rope);
+    let at = rope.line_to_char(100);
+    for (offset, piece) in ["y", "x"].iter().enumerate() {
+        let start_byte = rope.char_to_byte(at + offset);
+        rope.insert(at + offset, piece);
+        let start = Point {
+            row: 100,
+            column: offset,
+        };
+        let edit = InputEdit {
+            start_byte,
+            old_end_byte: start_byte,
+            new_end_byte: start_byte + 1,
+            start_position: start,
+            old_end_position: start,
+            new_end_position: Point {
+                row: 100,
+                column: offset + 1,
+            },
+        };
+        highlights.apply(&mut doc, &[edit], &rope);
+        highlights.refresh_folds(&doc);
+        assert_eq!(highlights.tokens(), doc.highlight_rope(&rope).as_slice());
+        assert_eq!(highlights.folds(), folding::folding_ranges(&doc).as_slice());
+    }
+}
