@@ -1,4 +1,4 @@
-# 0021. In-buffer search runs on the rope with `regex-cursor`
+# 0022. In-buffer search runs on the rope with `regex-cursor`
 
 ## Status
 

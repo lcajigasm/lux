@@ -1,5 +1,5 @@
 //! Regex search over the buffer's rope, chunk by chunk, so a search never
-//! copies the document into one string first (ADR 0021).
+//! copies the document into one string first (ADR 0022).
 
 use std::ops::Range;
 

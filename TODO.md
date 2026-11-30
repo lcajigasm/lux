@@ -283,7 +283,7 @@ within budget on the reference machine.*
   `TokenMirror` on the UI applies it; empty tokens are kept by shifts so
   indices stay valid) and applies queued edits in one reparse. Find All, the
   search bar's live matches, Cmd+D, select all occurrences and
-  expand-to-tag search the rope with `regex-cursor` (ADR 0021). Allocation
+  expand-to-tag search the rope with `regex-cursor` (ADR 0022). Allocation
   tests on 100k lines / 4.9 MB: 37 KB on the UI thread per keystroke with
   the syntax worker running, 1.1 KB of Rust allocations in the worker per
   keystroke (was a 12 MB token clone), < 16 KB per `didChange`, 9-42 KB
@@ -448,7 +448,9 @@ requests; the app must use them.*
 ## Track V — Views and navigation (P1)
 
 ### V-01 — Transient preview tabs [ST-NAV-01]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `IN_PROGRESS`
+- Done on main (#150): a transient preview tab in Goto Anything. Left: the
+  sidebar single click, Find Results and references, per the scope below.
 - Scope: one italic preview tab per pane for Cmd+P navigation, single click
   in the sidebar, Find Results jumps and references; it becomes permanent on
   edit, double click or Enter; Escape in Cmd+P restores the previous tab,
@@ -457,7 +459,9 @@ requests; the app must use them.*
   strip unchanged.
 
 ### V-02 — Syntax-colored minimap [ST-MAP-01]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `DONE`
+- Done on main (#155): syntax-colored word strokes keyed on the token
+  generation (`minimap/colors.rs`).
 - Scope: per-token micro-strokes colored from the active scheme, cached per
   line and invalidated with the token cache; folded lines hidden; one
   instanced draw.
@@ -465,12 +469,15 @@ requests; the app must use them.*
   holds on 50k lines.
 
 ### V-03 — Interactive minimap [ST-MAP-02]
-- Priority: P2 · State: `OPEN`
+- Priority: P2 · State: `DONE`
+- Done on main (#155): draggable viewport box, git and bookmark marks.
 - Scope: drag the viewport box to scroll continuously; theme-derived match
   ticks (not hardcoded gold), bookmarks, git change and diagnostic marks.
 
 ### V-04 — Tab drag acceptance [ST-TAB-02]
-- Priority: P2 · State: `IN_PROGRESS` (carry over)
+- Priority: P2 · State: `DONE`
+- Done on main (#170): each split group has its own tab strip; dropping a
+  tab on another group's strip moves it there.
 - Scope: finish drag between panes; verify on a Mac.
 
 ### V-05 — Project symbol search timing [ST-NAV-03]
@@ -598,7 +605,10 @@ requests; the app must use them.*
   them).
 
 ### C-04 — `.sublime-build` and task files [ST-BUILD-01]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `IN_PROGRESS`
+- Done on main (#151): `.sublime-build` files with variables, variants and
+  selectors, covered by app-level tests. Left: the interactive check in the
+  macOS window before `DONE`.
 - Scope: load `.sublime-build` from the project and user dirs (cmd, shell_cmd,
   file_regex, line_regex, working_dir, selector, env, variants, variables
   `${file}` `${file_path}` `${file_name}` `${file_base_name}` `${folder}`
@@ -618,7 +628,8 @@ requests; the app must use them.*
 - Acceptance: `yes | head -100000` repaints continuously without input.
 
 ### T-02 — Build output panel [ST-BUILD-02]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `DONE`
+- Done on main (#153): build output dock with finish and cancel lines.
 - Scope: a dedicated output panel separate from the terminal, error/warning
   coloring from `file_regex`, Cancel Build (`Ctrl+C` / menu) shows
   `[Cancelled]`, exit code and elapsed time.
@@ -662,12 +673,16 @@ requests; the app must use them.*
   runs.
 
 ### P-02 — macOS window polish [ST-MAC-02]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `DONE`
+- Done on main (#162, ADR 0021): unified title bar and native fullscreen.
+  Not checked: inactive traffic lights on a light theme.
 - Scope: transparent title bar with tabs inset after the traffic lights;
   native fullscreen; proxy icon; window tabbing off.
 
 ### P-03 — Font fallback verification [ST-MAC-01]
-- Priority: P1 · State: `OPEN`
+- Priority: P1 · State: `IN_PROGRESS`
+- Done on main (#160): CoreText fallback faces resolved on a worker. Left:
+  a pixel check of box drawing, CJK and emoji.
 - Scope: coverage fallback exists; verify color emoji, CJK and box drawing at
   1× and 2×, then close or fix with CoreText/DirectWrite/fontconfig lookup.
 
@@ -694,6 +709,15 @@ requests; the app must use them.*
   guard. Every remaining call carries `#[expect(clippy::disallowed_methods,
   reason = …)]`: worker, startup and CLI sites say so; UI-thread sites say
   "Q-02 debt" — `grep -rn "Q-02 debt" crates/lux/src` is the work left.
+- Rebase onto main (2026-11-30): main's #156-#158 moved the same work to
+  workers with its own design (importers, conflict bar, build detection,
+  session restore, Quick Switch Project), so this branch's versions were
+  dropped and main's kept; every disk call left in the app crate runs on a
+  worker or before the event loop. Not covered by the lint and still on
+  the UI thread: Goto Anything builds the folder index
+  (`goto/search.rs`, `WorkspaceIndex::build`) and Revert Hunk reads git
+  and replaces the buffer outside the undo history (`git/mod.rs`,
+  `revert_gutter_hunk`); the dropped commits had fixed both.
 - Scope: `goto/search.rs` (`file@sym`, `file#term`), `conflict.rs`
   Compare/Reload, build detection `exists()`, settings importers — all
   through the existing worker + notification pattern (ADR 0017).

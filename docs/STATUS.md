@@ -832,7 +832,7 @@ applied instead of a full reparse and the whole text. The syntax worker
 sends the UI a patch per edit (the slice of tokens that changed) instead of
 its whole token list, and applies all queued edits in one reparse. Find
 All, the search bar's live matches, Cmd+D, select all occurrences and
-expand-to-tag search the rope in place (ADR 0021). Allocation tests cover
+expand-to-tag search the rope in place (ADR 0022). Allocation tests cover
 each of these (`docs/PERFORMANCE.md`). Fixed on the way: multi-cursor
 edits gave tree-sitter shifted offsets for every edit but the last; an edit
 that splits a `\r\n` produced a position LSP cannot express; expand-to-tag
