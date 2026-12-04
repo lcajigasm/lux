@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 1.5.15 — 2026-12-04
+
+### Added
+
+- Language server completion popups: auto-trigger on identifier characters,
+  prefix replacement on accept, snippet expansion (`InsertTextFormat::SNIPPET`),
+  `completionItem/resolve` for long documentation, and a buffer-word fallback
+  when no server is present (#174).
+- Incremental syntax highlighting re-computes folds from changed tree ranges
+  and keeps tokens per line in a shift-friendly structure for fast re-entry
+  (#174).
+- Internal capture names (no `String` per token) reduce highlight memory and
+  improve incremental re-highlight speed (#174).
+
+### Changed
+
+- The LSP client uses `completionItem/resolve` to fetch long documentation
+  on demand instead of sending it in every completion request, reducing
+  bandwidth and startup latency (#170).
 
 ## 1.5.14 — 2026-11-30
 
