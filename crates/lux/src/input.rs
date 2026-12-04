@@ -300,16 +300,11 @@ impl App {
                 }
                 "x" => self.cut_to_clipboard(clipboard),
                 "v" => self.paste_from_clipboard(clipboard),
-                "z" if !self.buffer.is_huge_file_mode() => {
-                    let restored = if self.modifiers.shift {
-                        self.history.redo(&mut self.buffer)
+                "z" => {
+                    if self.modifiers.shift {
+                        self.redo_step();
                     } else {
-                        self.history.undo(&mut self.buffer)
-                    };
-                    if let Some(selections) = restored {
-                        self.cursors = MultiCursor::from_cursors(selections);
-                        self.reset_goal_columns();
-                        self.sync_syntax_full();
+                        self.undo_step();
                     }
                 }
                 "a" => {
@@ -497,6 +492,18 @@ impl App {
         if !self.command_modifier()
             && let Some(text) = &event.text
         {
+            if text.chars().count() == 1
+                && !self.ui.lsp.completion_popup.is_some()
+                && !self.ui.lsp.auto_complete.request_pending()
+                && let Some(_prefix) = self
+                    .ui
+                    .lsp
+                    .auto_complete
+                    .on_char_typed(self.cursors.primary().head.char, text)
+                && let Some(ctx) = ctx
+            {
+                crate::lsp::request_completion(self, ctx);
+            }
             let handled = text.chars().count() == 1
                 && text
                     .chars()
@@ -551,9 +558,13 @@ mod folding_tests;
 #[cfg(test)]
 mod goto_tests;
 #[cfg(test)]
+mod keystroke_allocation_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod macro_tests;
+#[cfg(test)]
+mod multi_edit_syntax_tests;
 #[cfg(test)]
 mod nav_tests;
 #[cfg(test)]

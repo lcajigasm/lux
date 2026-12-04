@@ -168,7 +168,7 @@ impl App {
             if let Some(syntax) = &self.syntax {
                 self.ui.split.panes[cur_pane]
                     .tokens
-                    .replace(syntax.tokens.clone());
+                    .replace(syntax.tokens.to_vec());
             }
         }
 
@@ -184,7 +184,7 @@ impl App {
             if let Some(syntax) = &self.syntax {
                 self.ui.split.panes[target]
                     .tokens
-                    .replace(syntax.tokens.clone());
+                    .replace(syntax.tokens.to_vec());
             }
         }
 

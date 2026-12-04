@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::pty::{CommandBuilder, ExitStatus, Pty, PtyError, PtySize};
+use crate::OutputWaker;
+use crate::pty::{CommandBuilder, ExitStatus, Pty, PtyError, PtyNotify, PtySize};
 
 /// How to spawn a shell: program, args, optional cwd and env overlays.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +72,7 @@ impl TerminalId {
 pub struct Terminals {
     next_id: u64,
     sessions: BTreeMap<TerminalId, NamedPty>,
+    waker: Option<OutputWaker>,
 }
 
 struct NamedPty {
@@ -89,7 +91,13 @@ impl Terminals {
         Self {
             next_id: 1,
             sessions: BTreeMap::new(),
+            waker: None,
         }
+    }
+
+    /// Every session spawned after this calls `waker` on output.
+    pub fn set_waker(&mut self, waker: OutputWaker) {
+        self.waker = Some(waker);
     }
 
     /// Spawn `profile` as a new session. `name` must be unique among live
@@ -107,7 +115,11 @@ impl Terminals {
                 format!("terminal name {name:?} already in use"),
             )));
         }
-        let pty = Pty::spawn(profile.command(), size)?;
+        let notify = PtyNotify {
+            output: self.waker.clone(),
+            exit: None,
+        };
+        let pty = Pty::spawn_with(profile.command(), size, notify)?;
         let id = TerminalId(self.next_id);
         self.next_id += 1;
         self.sessions.insert(id, NamedPty { name, pty });
@@ -243,5 +255,32 @@ mod tests {
         assert!(terminals.spawn("one", &profile, small()).is_err());
         let id = terminals.ids().next().expect("id");
         terminals.kill(id).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_output_calls_the_waker() {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let tx = std::sync::Mutex::new(tx);
+        let mut terminals = Terminals::new();
+        terminals.set_waker(std::sync::Arc::new(move || {
+            let _ = tx.lock().unwrap().send(());
+        }));
+        let profile = ShellProfile {
+            name: "sh".into(),
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "printf session-output".into()],
+            cwd: None,
+            env: Vec::new(),
+        };
+        let size = PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        terminals.spawn("sh", &profile, size).expect("spawn");
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the reader thread wakes the loop on output");
     }
 }

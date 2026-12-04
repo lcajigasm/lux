@@ -102,21 +102,13 @@ pub(crate) fn execute_keymap_command(
         }
         "cut" => app.cut_to_clipboard(clipboard),
         "paste" => app.paste_from_clipboard(clipboard),
-        "undo" if !app.buffer.is_huge_file_mode() => {
-            let restored = app.history.undo(&mut app.buffer);
-            if let Some(selections) = restored {
-                app.cursors = MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+        "undo" => {
+            if app.undo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
-        "redo" if !app.buffer.is_huge_file_mode() => {
-            let restored = app.history.redo(&mut app.buffer);
-            if let Some(selections) = restored {
-                app.cursors = MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+        "redo" => {
+            if app.redo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }

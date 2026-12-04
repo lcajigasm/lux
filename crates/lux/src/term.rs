@@ -7,6 +7,8 @@ pub(crate) mod input;
 mod tests;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lux_term::{
     CommandBuilder, Pty, PtyError, PtyNotify, PtySize, ShellProfile, TaskId, TaskPanel, TerminalId,
@@ -29,6 +31,8 @@ pub(crate) struct TerminalState {
     pub(crate) active_task: Option<TaskId>,
     pub(crate) show_tasks: bool,
     pub(crate) last_size: Option<PtySize>,
+    /// Set by a PTY reader thread when output reached a grid.
+    output: Arc<AtomicBool>,
 }
 
 impl Default for TerminalState {
@@ -52,7 +56,25 @@ impl TerminalState {
             active_task: None,
             show_tasks: false,
             last_size: None,
+            output: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Terminal and task output marks the panel dirty and wakes the event
+    /// loop through `wake`, so the grid repaints without polling.
+    pub(crate) fn register_waker(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        let output = Arc::clone(&self.output);
+        let waker: lux_term::OutputWaker = Arc::new(move || {
+            output.store(true, Ordering::Release);
+            wake();
+        });
+        // Tasks (builds) report output through their own `PtyNotify`.
+        self.terminals.set_waker(waker);
+    }
+
+    /// True once after any PTY produced output since the last call.
+    pub(crate) fn take_output(&self) -> bool {
+        self.output.swap(false, Ordering::AcqRel)
     }
 
     pub(crate) fn active_id(&self) -> Option<TerminalId> {
@@ -175,7 +197,9 @@ impl TerminalState {
         }
     }
 
-    /// Starts a project task command in the TaskPanel.
+    /// Starts a project task command in the TaskPanel (tests; builds use
+    /// [`Self::run_task_with`]).
+    #[cfg(test)]
     pub(crate) fn run_task(
         &mut self,
         name: &str,

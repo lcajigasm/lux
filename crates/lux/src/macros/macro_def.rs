@@ -45,7 +45,11 @@ impl Macro {
             .map_err(|e| format!("Failed to serialize macro to JSON: {e}"))
     }
 
-    /// Saves the macro to disk at the given path.
+    /// Saves the macro to disk at the given path. All callers run on a worker.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "all callers run on a ui_io worker (TODO.md Q-02)"
+    )]
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -58,6 +62,10 @@ impl Macro {
 
     /// Saves the macro to a new file at `path`; fails with `AlreadyExists`
     /// instead of replacing a file that is already there.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "all callers run on a ui_io worker (TODO.md Q-02)"
+    )]
     pub fn save_to_new_file(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
         if let Some(parent) = path.parent() {
@@ -74,6 +82,7 @@ impl Macro {
     }
 
     /// Loads a macro from disk from a `.sublime-macro` file.
+    #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
     pub fn load_from_file(path: &Path) -> std::io::Result<Self> {
         let content = fs::read_to_string(path)?;
         let mut m = Self::from_sublime_json(&content)

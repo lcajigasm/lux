@@ -56,6 +56,10 @@ impl PluginState {
     }
 
     /// Discovers all locally installed plugins inside `plugins_dir`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "runs before the event loop starts"
+    )]
     pub(crate) fn discover(&mut self) {
         self.installed.clear();
         let Ok(entries) = fs::read_dir(&self.plugins_dir) else {

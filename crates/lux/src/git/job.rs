@@ -357,6 +357,7 @@ pub(crate) fn poll(app: &mut App) {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn read_open(path: Option<PathBuf>) -> Option<Vec<u8>> {
     std::fs::read(path?).ok()
 }

@@ -121,6 +121,10 @@ pub(crate) struct Documents {
     /// Drag gesture, `▼` list, and scroll-follow state of the strip.
     pub(crate) strip: crate::tab_strip::StripState,
     pub(crate) view_cache: crate::app::view_bind::ViewCache,
+    /// Worker outcomes applied so far. Tests wait on it, because other
+    /// workers (a language server starting) share the same waker.
+    #[cfg(test)]
+    pub(crate) finished: u64,
 }
 
 impl Default for Documents {
@@ -148,6 +152,8 @@ impl Default for Documents {
             tab_context_menu: None,
             strip: Default::default(),
             view_cache: crate::app::view_bind::ViewCache::default(),
+            #[cfg(test)]
+            finished: 0,
         }
     }
 }
@@ -423,6 +429,10 @@ impl App {
         let Ok(outcome) = self.documents.receiver.try_recv() else {
             return;
         };
+        #[cfg(test)]
+        {
+            self.documents.finished += 1;
+        }
         let Some(pending) = self.documents.pending.take() else {
             return;
         };
@@ -502,7 +512,7 @@ impl App {
                             && self.documents.entries.len() == 1
                             && self.documents.path.is_none()
                             && !self.document_dirty()
-                            && self.buffer.text().is_empty();
+                            && self.buffer.len_chars() == 0;
                         if is_untouched {
                             let tab_id = self
                                 .documents

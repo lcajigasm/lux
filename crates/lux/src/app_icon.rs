@@ -95,6 +95,10 @@ mod macos {
         true
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "macOS AppKit calls require the main thread; must stay here (TODO.md Q-02)"
+    )]
     fn icon_file(name: &str) -> Option<PathBuf> {
         let file = file_name(name);
         if let Some(path) = bundle_resource(file) {
@@ -105,6 +109,10 @@ mod macos {
         resource.is_file().then_some(resource)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "macOS AppKit calls require the main thread; must stay here (TODO.md Q-02)"
+    )]
     fn bundle_resource(file: &str) -> Option<PathBuf> {
         let (stem, ext) = file.rsplit_once('.')?;
         let bundle = NSBundle::mainBundle();

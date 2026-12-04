@@ -315,6 +315,10 @@ static ENCODED: Mutex<Option<HashMap<(u64, u64), String>>> = Mutex::new(None);
 /// Runs on the worker, or on the UI thread at quit. The result is the
 /// session JSON's write; history files are best effort, since a missing
 /// one only costs that tab its undo.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs on the session writer thread, or once on the quit path"
+)]
 fn write(snapshot: Snapshot) -> std::io::Result<()> {
     let Snapshot {
         file,

@@ -9,7 +9,7 @@
 //! `phase2_budgets.rs` already uses and `docs/PERFORMANCE.md` documents.
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use lux_syntax::{Document, LanguageId};
+use lux_syntax::{Document, Highlights, LanguageId};
 use std::hint::black_box;
 use tree_sitter::{InputEdit, Point};
 
@@ -190,6 +190,102 @@ fn bench_reparse_and_highlight_visible_range_after_keystroke_20k_lines(c: &mut C
     );
 }
 
+/// TODO B-01: what the background highlighter does after a keystroke now:
+/// reparse, re-highlight only the lines that may have changed, keep every
+/// other token, and refresh folds. Measured on the rope the editor holds,
+/// the way `lux_syntax::BackgroundHighlighter` runs it. Budget: < 2 ms.
+fn bench_incremental_highlight_after_keystroke_20k_lines(c: &mut Criterion) {
+    let source = make_rust_source(RUST_LINE_COUNT_20K);
+    let offset = middle_edit_offset(&source, RUST_LINE_COUNT_20K);
+    let (edit, new_source) = keystroke_at(&source, offset);
+    let rope = ropey::Rope::from_str(&source);
+    let new_rope = ropey::Rope::from_str(&new_source);
+
+    c.bench_function("incremental_highlight_after_keystroke_20k_lines", |b| {
+        b.iter_batched(
+            || {
+                let mut doc = Document::new(LanguageId::Rust);
+                let highlights = Highlights::full(&mut doc, &rope);
+                (doc, highlights)
+            },
+            |(mut doc, mut highlights)| {
+                highlights.apply(&mut doc, black_box(&[edit]), black_box(&new_rope));
+                black_box(highlights.tokens().len());
+                // Returned so criterion frees the 20k-line tree and token
+                // list after the timer stops: freeing is not the keystroke.
+                (doc, highlights)
+            },
+            BatchSize::LargeInput,
+        );
+    });
+}
+
+/// The same keystroke when it leaves the file with a syntax error (a `(`
+/// typed into the literal): error recovery is not local, so the worker
+/// also runs tree-sitter's whole-tree `changed_ranges` scan.
+fn bench_incremental_highlight_after_error_keystroke_20k_lines(c: &mut Criterion) {
+    let source = make_rust_source(RUST_LINE_COUNT_20K);
+    let offset = middle_edit_offset(&source, RUST_LINE_COUNT_20K);
+    let (edit, new_source) = keystroke_at(&source, offset);
+    let new_source = format!("{}({}", &new_source[..offset], &new_source[offset + 1..]);
+    let rope = ropey::Rope::from_str(&source);
+    let new_rope = ropey::Rope::from_str(&new_source);
+
+    c.bench_function(
+        "incremental_highlight_after_error_keystroke_20k_lines",
+        |b| {
+            b.iter_batched(
+                || {
+                    let mut doc = Document::new(LanguageId::Rust);
+                    let highlights = Highlights::full(&mut doc, &rope);
+                    (doc, highlights)
+                },
+                |(mut doc, mut highlights)| {
+                    highlights.apply(&mut doc, black_box(&[edit]), black_box(&new_rope));
+                    black_box(highlights.tokens().len());
+                    (doc, highlights)
+                },
+                BatchSize::LargeInput,
+            );
+        },
+    );
+}
+
+/// The reparse alone on the same 20k-line rope, to split the number above
+/// into tree-sitter's share and the highlighter's.
+fn bench_rope_reparse_after_keystroke_20k_lines(c: &mut Criterion) {
+    let source = make_rust_source(RUST_LINE_COUNT_20K);
+    let offset = middle_edit_offset(&source, RUST_LINE_COUNT_20K);
+    let (edit, new_source) = keystroke_at(&source, offset);
+    let rope = ropey::Rope::from_str(&source);
+    let new_rope = ropey::Rope::from_str(&new_source);
+    c.bench_function("rope_reparse_after_keystroke_20k_lines", |b| {
+        b.iter_batched(
+            || {
+                let mut doc = Document::new(LanguageId::Rust);
+                doc.set_rope(&rope);
+                doc
+            },
+            |mut doc| {
+                doc.edit_rope(black_box(&edit), black_box(&new_rope));
+                doc
+            },
+            BatchSize::LargeInput,
+        );
+    });
+}
+
+/// The fold walk on its own, over a 20k-line tree: what an edit that moves
+/// lines or changes the tree's shape adds on top of the highlight.
+fn bench_folding_ranges_20k_lines(c: &mut Criterion) {
+    let source = make_rust_source(RUST_LINE_COUNT_20K);
+    let mut doc = Document::new(LanguageId::Rust);
+    doc.set_text(&source);
+    c.bench_function("folding_ranges_20k_lines", |b| {
+        b.iter(|| black_box(lux_syntax::folding::folding_ranges(black_box(&doc))));
+    });
+}
+
 fn make_100k_paths() -> Vec<String> {
     (0..100_000)
         .map(|i| {
@@ -241,6 +337,10 @@ criterion_group!(
     bench_reparse_after_keystroke_10k_lines,
     bench_reparse_and_highlight_full_document_after_keystroke_20k_lines,
     bench_reparse_and_highlight_visible_range_after_keystroke_20k_lines,
+    bench_incremental_highlight_after_keystroke_20k_lines,
+    bench_incremental_highlight_after_error_keystroke_20k_lines,
+    bench_rope_reparse_after_keystroke_20k_lines,
+    bench_folding_ranges_20k_lines,
     bench_goto_anything_100k_files
 );
 criterion_main!(budgets);

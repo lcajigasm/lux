@@ -42,6 +42,7 @@ pub(crate) fn restored(ctx: &dyn PlatformContext) -> Option<PlacedWindow> {
 /// project session instead. A later launch creates the window before it
 /// knows which project it will open, so the frame has to be in the
 /// global file.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn mirror_global(
     frame: &WindowFrame,
     written_to: &std::path::Path,

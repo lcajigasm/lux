@@ -106,6 +106,10 @@ pub(crate) fn theme_setting_options() -> &'static [&'static str] {
 
 /// Reads every `*.sublime-color-scheme` in `dir`. A file that does not
 /// parse is skipped; it is not turned into a blank theme.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before the event loop starts"
+)]
 pub(crate) fn load_user_schemes(dir: &Path) -> Vec<LoadedScheme> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();

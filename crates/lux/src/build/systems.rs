@@ -89,6 +89,10 @@ fn project_dirs(app: &App) -> Vec<PathBuf> {
 
 /// Starts a load on a worker. The result replaces the registry when it
 /// lands through `ui_io::poll`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the disk calls run in ui_io worker closures"
+)]
 pub(crate) fn reload(app: &mut App) {
     let registry = &mut app.ui.build.systems;
     registry.generation += 1;

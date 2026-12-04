@@ -31,12 +31,13 @@ fn find_occurrences(buffer: &Buffer, needle: &str) -> Vec<Selection> {
     if needle.is_empty() {
         return Vec::new();
     }
-    let text = buffer.text();
-    text.match_indices(needle)
-        .map(|(byte_idx, matched)| {
-            let start = Position::from_byte(buffer, byte_idx);
-            let end = Position::from_byte(buffer, byte_idx + matched.len());
-            Selection::new(start, end)
+    let regex = crate::rope_search::literal(needle);
+    crate::rope_search::matches(&regex, buffer.rope(), 0)
+        .map(|found| {
+            Selection::new(
+                Position::from_byte(buffer, found.start),
+                Position::from_byte(buffer, found.end),
+            )
         })
         .collect()
 }

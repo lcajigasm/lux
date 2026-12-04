@@ -25,6 +25,7 @@ pub(crate) struct Snapshot {
     pub(crate) disk: Option<Buffer>,
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn save_snapshot(
     snapshot: &Snapshot,
     save_as: bool,
@@ -102,6 +103,7 @@ fn open_untitled(app: &mut crate::app::App) {
     app.switch_to_tab(tab_id);
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn execute(
     request: Request,
     snapshot: Snapshot,

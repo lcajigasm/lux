@@ -78,6 +78,10 @@ pub(crate) fn import(app: &mut App, ctx: &dyn PlatformContext, source: Source) {
 
 /// Imports from `path`. A missing or unreadable file imports nothing and
 /// says so: no stand-in values are ever written.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the disk calls run in ui_io worker closures"
+)]
 pub(crate) fn import_from(
     app: &mut App,
     ctx: Option<&dyn PlatformContext>,

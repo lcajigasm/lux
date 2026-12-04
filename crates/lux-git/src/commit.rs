@@ -82,6 +82,17 @@ pub(crate) fn signature(name: &str, email: &str) -> gix::actor::Signature {
     }
 }
 
+/// The identity `git commit` would use: `committer.*` / `user.*` from the
+/// repository, global and system config, and `GIT_COMMITTER_*` from the
+/// environment. `None` when no name or email is configured, which is when
+/// `git commit` refuses to run too.
+pub fn configured_identity(repo: &gix::Repository) -> Option<(String, String)> {
+    let signature = repo.committer()?.ok()?;
+    let name = signature.name.to_string();
+    let email = signature.email.to_string();
+    (!name.trim().is_empty() && !email.trim().is_empty()).then_some((name, email))
+}
+
 /// Commits `repo`'s currently staged content (its index) as a new commit
 /// on `HEAD`, with `message` (which may be multi-line) and
 /// `author_name`/`author_email` as both author and committer. An empty
@@ -209,6 +220,30 @@ mod tests {
 
     fn init_repo(dir: &Path) -> gix::Repository {
         gix::init(dir).expect("init temp repo")
+    }
+
+    #[test]
+    fn configured_identity_reads_the_repository_config() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        init_repo(dir.path());
+        let config = dir.path().join(".git/config");
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str("[user]\n\tname = Ada Lovelace\n\temail = ada@example.org\n");
+        fs::write(&config, text).unwrap();
+        let repo = gix::open(dir.path()).expect("reopen");
+        assert_eq!(
+            configured_identity(&repo),
+            Some(("Ada Lovelace".into(), "ada@example.org".into()))
+        );
+    }
+
+    #[test]
+    fn configured_identity_is_none_without_user_config() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        init_repo(dir.path());
+        // Isolated: ignore the machine's global and system config and env.
+        let repo = gix::open_opts(dir.path(), gix::open::Options::isolated()).expect("open");
+        assert_eq!(configured_identity(&repo), None);
     }
 
     #[test]

@@ -54,6 +54,10 @@ fn store_path() -> PathBuf {
         .join("recent_files.json")
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "reads on first use for Open Recent menu; migrate to async worker (TODO.md Q-02)"
+)]
 fn load_disk() -> Vec<PathBuf> {
     let path = store_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -64,6 +68,7 @@ fn load_disk() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn write_disk(path: &Path, paths: &[PathBuf]) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

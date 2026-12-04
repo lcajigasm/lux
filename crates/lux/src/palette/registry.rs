@@ -158,8 +158,6 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "View: Toggle Line Ending (LF/CRLF)",
             "View",
         ),
-        ("view.locale_en", "View: Switch Language to English", "View"),
-        ("view.locale_es", "View: Switch Language to Spanish", "View"),
         (
             "view.toggle_indentation",
             "View: Toggle Indentation (Spaces/Tabs)",
@@ -266,11 +264,6 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "Terminal",
         ),
         (
-            "terminal.run_task",
-            "Terminal: Run Project Task",
-            "Terminal",
-        ),
-        (
             "terminal.cancel_task",
             "Terminal: Cancel Current Task",
             "Terminal",
@@ -345,6 +338,11 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
     ];
 
     for (id, title, category) in commands {
-        let _ = registry.register(Command::new(id, title, category).with_when(When::always()));
+        // A command gated by an `experimental.*` flag is listed only while
+        // the flag is on; the palette puts enabled flags in its context.
+        let when = lux_config::experimental::flag_for_command(id)
+            .and_then(|flag| When::parse(flag.key).ok())
+            .unwrap_or_else(When::always);
+        let _ = registry.register(Command::new(id, title, category).with_when(when));
     }
 }

@@ -28,6 +28,7 @@ pub(crate) struct StatusShot {
     pub(crate) ignored: Vec<PathBuf>,
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn file_shot(path: Option<&Path>, text: &str) -> FileShot {
     let Some(path) = path else {
         return FileShot {
@@ -90,6 +91,7 @@ pub(crate) fn status_of(start: &Path) -> Result<StatusShot, String> {
     })
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn diff_text(root: &Path, file: &Path) -> Result<String, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let head_text = head_blob(&repo, file).unwrap_or_default();
@@ -135,13 +137,27 @@ pub(crate) fn history_text(root: &Path, file: &Path) -> Result<String, String> {
 
 pub(crate) fn commit_index(root: &Path, message: &str) -> Result<(), String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
-    lux_git::commit::commit(&repo, message, "Lux User", "lux@example.com")
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Commit message is empty".into());
+    }
+    let (name, email) = lux_git::commit::configured_identity(&repo)
+        .ok_or_else(|| "Set user.name and user.email in git config to commit".to_string())?;
+    lux_git::commit::commit(&repo, message, &name, &email)
         .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
-const GIT_NAME: &str = "Lux User";
-const GIT_EMAIL: &str = "lux@example.com";
+/// Who a branch move is logged as. Git falls back to a placeholder rather
+/// than refusing to switch when no identity is configured, and so does gix.
+fn reflog_identity(repo: &lux_git::gix::Repository) -> (String, String) {
+    lux_git::commit::configured_identity(repo).unwrap_or_else(|| {
+        (
+            "no name configured".into(),
+            "noEmailAvailable@example.com".into(),
+        )
+    })
+}
 
 pub(crate) fn branch_names(root: &Path) -> Result<Vec<String>, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
@@ -162,7 +178,8 @@ pub(crate) fn switch_branch(root: &Path, name: &str) -> Result<String, String> {
     if !status.is_clean() {
         return Err("Commit or discard changes before switching branches".into());
     }
-    lux_git::branches::switch(&repo, name, GIT_NAME, GIT_EMAIL)
+    let (who, email) = reflog_identity(&repo);
+    lux_git::branches::switch(&repo, name, &who, &email)
         .map(|branch| branch.name)
         .map_err(|error| error.to_string())
 }
@@ -176,9 +193,10 @@ pub(crate) fn create_branch(root: &Path, name: &str) -> Result<String, String> {
     }
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let commit = repo.head_id().map_err(|error| error.to_string())?.detach();
-    lux_git::branches::create(&repo, name, commit, GIT_NAME, GIT_EMAIL)
+    let (who, email) = reflog_identity(&repo);
+    lux_git::branches::create(&repo, name, commit, &who, &email)
         .map_err(|error| error.to_string())?;
-    lux_git::branches::attach(&repo, name, GIT_NAME, GIT_EMAIL)
+    lux_git::branches::attach(&repo, name, &who, &email)
         .map(|branch| branch.name)
         .map_err(|error| error.to_string())
 }
@@ -193,6 +211,7 @@ pub(crate) fn stage_hunk_on_disk(root: &Path, file: &Path, hunk: &Hunk) -> Resul
 /// symlinks resolved, and the opened path may still be the link
 /// (`/var` versus `/private/var` on macOS). A failed strip used to hand
 /// the absolute path to the index, which then found no hunk.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn path_in_repo(root: &Path, file: &Path) -> PathBuf {
     if let Ok(rel) = file.strip_prefix(root) {
         return rel.to_path_buf();

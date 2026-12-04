@@ -113,6 +113,15 @@ pub(crate) fn reveal_sidebar_node(app: &App, root: usize, node_id: NodeId) {
         return;
     };
     let path = path.as_path();
+    // From the tree, not the disk: no I/O on the UI thread (rule 6).
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let is_dir = app
+        .ui
+        .sidebar
+        .as_ref()
+        .and_then(|sidebar| sidebar.tree_at(root))
+        .and_then(|tree| tree.node_kind(node_id))
+        .is_some_and(|kind| kind != NodeKind::File);
 
     #[cfg(target_os = "macos")]
     {
@@ -129,7 +138,7 @@ pub(crate) fn reveal_sidebar_node(app: &App, root: usize, node_id: NodeId) {
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        let target = if path.is_dir() {
+        let target = if is_dir {
             path
         } else {
             path.parent().unwrap_or(path)

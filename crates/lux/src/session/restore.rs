@@ -71,6 +71,7 @@ pub(crate) fn start(app: &mut App, ctx: Option<&dyn PlatformContext>, root: Opti
 }
 
 /// Reads the session file and checks its folder. Disk I/O; workers only.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(super) fn read_plan(read_from: &Path) -> std::io::Result<Option<Plan>> {
     let session = Session::load(read_from)?;
     if session.folders.is_empty() && session.tabs.is_empty() {
@@ -85,6 +86,7 @@ pub(super) fn read_plan(read_from: &Path) -> std::io::Result<Option<Plan>> {
 }
 
 /// Reads one tab's text and undo history. Disk I/O; workers only.
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(super) fn read_tab(state: TabState, history_dir: &Path) -> Option<RestoredTab> {
     let buffer = match (&state.draft_text, &state.path) {
         (Some(draft), _) => Buffer::from_bytes(draft.as_bytes()).ok()?,

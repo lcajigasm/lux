@@ -10,15 +10,13 @@
 
 use crate::Document;
 
-/// One foldable region: the 0-indexed row it starts and ends on, plus the
-/// exact byte range of the node it was derived from (for callers that want
-/// the underlying text, e.g. to render a "N lines" collapsed placeholder).
+/// One foldable region: the 0-indexed row it starts and ends on. Rows only,
+/// so an edit that keeps every line and the tree's shape leaves the folds
+/// unchanged and they need not be recomputed (see `incremental`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldRange {
     pub start_row: usize,
     pub end_row: usize,
-    pub start_byte: usize,
-    pub end_byte: usize,
 }
 
 /// Every foldable range in `document`'s current tree, sorted by starting
@@ -32,20 +30,24 @@ pub fn folding_ranges(document: &Document) -> Vec<FoldRange> {
         return Vec::new();
     };
     let mut ranges = Vec::new();
+    let root = tree.root_node().id();
     let mut cursor = tree.root_node().walk();
     loop {
         let node = cursor.node();
         let start = node.start_position();
         let end = node.end_position();
-        if end.row > start.row && node.parent().is_some() {
+        let multi_line = end.row > start.row;
+        // Not `cursor.depth() > 0`: that counts the cursor's whole stack,
+        // and error recovery can nest nodes tens of thousands deep.
+        if multi_line && node.id() != root {
             ranges.push(FoldRange {
                 start_row: start.row,
                 end_row: end.row,
-                start_byte: node.start_byte(),
-                end_byte: node.end_byte(),
             });
         }
-        if cursor.goto_first_child() {
+        // Nothing inside a one-line node spans lines, so its subtree is
+        // skipped; that is most of the tree.
+        if multi_line && cursor.goto_first_child() {
             continue;
         }
         loop {

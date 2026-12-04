@@ -98,7 +98,7 @@ impl SyntaxTheme {
     /// Convenience over [`Self::color_for_scope`] for a [`crate::Token`].
     #[must_use]
     pub fn color_for_token(&self, token: &crate::Token) -> Color {
-        self.color_for_scope(&token.kind)
+        self.color_for_scope(token.kind)
     }
 
     /// The bracket-pair-colorization color for nesting depth `depth`.

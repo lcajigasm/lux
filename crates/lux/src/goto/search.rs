@@ -128,6 +128,10 @@ fn file_item(
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
+)]
 fn compute_symbol_results(
     app: &crate::app::App,
     file_filter: &str,
@@ -201,6 +205,10 @@ fn compute_symbol_results(
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
+)]
 fn compute_term_results(
     app: &crate::app::App,
     file_filter: &str,

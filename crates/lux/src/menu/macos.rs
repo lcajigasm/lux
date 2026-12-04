@@ -148,7 +148,7 @@ pub(crate) fn update_view_checkmarks(app: &App) {
 }
 
 thread_local! {
-    static OPEN_RECENT: RefCell<Option<Retained<NSMenu>>> = RefCell::new(None);
+    static OPEN_RECENT: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
 }
 
 pub(super) fn add_open_recent(mtm: MainThreadMarker, file_menu: &NSMenu) {

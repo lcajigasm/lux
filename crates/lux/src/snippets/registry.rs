@@ -82,6 +82,10 @@ impl SnippetRegistry {
     }
 
     /// Scans a directory for `.sublime-snippet` and `.json` snippet files.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "runs before the event loop starts"
+    )]
     pub fn load_from_dir(&mut self, dir: &Path) {
         if !dir.is_dir() {
             return;
@@ -102,6 +106,10 @@ impl SnippetRegistry {
     }
 
     /// Loads a single snippet file based on its extension.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "runs before the event loop starts"
+    )]
     pub fn load_file(&mut self, path: &Path) {
         let content = match std::fs::read_to_string(path) {
             Ok(c) => c,

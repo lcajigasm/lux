@@ -141,6 +141,7 @@ pub(crate) fn read_library(dirs: &MacroDirs) -> Vec<Macro> {
     found
 }
 
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn read_dir_into(dir: &Path, found: &mut Vec<Macro>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

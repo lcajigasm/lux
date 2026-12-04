@@ -47,7 +47,11 @@ fn page_keys_clicks_and_wheel_never_rebuild_the_settings_state() {
     crate::settings::scroll_settings(&mut app, ScrollDelta::Lines { x: 0.0, y: -1.0 });
     crate::settings::handle_click(&mut app, 1.0, 1.0);
     let settings = app.ui.settings.settings_path.clone();
-    crate::lsp::sync_document_change(&mut app, &settings, "{\"editor.fontSize\": 12}");
+    crate::settings::SettingsState::validate_buffer(
+        &mut app,
+        &settings,
+        "{\"editor.fontSize\": 12}",
+    );
     app.ui.settings.open_settings_ui();
     app.ui.settings.open_settings_ui();
 

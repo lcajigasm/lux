@@ -42,6 +42,7 @@ impl App {
             self.ui.settings.palette_clock,
         );
         state.query = crate::field::QueryField::from_text(query);
+        state.experimental = self.ui.settings.experimental_flags();
         state.shortcuts = crate::palette::shortcut_labels(&self.keymap);
         crate::macros::library::register_palette_entries(
             &mut state.registry,

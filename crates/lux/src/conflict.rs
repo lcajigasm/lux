@@ -69,6 +69,11 @@ pub(crate) enum Resolved {
 
 /// Runs the chosen action. The prompt closes at once; the disk read or
 /// write runs on a `ui_io` worker and lands through [`apply_resolved`].
+/// Disallowed methods inside closures are on a worker.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "all fs calls are inside ui_io::spawn closures that run on workers (TODO.md Q-02)"
+)]
 pub(crate) fn handle_conflict_action(
     app: &mut App,
     ctx: &dyn PlatformContext,

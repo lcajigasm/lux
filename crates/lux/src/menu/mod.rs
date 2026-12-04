@@ -207,22 +207,12 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             app.new_view_into_file();
         }
         MenuAction::Undo => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.undo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.undo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
         MenuAction::Redo => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.redo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.redo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
@@ -373,15 +363,17 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             app.toggle_command_palette();
         }
         MenuAction::InstallCommand => {
-            app.ui.announcement = Some(match crate::cli::install_command() {
-                Ok(message) => message,
-                Err(message) => message,
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::install_command(),
+                ))
             });
         }
         MenuAction::UninstallCommand => {
-            app.ui.announcement = Some(match crate::cli::uninstall_command() {
-                Ok(message) => message,
-                Err(message) => message,
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::uninstall_command(),
+                ))
             });
         }
         MenuAction::Fold => {

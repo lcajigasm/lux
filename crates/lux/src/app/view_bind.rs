@@ -59,7 +59,7 @@ impl ViewCache {
     fn tokens(&self, buffer_id: u64) -> Option<Vec<lux_syntax::Token>> {
         self.syntax
             .get(&buffer_id)
-            .map(|syntax| syntax.tokens.clone())
+            .map(|syntax| syntax.tokens.to_vec())
     }
 }
 
@@ -112,6 +112,15 @@ pub(crate) fn forget(app: &mut App, buffer_id: u64, path: Option<&Path>) {
             .retain(|(candidate, _)| candidate != &url);
         if app.ui.lsp.current_url.as_ref() == Some(&url) {
             app.ui.lsp.current_url = None;
+        }
+        // A cloned view of the same file keeps the server document open.
+        let still_shown = app
+            .documents
+            .entries
+            .iter()
+            .any(|entry| entry.path.as_deref() == Some(path));
+        if !still_shown {
+            crate::lsp::close_document(app, &url);
         }
     }
     for pane in &mut app.ui.split.panes {
@@ -236,7 +245,7 @@ fn tokens_for(app: &App, buffer_id: Option<u64>, active: Option<u64>) -> Vec<lux
         return app
             .syntax
             .as_ref()
-            .map(|syntax| syntax.tokens.clone())
+            .map(|syntax| syntax.tokens.to_vec())
             .unwrap_or_default();
     }
     buffer_id

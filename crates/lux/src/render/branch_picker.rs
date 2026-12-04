@@ -51,7 +51,7 @@ pub(crate) fn render_branch_picker(
     );
     paint_overlay(
         &frame,
-        "Select or create a branch…",
+        picker.placeholder(),
         picker.query.as_str(),
         &items,
         picker.selected_index,

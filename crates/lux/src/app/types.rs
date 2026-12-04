@@ -56,7 +56,7 @@ pub(crate) struct SyntaxState {
     pub(crate) highlighter: lux_syntax::BackgroundHighlighter,
     pub(crate) language: lux_syntax::LanguageId,
     pub(crate) theme: &'static lux_syntax::theme::SyntaxTheme,
-    pub(crate) tokens: Vec<lux_syntax::Token>,
+    pub(crate) tokens: lux_syntax::TokenMirror,
     pub(crate) fold_ranges: Vec<lux_core::folding::FoldRange>,
     pub(crate) version: usize,
     /// Unique across every `SyntaxState`: assigned when one is stored and

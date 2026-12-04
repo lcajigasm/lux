@@ -88,6 +88,8 @@ pub(crate) enum Done {
     BuildSystems(Box<crate::build::systems::Loaded>),
     /// Build marker files probed for `Cmd+B` / Build With.
     BuildDetected(Box<crate::build::request::Detected>),
+    /// `Install Command Line Tool` / `Uninstall Command Line Tool` result.
+    InstallCommand(Result<String, String>),
 }
 
 /// Blocks workers while a test holds it, so a test can observe the UI
@@ -424,6 +426,9 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
         Done::BuildSystems(loaded) => crate::build::systems::apply_loaded(app, *loaded),
         Done::BuildDetected(detected) => crate::build::request::finish(app, ctx, *detected),
         Done::Recovery(first) => crate::app::startup::note_recovery(app, first),
+        Done::InstallCommand(result) => {
+            app.ui.announcement = Some(result.unwrap_or_else(|e| e));
+        }
         Done::Preview(loaded) => crate::goto::preview::apply(app, *loaded),
     }
 }

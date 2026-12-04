@@ -5,6 +5,14 @@ use lux_platform::PlatformContext;
 use crate::app::App;
 
 pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_id: &str) {
+    // Keys, menus and macros reach here without the palette's filter.
+    if let Some(flag) = lux_config::experimental::flag_for_command(command_id)
+        && !app.ui.settings.experimental_flags().contains(&flag.key)
+    {
+        app.ui.announcement = Some(format!("{command_id} needs \"{}\": true", flag.key));
+        app.scheduler.invalidate_all();
+        return;
+    }
     match command_id {
         "file.new" => app.request_document(ctx, crate::document::Request::New),
         "file.new_window" => crate::menu::file::open_new_window(app),
@@ -39,22 +47,12 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             app.new_view_into_file();
         }
         "edit.undo" => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.undo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.undo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
         "edit.redo" => {
-            if !app.buffer.is_huge_file_mode()
-                && let Some(selections) = app.history.redo(&mut app.buffer)
-            {
-                app.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-                app.reset_goal_columns();
-                app.sync_syntax_full();
+            if app.redo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
             }
         }
@@ -255,16 +253,6 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         "view.move_to_group_4" => {
             app.move_to_group(3);
         }
-        "view.locale_en" => {
-            app.chrome.locale = lux_ui::i18n::Locale::En;
-            crate::accessibility::announce(app, "Language set to English");
-            app.scheduler.invalidate_all();
-        }
-        "view.locale_es" => {
-            app.chrome.locale = lux_ui::i18n::Locale::Es;
-            crate::accessibility::announce(app, "Idioma cambiado a español");
-            app.scheduler.invalidate_all();
-        }
         "find.find_in_files" => {
             app.open_project_find();
         }
@@ -325,7 +313,7 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
                 lux_git::merge_conflicts::Resolution::Both,
             );
         }
-        "git.commit_staged" => crate::git::request_commit(app, "Commit from Lux".into()),
+        "git.commit_staged" => crate::git::open_commit_prompt(app),
         "git.status" => crate::git::request_status(app),
         "git.blame" => crate::git::request_blame(app),
         "git.history" => crate::git::request_history(app),
@@ -367,15 +355,6 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         }
         "terminal.close" => {
             app.ui.term.close_active_session();
-            app.scheduler.invalidate_all();
-        }
-        "terminal.run_task" => {
-            let mut cmd = lux_term::CommandBuilder::new("cargo");
-            cmd.args(["check"]);
-            if let Some(root) = app.workspace_root() {
-                cmd.cwd(root);
-            }
-            let _ = app.ui.term.run_task("cargo check", cmd);
             app.scheduler.invalidate_all();
         }
         "terminal.cancel_task" => {
