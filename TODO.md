@@ -714,6 +714,12 @@ requests; the app must use them.*
   guard. Every remaining call carries `#[expect(clippy::disallowed_methods,
   reason = …)]`: worker, startup and CLI sites say so; UI-thread sites say
   "Q-02 debt" — `grep -rn "Q-02 debt" crates/lux/src` is the work left.
+- Done (#174): install/uninstall CLI commands migrated to `ui_io` workers
+  (`cli/install.rs`, `menu/mod.rs`); `InstallCommand`/`UninstallCommand`
+  variants added to `ui_io::Done`; `conflict.rs` Compare/Reload guarded;
+  `goto/search.rs` Goto Anything index guarded; `macros/macro_def.rs` save
+  guarded; `project.rs` load/save guarded; `menu/recent.rs` load_disk
+  guarded; `app_icon.rs` macOS AppKit icon read guarded.
 - Rebase onto main (2026-11-30): main's #156-#158 moved the same work to
   workers with its own design (importers, conflict bar, build detection,
   session restore, Quick Switch Project), so this branch's versions were
