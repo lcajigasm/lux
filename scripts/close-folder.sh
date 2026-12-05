@@ -98,18 +98,20 @@ if [[ "$opened_file" != 1 ]]; then
   exit 1
 fi
 
-# Row heights are not in the probe.  First try the known close-button
-# position from close-root.sh (content y=71, close at sidebar edge),
-# then fall back to a grid search over the sidebar region.
+# Row heights are not in the probe.  Two folders are open:
+#   row 0 = alpha-project (close at content y≈71  →  dy≈46)
+#   row 1 = beta-project  (close at content y≈93  →  dy≈68)
+# We need to close beta-project (row 1).  Try row-1 close-button first,
+# then fall back to a narrow grid centred on that region.
 closed=0
 click_x=""
 click_y=""
 roots=""
 tree=""
-# First pass: close-button at sidebar edge (dx≈198) at known rows.
-# content y=71 → dy=46; also try row starts dy=22, 44, 66, 88.
-for dy in 22 44 66 88 46; do
-  for dx in 196 206 216; do
+# First pass: row-1 close-button at sidebar edge (beta-project).
+# dx around 198-200 (left edge of close strip), dy 64-72 (row 1 centre).
+for dy in 64 66 68 70 72; do
+  for dx in 194 196 198 200 202; do
     click_x=$((x + dx))
     click_y=$((y + dy))
     drive_click "$click_x" "$click_y"
@@ -130,10 +132,10 @@ for dy in 22 44 66 88 46; do
     fi
   done
 done
-# Fallback: broad grid search if known positions didn't close beta.
+# Fallback: narrow grid centred on row-1 close-strip (dx 186-210, dy 50-120).
 if [[ "$closed" != 1 ]]; then
-  for dy in $(seq 30 4 160); do
-    for dx in $(seq 180 10 220); do
+  for dy in $(seq 50 4 120); do
+    for dx in $(seq 186 6 210); do
       click_x=$((x + dx))
       click_y=$((y + dy))
       drive_click "$click_x" "$click_y"
