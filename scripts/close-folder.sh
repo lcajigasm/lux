@@ -105,7 +105,7 @@ click_x=""
 click_y=""
 roots=""
 tree=""
-for dy in $(seq 170 -8 40); do
+for dy in $(seq 170 -2 40); do
   for dx in 196 206 216; do
     click_x=$((x + dx))
     click_y=$((y + dy))
