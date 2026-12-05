@@ -101,7 +101,7 @@ fn painted_list_rows_match_hit_testing() {
             let colors = overlay_colors(&app.chrome.theme);
             let highlight: Vec<_> = quads
                 .iter()
-                .filter(|q| q.radius == 6.0 * scale && q.color[..3] == colors.selection[..3])
+                .filter(|q| q.radius == 2.0 * scale && q.color[..3] == colors.selection[..3])
                 .collect();
             assert_eq!(highlight.len(), 1, "one selection highlight");
             let (x, y) = center(highlight[0].rect);

@@ -132,8 +132,8 @@ impl Painter<'_> {
         // fill is about 2.5:1, so the title and the close mark use the
         // foreground. The well and the accent bar distinguish the active tab.
         let foreground = color(theme.foreground);
-        let title_x = x + 10.0 * stroke;
-        let max_title_w = (width - close_w - 14.0 * stroke).max(0.0);
+        let title_x = x + 8.0 * stroke;
+        let max_title_w = (width - close_w - 12.0 * stroke).max(0.0);
         let title =
             crate::tab_strip::title::elide(&tab.title, max_title_w, &mut |text| self.measure(text));
         self.text(&title, title_x, top, height, max_title_w, foreground);

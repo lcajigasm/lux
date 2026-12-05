@@ -18,17 +18,17 @@
 use super::SearchBarLayout;
 
 /// Side of a toggle and of the close button, in points.
-pub(crate) const TOGGLE: f32 = 22.0;
+pub(crate) const TOGGLE: f32 = 20.0;
 /// Height of a field or button row, in points.
-pub(crate) const ROW: f32 = 24.0;
+pub(crate) const ROW: f32 = 22.0;
 /// Inset of the text inside a field, in points.
-pub(crate) const TEXT_INSET: f32 = 6.0;
+pub(crate) const TEXT_INSET: f32 = 4.0;
 /// Narrowest query field, in points, the bar keeps before it drops a
 /// control.
 pub(crate) const MIN_FIELD: f32 = 120.0;
-const EDGE: f32 = 8.0;
-const GAP: f32 = 4.0;
-const BUTTON_GAP: f32 = 6.0;
+const EDGE: f32 = 6.0;
+const GAP: f32 = 3.0;
+const BUTTON_GAP: f32 = 4.0;
 const FIND_W: f32 = 52.0;
 const PREV_W: f32 = 52.0;
 const FIND_ALL_W: f32 = 84.0;
@@ -127,8 +127,8 @@ pub(crate) fn layout(bar: [f32; 4], scale: f32, replace_mode: bool) -> SearchBar
     let [bx, by, bw, _] = bar;
     let p = |points: f32| points * scale;
     let level = pick(bw / scale, replace_mode);
-    let row1 = by + p(5.0);
-    let row2 = by + p(34.0);
+    let row1 = by + p(4.0);
+    let row2 = by + p(26.0);
     let mut out = SearchBarLayout {
         bar_rect: bar,
         ..SearchBarLayout::default()
@@ -231,17 +231,17 @@ mod tests {
     #[test]
     fn every_control_sits_in_the_editor_column_at_both_scales_with_and_without_sidebar() {
         for scale in [1.0, 2.0] {
-            for sidebar in [0.0, 220.0 * scale] {
-                let bar_h = 64.0 * scale;
+            for sidebar in [0.0, 200.0 * scale] {
+                let bar_h = 48.0 * scale;
                 let frame = compute(&ChromeSizes {
                     window_width: 1000.0 * scale,
                     window_height: 700.0 * scale,
-                    tab_bar: 32.0 * scale,
-                    status_bar: 24.0 * scale,
+                    tab_bar: 28.0 * scale,
+                    status_bar: 22.0 * scale,
                     search_bar: bar_h,
                     dock: 0.0,
                     sidebar,
-                    minimap: 90.0 * scale,
+                    minimap: 80.0 * scale,
                 });
                 let bar = frame.search_bar.expect("bar");
                 assert_eq!(bar[0], sidebar, "the bar starts at the sidebar edge");
@@ -252,16 +252,16 @@ mod tests {
                     assert!(inside(rect, bar), "{rect:?} outside {bar:?}");
                     assert!(rect[0] >= sidebar, "{rect:?} reaches into the sidebar");
                 }
-                assert_eq!(l.regex_btn_rect[2], 22.0 * scale);
+                assert_eq!(l.regex_btn_rect[2], 20.0 * scale);
                 assert_eq!(l.find_input_rect[0], l.replace_input_rect[0]);
                 assert_eq!(l.find_input_rect[2], l.replace_input_rect[2]);
                 assert_eq!(l.find_all_btn_rect[0], l.replace_all_btn_rect[0]);
                 let field_end = l.find_input_rect[0] + l.find_input_rect[2];
-                assert_eq!(field_end + 8.0 * scale, l.next_btn_rect[0], "field fills");
+                assert_eq!(field_end + 6.0 * scale, l.next_btn_rect[0], "field fills");
                 assert!(l.next_btn_rect[0] < l.prev_btn_rect[0]);
                 assert!(l.prev_btn_rect[0] < l.find_all_btn_rect[0]);
                 let close_end = l.close_btn_rect[0] + l.close_btn_rect[2];
-                assert_eq!(close_end, bar[0] + bar[2] - 8.0 * scale);
+                assert_eq!(close_end, bar[0] + bar[2] - 6.0 * scale);
             }
         }
     }

@@ -31,7 +31,7 @@ pub(crate) fn render_sidebar(
         return;
     }
 
-    let root_title = sidebar.root_name().to_uppercase();
+    let root_title = sidebar.root_name();
 
     let drop_target = sidebar
         .drag
@@ -46,7 +46,7 @@ pub(crate) fn render_sidebar(
     let muted = color(theme.muted);
     let accent = color(theme.accent);
 
-    let sidebar_font_size = font_size * 0.80;
+    let sidebar_font_size = font_size * 0.78;
     let family = editor_view.family().to_string();
     let style = lux_render::LineStyle {
         family: &family,
@@ -190,8 +190,8 @@ pub(crate) fn render_sidebar(
             ));
         }
 
-        let indent = 8.0 * scale_factor + (row.depth as f32 * 14.0 * scale_factor);
-        let icon_size = 22.0 * scale_factor;
+        let indent = 6.0 * scale_factor + (row.depth as f32 * 12.0 * scale_factor);
+        let icon_size = 18.0 * scale_factor;
         let icon_color = match row.kind {
             NodeKind::Directory => accent,
             NodeKind::File => muted,
@@ -207,7 +207,7 @@ pub(crate) fn render_sidebar(
         );
 
         // Node Name or Inline Input
-        let name_x = indent + icon_size + 4.0 * scale_factor;
+        let name_x = indent + icon_size + 2.0 * scale_factor;
         let editing = sidebar
             .inline_input
             .as_ref()

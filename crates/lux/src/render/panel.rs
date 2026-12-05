@@ -21,11 +21,11 @@ pub(crate) fn selector_box(viewport_width: f32, tab_bar_height: f32, scale: f32)
         left: (viewport_width - width) * 0.5,
         // Flush under the tab bar. A 52px gap put the card over the
         // middle of the code; Sublime and Zed sit on the tab strip.
-        top: tab_bar_height + 8.0 * scale,
+        top: tab_bar_height + 4.0 * scale,
         width,
-        input_height: 46.0 * scale,
+        input_height: 32.0 * scale,
         row_height: crate::overlay_list::ROW_PT * scale,
-        radius: 12.0 * scale,
+        radius: 4.0 * scale,
     }
 }
 
@@ -419,9 +419,9 @@ pub(crate) fn push_rounded_surface(
         };
         // Outer layer first: widest and faintest, then a tighter core.
         let layers: [(f32, f32); 3] = if light {
-            [(0.90, 0.06), (0.55, 0.12), (0.28, 0.20)]
+            [(0.90, 0.04), (0.55, 0.08), (0.28, 0.12)]
         } else {
-            [(0.90, 0.07), (0.55, 0.14), (0.28, 0.26)]
+            [(0.90, 0.05), (0.55, 0.10), (0.28, 0.15)]
         };
         for (spread, alpha) in layers {
             let grow = shadow * 0.32 * spread;
@@ -480,8 +480,8 @@ pub(crate) fn push_moving_row(
     if y + row_height <= rows_top || y >= bottom {
         return;
     }
-    let inset = 4.0 * scale;
-    let radius = 6.0 * scale;
+    let inset = 2.0 * scale;
+    let radius = 2.0 * scale;
     quads.push(QuadInstance::rounded(
         [
             left + inset,
@@ -503,12 +503,12 @@ mod tests {
         let box_ = selector_box(1000.0, 32.0, 1.0);
         assert!((box_.width - 460.0).abs() < 0.1);
         assert!(box_.width / 1000.0 >= 0.40 && box_.width / 1000.0 <= 0.50);
-        assert!((box_.top - 40.0).abs() < 0.1);
-        assert!((box_.input_height - 46.0).abs() < 0.1);
-        assert!((box_.row_height - 28.0).abs() < 0.1);
+        assert!((box_.top - 36.0).abs() < 0.1);
+        assert!((box_.input_height - 32.0).abs() < 0.1);
+        assert!((box_.row_height - 24.0).abs() < 0.1);
         let wide = selector_box(2000.0, 64.0, 2.0);
         assert!((wide.width / 2000.0 - 0.46).abs() < 0.001);
-        assert!((wide.top - 80.0).abs() < 0.1);
+        assert!((wide.top - 72.0).abs() < 0.1);
     }
 
     #[test]

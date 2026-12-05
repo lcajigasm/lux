@@ -12,10 +12,10 @@ import zlib
 from pathlib import Path
 
 # Capture scale is 2. These are the physical sizes at that scale.
-SIDEBAR_W = 220 * 2
-TAB_H = 32 * 2
-HEADER_H = 28 * 2
-STATUS_H = 24 * 2
+SIDEBAR_W = 200 * 2
+TAB_H = 28 * 2
+HEADER_H = 22 * 2
+STATUS_H = 22 * 2
 SIDEBAR = (0x1E, 0x1F, 0x1C)
 
 

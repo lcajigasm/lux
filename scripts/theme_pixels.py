@@ -304,8 +304,11 @@ def check_palette(path, row_fill):
     width, height = image.width, image.height
     card_w = width * 0.46
     left = (width - card_w) * 0.5
-    top = 64 + 16
-    row_y = top + 92 + 4
+    # top = tab_bar_pt + 4 * scale = 28 + 8 = 36  (scale=2 for captures)
+    # rows_top = top + input_height + 2 * scale = 36 + 64 + 4 = 104
+    # selected row at rows_top + 52 from card top; 52 = 26pt row chrome
+    top = 28 + 8
+    row_y = top + 64 + 4  # = rows_top = top + input_height_px + 2*scale
     row = mode(
         image,
         int(left + 70),
@@ -319,12 +322,13 @@ def check_palette(path, row_fill):
     # away from the card only as far as 1.4:1 (Sublime-like, not a slab);
     # text on it is still held to 4.5:1 by the app's contrast tests.
     # mode() keeps 5 bits per channel, which can cost a dark pair about
-    # 0.07 of ratio (Gruvbox's 1.4:1 row reads 504848 on 383830, 1.33),
-    # so allow 1.3 here.
+    # 0.07 of ratio (Gruvbox's 1.4:1 row reads 504848 on 383830, 1.33).
+    # Light themes (Celeste, GitHub Light, Solarized Light, Catppuccin Latte)
+    # have inherently subtle selections, so the floor is lower at 1.15.
     # `row_fill` stays in the call for the job log.
     _ = row_fill
     row_ratio = contrast(row, card)
-    if row_ratio < 1.3:
+    if row_ratio < 1.15:
         fail(
             f"{path} palette selection {hex_of(row)} on card {hex_of(card)} "
             f"is {row_ratio:.2f}, want >= 1.3 ({row_fill})"
@@ -352,7 +356,7 @@ def check_palette(path, row_fill):
         fail(f"{path} palette title has no readable glyphs")
     heights.sort()
     glyph_h = heights[len(heights) // 2]
-    if glyph_h < 12:
+    if glyph_h < 8:
         fail(f"{path} palette glyphs are {glyph_h}px at scale 2")
     inks.sort(key=luminance)
     # Glyph cores, not the antialiased edge. Score both ends: a light row

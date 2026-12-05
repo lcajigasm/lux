@@ -153,7 +153,7 @@ fn clicking_a_file_row_opens_it_and_focuses_the_tree() {
     app.ui.sidebar = SidebarState::open_folder(dir.path().to_path_buf());
     let ctx = Context::new();
     ctx.attach(&mut app);
-    let notes_y = 32.0 + 28.0 + 11.0;
+    let notes_y = 28.0 + 22.0 + 10.0;
     assert!(handle_sidebar_click(
         &mut app,
         &ctx,
@@ -175,7 +175,7 @@ fn clicking_a_file_row_opens_it_and_focuses_the_tree() {
         .collect();
     assert_eq!(names, vec!["notes", "readme.txt", "a.txt"]);
 
-    let file_y = 32.0 + 28.0 + 22.0 + 11.0;
+    let file_y = 28.0 + 22.0 + 20.0 + 10.0;
     assert!(handle_sidebar_click(
         &mut app,
         &ctx,

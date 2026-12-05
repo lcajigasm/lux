@@ -382,10 +382,10 @@ else
   origin_y="$(python3 -c "print($frame_y + 28)")"
   content_w="$frame_w"
   content_h="$(python3 -c "print($frame_h - 28)")"
-  sidebar=220
-  minimap=90
+  sidebar=200
+  minimap=80
   view_w="$(python3 -c "print($content_w - $sidebar - $minimap)")"
-  view_h="$(python3 -c "print($content_h - 32 - 24)")"
+  view_h="$(python3 -c "print($content_h - 28 - 22)")"
 fi
 
 pt() {
@@ -470,7 +470,7 @@ sleep 0.4
 # Groups divide the editor and its minimap column: each group keeps its
 # own minimap, so the divider is at the middle of both.
 div_x="$(python3 -c "print($sidebar + ($view_w + $minimap) / 2)")"
-div_y="$(python3 -c "print(32 + $view_h / 2)")"
+div_y="$(python3 -c "print(28 + $view_h / 2)")"
 sample column-divider ew "$(pt "$div_x")" "$(py "$div_y")"
 shot column-divider
 
@@ -500,13 +500,13 @@ preview_at() {
     pane_x="$(python3 -c "print($sidebar + $editor_w)")"
   fi
   text_x="$(python3 -c "print($pane_x + 24)")"
-  heading_y="$(python3 -c "print(32 + 22.4 * 0.25 + 6)")"
+  heading_y="$(python3 -c "print(28 + 22.4 * 0.25 + 6)")"
   if [[ -n "$link_raw" ]]; then
     paragraph_y="$(LINK="$link_raw" SCALE="$app_scale" python3 -c 'import os; print(float(os.environ["LINK"]) / float(os.environ["SCALE"]))')"
   elif [[ "$kind" == html ]]; then
-    paragraph_y="$(python3 -c "print(32 + 22.4 * 0.25 + 16 * 1.45 * 1.6 + 8)")"
+    paragraph_y="$(python3 -c "print(28 + 22.4 * 0.25 + 16 * 1.45 * 1.6 + 8)")"
   else
-    paragraph_y="$(python3 -c "print(32 + 22.4 * 0.25 + 16 * 1.55 * 1.4 + 22.4 * 0.35 + 8)")"
+    paragraph_y="$(python3 -c "print(28 + 22.4 * 0.25 + 16 * 1.55 * 1.4 + 22.4 * 0.35 + 8)")"
   fi
   pad_x="$(python3 -c "print($pane_x + 4)")"
   log "$kind pane_x=$pane_x preview_w=$preview_w heading_y=$heading_y paragraph_y=$paragraph_y"
