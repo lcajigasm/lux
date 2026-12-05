@@ -10,8 +10,8 @@ use lux_core::multicursor::MultiCursor;
 use lux_ui::minimap::{LineEdit, Minimap, MinimapFrame, MinimapSample};
 use std::ops::Range;
 
-pub(crate) const MINIMAP_WIDTH: f32 = 90.0;
-pub(crate) const MINIMAP_ROW_HEIGHT: f32 = 3.0;
+pub(crate) const MINIMAP_WIDTH: f32 = 80.0;
+pub(crate) const MINIMAP_ROW_HEIGHT: f32 = 2.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MinimapState {
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn minimap_state_toggle_and_width() {
         let mut state = MinimapState::new();
-        assert_eq!(state.effective_width(2.0), 180.0);
+        assert_eq!(state.effective_width(2.0), 160.0);
 
         state.toggle();
         assert!(!state.is_enabled());
@@ -176,7 +176,7 @@ mod tests {
 
         state.toggle();
         assert!(state.is_enabled());
-        assert_eq!(state.effective_width(1.0), 90.0);
+        assert_eq!(state.effective_width(1.0), 80.0);
     }
 
     #[test]

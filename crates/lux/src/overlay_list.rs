@@ -16,19 +16,19 @@ use lux_platform::{Key, NamedKey, ScrollDelta};
 pub(crate) type Hits = Vec<std::ops::Range<usize>>;
 
 pub(crate) const HEIGHT_FRACTION: f32 = 0.60;
-/// A one-line row: Sublime's picker density, 13 pt text in 28 pt.
-pub(crate) const ROW_PT: f32 = 28.0;
+/// A one-line row: Sublime's picker density, 13 pt text in 24 pt.
+pub(crate) const ROW_PT: f32 = 24.0;
 /// A two-line row: 13 pt title over an 11 pt path.
-pub(crate) const TWO_LINE_ROW_PT: f32 = 44.0;
+pub(crate) const TWO_LINE_ROW_PT: f32 = 38.0;
 pub(crate) const TITLE_PT: f32 = 13.0;
 pub(crate) const SUBTITLE_PT: f32 = 11.0;
 /// Gap between the title and path lines of a two-line row.
 const LINE_GAP_PT: f32 = 4.0;
 /// Every list, and the query in the input, start text at this inset.
-pub(crate) const TEXT_INSET_PT: f32 = 22.0;
+pub(crate) const TEXT_INSET_PT: f32 = 14.0;
 /// Right-aligned hints end this far inside the card, clear of the
 /// selection fill and the scrollbar.
-pub(crate) const DETAIL_RIGHT_PT: f32 = 28.0;
+pub(crate) const DETAIL_RIGHT_PT: f32 = 18.0;
 pub(crate) const MIN_ROWS: usize = 6;
 const TRACK_PX: f32 = 16.0;
 

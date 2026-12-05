@@ -27,6 +27,25 @@ ignore = [
     # serial/AVX2 backends are used. Drop when ed25519-dalek moves to
     # curve25519-dalek 5.1.
     "RUSTSEC-2026-0620",
+    # wasmtime 48.0.9 (via lux-plugin): batch of WASI-component-model /
+    # Cranelift vulnerabilities. lux-plugin pins wasmtime = ^48.0.9, so we
+    # cannot upgrade. All are host-side (guest-to-host boundary); Lux does
+    # not execute untrusted WebAssembly. Revisit when lux-plugin bumps
+    # wasmtime to a patched version.
+    "RUSTSEC-2026-0633",
+    "RUSTSEC-2026-0634",
+    "RUSTSEC-2026-0635",
+    "RUSTSEC-2026-0636",
+    "RUSTSEC-2026-0637",
+    "RUSTSEC-2026-0638",
+    "RUSTSEC-2026-0639",
+    "RUSTSEC-2026-0640",
+    "RUSTSEC-2026-0641",
+    "RUSTSEC-2026-0642",
+    "RUSTSEC-2026-0643",
+    "RUSTSEC-2026-0646",
+    "RUSTSEC-2026-0647",
+    "RUSTSEC-2026-0648",
 ]
 yanked = "warn"
 

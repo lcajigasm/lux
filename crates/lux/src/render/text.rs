@@ -298,15 +298,15 @@ mod tests {
     #[test]
     fn the_text_clip_stops_at_the_minimap() {
         use crate::frame_layout::{ChromeSizes, compute};
-        for (scale, minimap) in [(1.0, 90.0), (2.0, 180.0), (2.0, 0.0)] {
+        for (scale, minimap) in [(1.0, 80.0), (2.0, 160.0), (2.0, 0.0)] {
             let layout = compute(&ChromeSizes {
                 window_width: 1000.0 * scale,
                 window_height: 700.0 * scale,
-                tab_bar: 32.0 * scale,
-                status_bar: 24.0 * scale,
+                tab_bar: 28.0 * scale,
+                status_bar: 22.0 * scale,
                 search_bar: 0.0,
                 dock: 0.0,
-                sidebar: 220.0 * scale,
+                sidebar: 200.0 * scale,
                 minimap,
             });
             let [x, y, width, height] = layout.editor;

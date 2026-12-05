@@ -63,22 +63,22 @@ pub(crate) fn paint_overlay(
         frame.radius,
         colors.card,
         super::paint::color(theme.chrome.border),
-        20.0 * scale,
+        4.0 * scale,
         stroke.max(1.5 * scale),
     );
     let font_size = TITLE_PT * scale;
     let (font, family) = crate::font::ui_font(font, editor_view.family());
-    let pad = 10.0 * scale;
-    let field_h = (frame.input_height - 14.0 * scale).max(font_size + 8.0 * scale);
+    let pad = 8.0 * scale;
+    let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
     super::panel::push_rounded_surface(
         quads,
         [
             frame.left + pad,
-            top + 8.0 * scale,
+            top + 4.0 * scale,
             frame.width - 2.0 * pad,
             field_h,
         ],
-        8.0 * scale,
+        3.0 * scale,
         super::panel::field_fill(theme),
         super::paint::color(theme.chrome.border),
         0.0,
@@ -220,7 +220,7 @@ pub(crate) fn paint_input_notice(
         font_size,
         ligatures: false,
     };
-    let field_h = (frame.input_height - 14.0 * scale).max(font_size + 8.0 * scale);
+    let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
     let line = editor_view
         .text_layout_mut()
         .layout_line(&style, notice, &[]);

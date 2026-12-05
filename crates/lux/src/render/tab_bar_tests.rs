@@ -58,7 +58,7 @@ pub(super) fn paint(app: &mut App, strip_left: f32) -> (Vec<QuadInstance>, Vec<G
 fn a_scrolled_strip_paints_nothing_left_of_its_span() {
     for scale in [1.0, 2.0] {
         let (mut app, _) = app(scale, 30);
-        let left = 220.0 * app.scale_factor;
+        let left = 200.0 * app.scale_factor;
         app.documents.strip.controls_inset = left;
         let tab_width = app.tab_width();
         // Half a tab scrolled off the left end.

@@ -20,14 +20,14 @@ fn right(r: [f32; 4]) -> f32 {
 #[test]
 fn each_column_keeps_its_minimap_at_its_own_right_edge() {
     for scale in [1.0, 2.0] {
-        let area = [220.0 * scale, 32.0 * scale, 780.0 * scale, 600.0 * scale];
-        let minimap_w = 90.0 * scale;
+        let area = [200.0 * scale, 28.0 * scale, 780.0 * scale, 600.0 * scale];
+        let minimap_w = 80.0 * scale;
         let groups = layout(
             &split(LayoutPreset::Columns2),
             area,
             scale,
             minimap_w,
-            32.0 * scale,
+            28.0 * scale,
         );
         assert_eq!(groups.len(), 2);
         for g in &groups {
