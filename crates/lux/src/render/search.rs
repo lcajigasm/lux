@@ -1,26 +1,26 @@
 //! The docked find bar and the find-match highlights in the text.
 //!
-//! The bar's geometry comes from [`crate::search::geometry::layout`], the
-//! same function the click handler reads, and it spans the editor column
-//! that [`crate::frame_layout`] gives it. Match boxes use the selection
-//! geometry of the current frame.
+//! Uses the UI sans-serif font, Codicon toggle/action icons, rounded bordered
+//! input fields, and theme-consistent contrast.
 
 use swash::FontRef;
 use swash::scale::ScaleContext;
 
 use super::clip::{clip_glyphs, clip_rect};
-use super::icons::{Icon, push_icon};
-use super::paint::{color, push_glyph};
+use super::icons::Icon;
+use super::paint::color;
 use super::panel::{distinct_fill, hint_ink, label_ink};
 use super::text::{selection_quad, text_bounds};
+use super::ui_primitives::{UiPainter, push_bordered_rect};
 use crate::search::geometry::{self, TEXT_INSET};
 use crate::search::{SearchBarState, SearchField};
 use lux_core::buffer::Buffer;
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::{EditorView, EditorViewFrame, Viewport};
 
-/// Fill of a find match. Lux themes carry no find-highlight color yet, so
-/// this is the documented fallback: the accent at 30% alpha.
+const BAR_FONT_PT: f32 = 12.0;
+
+/// Fill of a find match: the accent at 30% alpha.
 pub(crate) fn match_fill(theme: &lux_ui::Theme) -> [f32; 4] {
     let accent = color(theme.accent);
     [accent[0], accent[1], accent[2], 0.30]
@@ -35,9 +35,7 @@ pub(crate) struct TextOrigin<'a> {
     pub line_height: f32,
 }
 
-/// Window rectangles of every match on the visible lines, computed the way
-/// selections are. Matches are in document order, so only the visible
-/// slice is walked.
+/// Window rectangles of every match on the visible lines.
 pub(crate) fn match_quads(
     search: &SearchBarState,
     buffer: &Buffer,
@@ -103,78 +101,13 @@ pub(crate) fn render_search_matches(
     }
 }
 
-/// Shapes and places the bar's short labels.
-struct Labels<'a> {
-    editor_view: &'a mut EditorView,
-    atlas: &'a mut GlyphAtlas,
-    atlas_dirty: &'a mut bool,
-    scale_cx: &'a mut ScaleContext,
-    font: FontRef<'static>,
-    font_size: f32,
-    glyphs: &'a mut Vec<GlyphInstance>,
-}
-
-impl Labels<'_> {
-    fn width(&mut self, text: &str) -> f32 {
-        let family = self.editor_view.family().to_string();
-        let style = lux_render::LineStyle {
-            family: &family,
-            font_size: self.font_size,
-            ligatures: false,
-        };
-        self.editor_view
-            .text_layout_mut()
-            .layout_line(&style, text, &[])
-            .width()
-    }
-
-    /// Draws `text` from `x`, vertically centered in `row` (`[y, h]`), and
-    /// returns its width.
-    fn draw(&mut self, text: &str, x: f32, row: [f32; 2], ink: [f32; 4]) -> f32 {
-        let family = self.editor_view.family().to_string();
-        let style = lux_render::LineStyle {
-            family: &family,
-            font_size: self.font_size,
-            ligatures: false,
-        };
-        let line = self
-            .editor_view
-            .text_layout_mut()
-            .layout_line(&style, text, &[]);
-        let y = row[0] + (row[1] - self.font_size) * 0.5 + line.baseline();
-        for cluster in line.clusters() {
-            push_glyph(
-                self.atlas,
-                self.atlas_dirty,
-                self.scale_cx,
-                self.font,
-                self.font_size,
-                &cluster,
-                x,
-                y,
-                ink,
-                self.glyphs,
-            );
-        }
-        line.width()
-    }
-
-    /// Draws `text` centered in `rect`, cut to it.
-    fn centered(&mut self, text: &str, rect: [f32; 4], ink: [f32; 4]) {
-        let start = self.glyphs.len();
-        let x = rect[0] + (rect[2] - self.width(text)) * 0.5;
-        self.draw(text, x, [rect[1], rect[3]], ink);
-        clip_glyphs(self.glyphs, start, rect);
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_search_bar(
     search: &mut SearchBarState,
     bar: [f32; 4],
     scale_factor: f32,
     stroke: f32,
-    font_size: f32,
+    _font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -188,51 +121,47 @@ pub(crate) fn render_search_bar(
     search.layout = layout.clone();
     let page = color(theme.chrome.panel);
     let control = distinct_fill(color(theme.chrome.panel_input), page);
+    let border = color(theme.chrome.border);
     let accent = color(theme.accent);
-    let mut labels = Labels {
-        editor_view,
-        atlas,
-        atlas_dirty,
-        scale_cx,
-        font,
-        font_size: font_size * 0.78,
-        glyphs,
-    };
+    let bar_font = BAR_FONT_PT * scale_factor;
+
+    let mut ui = UiPainter::new(font, editor_view, atlas, atlas_dirty, scale_cx, glyphs);
 
     quads.push(QuadInstance::solid(bar, page));
     quads.push(QuadInstance::solid(
         [bar[0], bar[1], bar[2], stroke],
-        color(theme.chrome.border),
+        border,
     ));
 
     let toggles = [
-        (layout.regex_btn_rect, ".*", search.regex),
-        (layout.case_btn_rect, "Aa", search.case_sensitive),
-        (layout.word_btn_rect, "\"w\"", search.whole_word),
-        (layout.selection_btn_rect, "", search.in_selection),
+        (layout.regex_btn_rect, Icon::Regex, search.regex),
+        (
+            layout.case_btn_rect,
+            Icon::CaseSensitive,
+            search.case_sensitive,
+        ),
+        (layout.word_btn_rect, Icon::WholeWord, search.whole_word),
+        (
+            layout.selection_btn_rect,
+            Icon::Selection,
+            search.in_selection,
+        ),
         (
             layout.preserve_case_btn_rect,
-            "AB",
+            Icon::PreserveCase,
             search.replace_mode && search.preserve_case,
         ),
     ];
-    for (rect, label, active) in toggles {
+    for (rect, icon, active) in toggles {
         if rect[2] <= 0.0 {
             continue;
         }
         let fill = if active { accent } else { control };
+        let edge = if active { accent } else { border };
         let ink = label_ink(theme, fill);
-        quads.push(QuadInstance::rounded(rect, fill, 3.0 * scale_factor));
-        if label.is_empty() {
-            let size = (14.0 * scale_factor).min(rect[2] - 4.0 * scale_factor);
-            let (x, y) = (
-                rect[0] + (rect[2] - size) * 0.5,
-                rect[1] + (rect[3] - size) * 0.5,
-            );
-            push_icon(Icon::Selection, quads, x, y, size, ink, fill);
-        } else {
-            labels.centered(label, rect, ink);
-        }
+        push_bordered_rect(quads, rect, 4.0 * scale_factor, fill, edge, stroke);
+        let icon_size = (14.0 * scale_factor).min(rect[2] - 4.0 * scale_factor);
+        ui.icon_centered(icon, rect, icon_size, ink);
     }
 
     let counter = match_counter_label(
@@ -243,7 +172,7 @@ pub(crate) fn render_search_bar(
     );
     let find_focused = search.focused_field == SearchField::Find;
     paint_field(
-        &mut labels,
+        &mut ui,
         quads,
         theme,
         control,
@@ -251,12 +180,13 @@ pub(crate) fn render_search_bar(
         (search.find_query.as_str(), "Find"),
         &counter,
         find_focused,
+        bar_font,
         stroke,
         scale_factor,
     );
     if search.replace_mode {
         paint_field(
-            &mut labels,
+            &mut ui,
             quads,
             theme,
             control,
@@ -264,6 +194,7 @@ pub(crate) fn render_search_bar(
             (search.replace_text.as_str(), "Replace"),
             "",
             !find_focused,
+            bar_font,
             stroke,
             scale_factor,
         );
@@ -279,26 +210,26 @@ pub(crate) fn render_search_bar(
     let button_ink = label_ink(theme, control);
     for (rect, label) in buttons {
         if rect[2] > 0.0 {
-            quads.push(QuadInstance::rounded(rect, control, 3.0 * scale_factor));
-            labels.centered(label, rect, button_ink);
+            push_bordered_rect(quads, rect, 4.0 * scale_factor, control, border, stroke);
+            let start = ui.glyphs.len();
+            ui.draw_centered(label, bar_font, rect, button_ink);
+            clip_glyphs(ui.glyphs, start, rect);
         }
     }
 
-    push_cross(
-        quads,
-        layout.close_btn_rect,
-        8.0 * scale_factor,
-        1.5 * stroke,
-        label_ink(theme, page),
-    );
+    if layout.close_btn_rect[2] > 0.0 {
+        ui.icon_centered(
+            Icon::Close,
+            layout.close_btn_rect,
+            14.0 * scale_factor,
+            label_ink(theme, page),
+        );
+    }
 }
 
-/// One text field: fill, border (accent when focused), the text or its
-/// placeholder inset `TEXT_INSET`, the caret, and an optional muted note
-/// right-aligned inside (the match counter).
 #[allow(clippy::too_many_arguments)]
 fn paint_field(
-    labels: &mut Labels<'_>,
+    ui: &mut UiPainter<'_, '_>,
     quads: &mut Vec<QuadInstance>,
     theme: &lux_ui::Theme,
     fill: [f32; 4],
@@ -306,6 +237,7 @@ fn paint_field(
     (text, placeholder): (&str, &str),
     note: &str,
     focused: bool,
+    font_size: f32,
     stroke: f32,
     scale: f32,
 ) {
@@ -313,36 +245,36 @@ fn paint_field(
     if w <= 0.0 {
         return;
     }
-    quads.push(QuadInstance::solid(rect, fill));
-    let border = if focused {
+    let edge = if focused {
         color(theme.accent)
     } else {
         color(theme.chrome.border)
     };
-    for edge in [
-        [x, y, w, stroke],
-        [x, y + h - stroke, w, stroke],
-        [x, y, stroke, h],
-        [x + w - stroke, y, stroke, h],
-    ] {
-        quads.push(QuadInstance::solid(edge, border));
-    }
+    push_bordered_rect(quads, rect, 5.0 * scale, fill, edge, stroke);
+
     let inset = TEXT_INSET * scale;
     let mut text_right = x + w - inset;
     if !note.is_empty() {
-        let note_w = labels.width(note);
+        let note_w = ui.measure(note, font_size * 0.92);
         text_right -= note_w + inset;
-        labels.draw(note, x + w - inset - note_w, [y, h], hint_ink(theme, fill));
+        ui.draw_in_band(
+            note,
+            font_size * 0.92,
+            x + w - inset - note_w,
+            y,
+            h,
+            hint_ink(theme, fill),
+        );
     }
-    let start = labels.glyphs.len();
+    let start = ui.glyphs.len();
     let (shown, ink) = if text.is_empty() {
         (placeholder, hint_ink(theme, fill))
     } else {
         (text, label_ink(theme, fill))
     };
-    let width = labels.draw(shown, x + inset, [y, h], ink);
+    let width = ui.draw_in_band(shown, font_size, x + inset, y, h, ink);
     clip_glyphs(
-        labels.glyphs,
+        ui.glyphs,
         start,
         [x + inset, y, (text_right - x - inset).max(0.0), h],
     );
@@ -353,26 +285,9 @@ fn paint_field(
             (x + inset + width + stroke).min(text_right)
         };
         quads.push(QuadInstance::solid(
-            [caret_x, y + 3.0 * scale, 2.0 * stroke, h - 6.0 * scale],
+            [caret_x, y + 4.0 * scale, 2.0 * stroke, h - 8.0 * scale],
             color(theme.accent),
         ));
-    }
-}
-
-/// A × drawn as two diagonals of small squares, centered in `rect`.
-fn push_cross(quads: &mut Vec<QuadInstance>, rect: [f32; 4], size: f32, dot: f32, ink: [f32; 4]) {
-    if rect[2] <= 0.0 {
-        return;
-    }
-    let (cx, cy) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
-    let half = size * 0.5;
-    let steps = ((size / (dot * 0.5)).ceil() as usize).max(2);
-    for step in 0..=steps {
-        let t = step as f32 / steps as f32;
-        let x = cx - half + size * t - dot * 0.5;
-        for y in [cy - half + size * t, cy + half - size * t] {
-            quads.push(QuadInstance::solid([x, y - dot * 0.5, dot, dot], ink));
-        }
     }
 }
 

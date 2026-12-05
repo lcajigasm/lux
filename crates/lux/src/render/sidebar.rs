@@ -1,13 +1,23 @@
 //! Rendering logic for the file tree sidebar (G12).
+//!
+//! Uses the UI sans-serif font, Codicons disclosure chevrons, folder and
+//! file-type icons, subtle tree indent guides, inset rounded selection pills,
+//! and elevated context menus.
 
 use swash::FontRef;
 use swash::scale::ScaleContext;
 
-use crate::render::paint::{color, push_glyph};
+use crate::render::icons::{Icon, file_icon};
+use crate::render::paint::color;
+use crate::render::ui_primitives::{UiPainter, push_bordered_rect, push_elevated_menu};
 use crate::sidebar::{SIDEBAR_HEADER_HEIGHT, SIDEBAR_ROW_HEIGHT, SidebarState};
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
 use lux_ui::file_tree::NodeKind;
+
+const HEADER_FONT_PT: f32 = 11.0;
+const TREE_FONT_PT: f32 = 12.5;
+const INDENT_STEP_PT: f32 = 14.0;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_sidebar(
@@ -17,7 +27,7 @@ pub(crate) fn render_sidebar(
     content_height: f32,
     scale_factor: f32,
     stroke: f32,
-    font_size: f32,
+    _font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -32,7 +42,6 @@ pub(crate) fn render_sidebar(
     }
 
     let root_title = sidebar.root_name().to_uppercase();
-
     let drop_target = sidebar
         .drag
         .as_ref()
@@ -42,30 +51,27 @@ pub(crate) fn render_sidebar(
         return;
     };
 
-    let foreground = color(theme.foreground);
-    let muted = color(theme.muted);
+    let bg = color(theme.chrome.sidebar);
+    let border = color(theme.chrome.border);
     let accent = color(theme.accent);
+    let foreground = super::panel::label_ink(theme, bg);
+    let muted = super::panel::hint_ink(theme, bg);
 
-    let sidebar_font_size = font_size * 0.80;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size: sidebar_font_size,
-        ligatures: false,
-    };
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
 
-    // 1. Sidebar Background
+    // 1. Sidebar background & right border.
     quad_instances.push(QuadInstance::solid(
         [0.0, tab_bar_height, sidebar_width, content_height],
-        color(theme.chrome.sidebar),
+        bg,
     ));
-
-    // 2. Right Separator Border
-    let border_color = if sidebar.focused {
-        accent
-    } else {
-        color(theme.chrome.border)
-    };
+    let border_color = if sidebar.focused { accent } else { border };
     quad_instances.push(QuadInstance::solid(
         [
             sidebar_width - stroke,
@@ -76,11 +82,11 @@ pub(crate) fn render_sidebar(
         border_color,
     ));
 
-    // 3. Header: Project Root
+    // 2. Section header with workspace icon, title, and close button.
     let header_h = SIDEBAR_HEADER_HEIGHT * scale_factor;
     quad_instances.push(QuadInstance::solid(
         [0.0, tab_bar_height, sidebar_width - stroke, header_h],
-        color(theme.chrome.sidebar),
+        bg,
     ));
     quad_instances.push(QuadInstance::solid(
         [
@@ -89,7 +95,7 @@ pub(crate) fn render_sidebar(
             sidebar_width,
             stroke,
         ],
-        color(theme.chrome.border),
+        border,
     ));
     if drop_target == Some(root_id) {
         quad_instances.push(QuadInstance::solid(
@@ -103,44 +109,33 @@ pub(crate) fn render_sidebar(
         ));
     }
 
-    let header_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &root_title, &[]);
+    let header_font = HEADER_FONT_PT * scale_factor;
+    let header_icon_size = 13.0 * scale_factor;
     let header_x = 12.0 * scale_factor;
-    let header_y = tab_bar_height + (header_h - sidebar_font_size) * 0.5;
-    for c in header_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            sidebar_font_size,
-            &c,
-            header_x,
-            header_y + header_line.baseline(),
-            muted,
-            glyph_instances,
-        );
-    }
-    let close_line = editor_view.text_layout_mut().layout_line(&style, "×", &[]);
-    let close_x = sidebar_width - stroke - 18.0 * scale_factor;
-    for c in close_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            sidebar_font_size,
-            &c,
-            close_x,
-            header_y + close_line.baseline(),
-            muted,
-            glyph_instances,
-        );
-    }
+    ui.icon(
+        Icon::Files,
+        header_x,
+        tab_bar_height + (header_h - header_icon_size) * 0.5,
+        header_icon_size,
+        muted,
+    );
+    ui.draw_in_band(
+        &root_title,
+        header_font,
+        header_x + header_icon_size + 6.0 * scale_factor,
+        tab_bar_height,
+        header_h,
+        muted,
+    );
+    let close_rect = [
+        sidebar_width - stroke - 24.0 * scale_factor,
+        tab_bar_height,
+        22.0 * scale_factor,
+        header_h,
+    ];
+    ui.icon_centered(Icon::Close, close_rect, 13.0 * scale_factor, muted);
 
-    // 4. File Tree Rows. The header above stays put. Rows are scissored to
-    // the list, so a scrolled name cannot cover the title or the status bar.
+    // 3. File tree rows, scissored to the list area.
     let rows_top = tab_bar_height + header_h;
     let list_bottom = tab_bar_height + content_height;
     let tree_bounds = [
@@ -150,9 +145,9 @@ pub(crate) fn render_sidebar(
         (list_bottom - rows_top).max(0.0),
     ];
     let row_quads = quad_instances.len();
-    let row_glyphs = glyph_instances.len();
+    let row_glyphs = ui.glyphs.len();
     let row_h = SIDEBAR_ROW_HEIGHT * scale_factor;
-    let baseline = (row_h - sidebar_font_size) * 0.5;
+    let tree_font = TREE_FONT_PT * scale_factor;
 
     let rows = crate::sidebar::folders::slots(sidebar);
     let selected_id = sidebar.selected_node;
@@ -161,53 +156,102 @@ pub(crate) fn render_sidebar(
         .as_ref()
         .and_then(|input| crate::sidebar::inline::slot_index(input, &rows));
 
+    let guide_color = [border[0], border[1], border[2], 0.45];
+    let sel_fill = color(theme.chrome.panel_row);
+
     for (i, row) in rows.iter().enumerate() {
         let row_y = rows_top + i as f32 * row_h - sidebar.scroll_y;
-        if row_y + row_h < rows_top || row_y > tab_bar_height + content_height {
+        if row_y + row_h < rows_top || row_y > list_bottom {
             continue;
         }
 
         let is_selected = selected_id == Some(row.id);
         if is_selected {
-            quad_instances.push(QuadInstance::solid(
-                [0.0, row_y, sidebar_width - stroke, row_h],
-                color(theme.chrome.panel_row),
+            let inset_x = 6.0 * scale_factor;
+            quad_instances.push(QuadInstance::rounded(
+                [
+                    inset_x,
+                    row_y + 1.0 * scale_factor,
+                    (sidebar_width - stroke - 2.0 * inset_x).max(1.0),
+                    (row_h - 2.0 * scale_factor).max(1.0),
+                ],
+                sel_fill,
+                5.0 * scale_factor,
             ));
-            quad_instances.push(QuadInstance::solid(
-                [0.0, row_y, 2.0 * stroke, row_h],
+            quad_instances.push(QuadInstance::rounded(
+                [
+                    inset_x,
+                    row_y + 4.0 * scale_factor,
+                    2.5 * scale_factor,
+                    (row_h - 8.0 * scale_factor).max(1.0),
+                ],
                 accent,
+                1.25 * scale_factor,
             ));
         }
         if drop_target == Some(row.id) && row.root == 0 {
             quad_instances.push(QuadInstance::solid(
                 [
-                    0.0,
+                    6.0 * scale_factor,
                     row_y + row_h - 2.0 * stroke,
-                    sidebar_width - stroke,
+                    sidebar_width - stroke - 12.0 * scale_factor,
                     2.0 * stroke,
                 ],
                 accent,
             ));
         }
 
-        let indent = 8.0 * scale_factor + (row.depth as f32 * 14.0 * scale_factor);
-        let icon_size = 22.0 * scale_factor;
-        let icon_color = match row.kind {
-            NodeKind::Directory => accent,
-            NodeKind::File => muted,
-        };
-        super::icons::push_tree_icon(
-            quad_instances,
-            indent,
-            row_y + (row_h - icon_size) * 0.5,
-            icon_size,
-            icon_color,
-            row.kind == NodeKind::Directory,
-            row.expanded,
-        );
+        // Subtle vertical indent guides for nested levels.
+        for level in 0..row.depth {
+            let guide_x = 14.0 * scale_factor + level as f32 * INDENT_STEP_PT * scale_factor;
+            quad_instances.push(QuadInstance::solid(
+                [guide_x, row_y, stroke, row_h],
+                guide_color,
+            ));
+        }
 
-        // Node Name or Inline Input
-        let name_x = indent + icon_size + 4.0 * scale_factor;
+        let base_x = 10.0 * scale_factor + row.depth as f32 * INDENT_STEP_PT * scale_factor;
+        let chevron_w = 14.0 * scale_factor;
+        let icon_size = 15.0 * scale_factor;
+        let icon_y = row_y + (row_h - icon_size) * 0.5;
+
+        if row.kind == NodeKind::Directory {
+            let chevron = if row.expanded {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            };
+            ui.icon(
+                chevron,
+                base_x,
+                row_y + (row_h - chevron_w) * 0.5,
+                chevron_w,
+                muted,
+            );
+            let folder_icon = if row.expanded {
+                Icon::FolderOpened
+            } else {
+                Icon::Folder
+            };
+            ui.icon(
+                folder_icon,
+                base_x + chevron_w + 2.0 * scale_factor,
+                icon_y,
+                icon_size,
+                accent,
+            );
+        } else {
+            let (ic, ic_color) = file_icon(&row.name, theme);
+            ui.icon(
+                ic,
+                base_x + chevron_w + 2.0 * scale_factor,
+                icon_y,
+                icon_size,
+                ic_color,
+            );
+        }
+
+        let name_x = base_x + chevron_w + icon_size + 7.0 * scale_factor;
         let editing = sidebar
             .inline_input
             .as_ref()
@@ -215,36 +259,26 @@ pub(crate) fn render_sidebar(
 
         if let Some(input) = editing {
             let input_text = input.field.as_str();
-            let input_box_w = sidebar_width - stroke - name_x - 8.0 * scale_factor;
-            quad_instances.push(QuadInstance::solid(
+            let input_box_w = (sidebar_width - stroke - name_x - 8.0 * scale_factor).max(20.0);
+            push_bordered_rect(
+                quad_instances,
                 [
-                    name_x - 2.0 * stroke,
-                    row_y + 2.0 * stroke,
+                    name_x - 4.0 * scale_factor,
+                    row_y + 2.0 * scale_factor,
                     input_box_w,
-                    row_h - 4.0 * stroke,
+                    row_h - 4.0 * scale_factor,
                 ],
-                color(theme.chrome.panel_row),
-            ));
-            quad_instances.push(QuadInstance::solid(
-                [
-                    name_x - 2.0 * stroke,
-                    row_y + row_h - 2.0 * stroke,
-                    input_box_w,
-                    stroke,
-                ],
+                4.0 * scale_factor,
+                color(theme.chrome.panel_input),
                 accent,
-            ));
-            // Caret and selection edges measured on the text before them.
+                stroke,
+            );
             let mut x_at = |chars: usize| {
                 let end = input_text
                     .char_indices()
                     .nth(chars)
                     .map_or(input_text.len(), |(byte, _)| byte);
-                name_x
-                    + editor_view
-                        .text_layout_mut()
-                        .layout_line(&style, &input_text[..end], &[])
-                        .width()
+                name_x + ui.measure(&input_text[..end], tree_font)
             };
             let (sel_start, sel_end) = input.field.selection();
             let caret_x = x_at(input.field.caret());
@@ -254,141 +288,83 @@ pub(crate) fn render_sidebar(
                 quad_instances.push(QuadInstance::solid(
                     [
                         left,
-                        row_y + 3.0 * stroke,
+                        row_y + 4.0 * scale_factor,
                         right - left,
-                        row_h - 6.0 * stroke,
+                        row_h - 8.0 * scale_factor,
                     ],
                     color(theme.selection),
                 ));
             }
-            let edit_line = editor_view
-                .text_layout_mut()
-                .layout_line(&style, input_text, &[]);
-            for c in edit_line.clusters() {
-                push_glyph(
-                    atlas,
-                    atlas_dirty,
-                    scale_cx,
-                    font,
-                    sidebar_font_size,
-                    &c,
-                    name_x,
-                    row_y + baseline + edit_line.baseline(),
-                    foreground,
-                    glyph_instances,
-                );
-            }
+            ui.draw_in_band(input_text, tree_font, name_x, row_y, row_h, foreground);
             quad_instances.push(QuadInstance::solid(
                 [
                     caret_x,
-                    row_y + 4.0 * stroke,
+                    row_y + 4.0 * scale_factor,
                     2.0 * stroke,
-                    row_h - 8.0 * stroke,
+                    row_h - 8.0 * scale_factor,
                 ],
                 accent,
             ));
         } else {
-            let name_line = editor_view
-                .text_layout_mut()
-                .layout_line(&style, &row.name, &[]);
             let git_mark = (row.root == 0).then(|| git_mark(sidebar, row.id)).flatten();
-            let text_color = git_mark.map_or(foreground, |mark| {
-                color(crate::git::colors::mark_color(mark, theme))
-            });
-            for c in name_line.clusters() {
-                push_glyph(
-                    atlas,
-                    atlas_dirty,
-                    scale_cx,
-                    font,
-                    sidebar_font_size,
-                    &c,
-                    name_x,
-                    row_y + baseline + name_line.baseline(),
-                    text_color,
-                    glyph_instances,
-                );
-            }
+            let text_color = git_mark.map_or(
+                if is_selected {
+                    super::panel::label_ink(theme, sel_fill)
+                } else {
+                    foreground
+                },
+                |mark| color(crate::git::colors::mark_color(mark, theme)),
+            );
+            ui.draw_in_band(&row.name, tree_font, name_x, row_y, row_h, text_color);
+
             if row.title {
-                let mark = editor_view.text_layout_mut().layout_line(&style, "×", &[]);
-                let mark_x = sidebar_width - stroke - 18.0 * scale_factor;
-                for cluster in mark.clusters() {
-                    push_glyph(
-                        atlas,
-                        atlas_dirty,
-                        scale_cx,
-                        font,
-                        sidebar_font_size,
-                        &cluster,
-                        mark_x,
-                        row_y + baseline + mark.baseline(),
-                        muted,
-                        glyph_instances,
-                    );
-                }
+                let close_r = [
+                    sidebar_width - stroke - 24.0 * scale_factor,
+                    row_y,
+                    20.0 * scale_factor,
+                    row_h,
+                ];
+                ui.icon_centered(Icon::Close, close_r, 12.0 * scale_factor, muted);
             } else if let Some(letter) = git_mark.and_then(|mark| mark.letter()) {
                 let label = letter.to_string();
-                let mark = editor_view
-                    .text_layout_mut()
-                    .layout_line(&style, &label, &[]);
-                let mark_x = sidebar_width - stroke - 16.0 * scale_factor;
-                for cluster in mark.clusters() {
-                    push_glyph(
-                        atlas,
-                        atlas_dirty,
-                        scale_cx,
-                        font,
-                        sidebar_font_size,
-                        &cluster,
-                        mark_x,
-                        row_y + baseline + mark.baseline(),
-                        text_color,
-                        glyph_instances,
-                    );
-                }
+                let badge_w = ui.measure(&label, HEADER_FONT_PT * scale_factor);
+                let mark_x = sidebar_width - stroke - badge_w - 10.0 * scale_factor;
+                ui.draw_in_band(
+                    &label,
+                    HEADER_FONT_PT * scale_factor,
+                    mark_x,
+                    row_y,
+                    row_h,
+                    text_color,
+                );
             }
         }
     }
     super::clip::clip_quads(quad_instances, row_quads, tree_bounds);
-    super::clip::clip_glyphs(glyph_instances, row_glyphs, tree_bounds);
+    super::clip::clip_glyphs(ui.glyphs, row_glyphs, tree_bounds);
 
     if let Some(menu) = &sidebar.context_menu {
         let [mx, my, mw, mh] = menu.rect;
-        quad_instances.push(QuadInstance::solid(
-            [
-                mx - stroke,
-                my - stroke,
-                mw + 2.0 * stroke,
-                mh + 2.0 * stroke,
-            ],
-            color(theme.chrome.panel),
-        ));
-        quad_instances.push(QuadInstance::solid(
+        push_elevated_menu(
+            quad_instances,
             [mx, my, mw, mh],
-            color(theme.chrome.panel_input),
-        ));
+            8.0 * scale_factor,
+            theme,
+            scale_factor,
+            stroke,
+        );
         let item_h = crate::sidebar::menu::SIDEBAR_MENU_ITEM_HEIGHT * scale_factor;
+        let menu_ink = super::panel::label_ink(theme, super::panel::card_fill(theme));
         for (idx, item) in menu.items.iter().enumerate() {
             let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
-            let label = item.label();
-            let layout = editor_view
-                .text_layout_mut()
-                .layout_line(&style, label, &[]);
-            let text_y = item_y + (item_h - sidebar_font_size) * 0.5;
-            for cluster in layout.clusters() {
-                push_glyph(
-                    atlas,
-                    atlas_dirty,
-                    scale_cx,
-                    font,
-                    sidebar_font_size,
-                    &cluster,
-                    mx + 10.0 * stroke,
-                    text_y + layout.baseline(),
-                    foreground,
-                    glyph_instances,
-                );
-            }
+            ui.draw_in_band(
+                item.label(),
+                TREE_FONT_PT * scale_factor,
+                mx + 12.0 * scale_factor,
+                item_y,
+                item_h,
+                menu_ink,
+            );
         }
     }
 }

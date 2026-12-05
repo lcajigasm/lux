@@ -9,7 +9,10 @@ use swash::scale::ScaleContext;
 
 use crate::git::colors::{GutterKind, gutter_color};
 use crate::git::{ConflictMarkerBlock, GutterHunkPopup};
-use crate::render::paint::{active_theme, color, push_glyph};
+use crate::render::paint::{active_theme, color};
+use crate::render::ui_primitives::{
+    UiPainter, push_bordered_rect, push_elevated_menu, semantic_colors,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_git(
@@ -167,138 +170,114 @@ pub(crate) fn render_hunk_popup(
     scroll_y: f32,
     scale_factor: f32,
 ) {
-    let card_w = 260.0 * scale_factor;
-    let card_h = 56.0 * scale_factor;
+    let card_w = 276.0 * scale_factor;
+    let card_h = 64.0 * scale_factor;
     let card_x = sidebar_width + super::text::gutter_total_width(gutter_width, scale_factor);
     let card_y = (editor_top + popup.line_index.saturating_sub(1) as f32 * line_height - scroll_y)
         .max(editor_top + 4.0);
-
     popup.rect = [card_x, card_y, card_w, card_h];
 
-    // Background shadow / border
-    quad_instances.push(QuadInstance::solid(
-        [card_x - 1.0, card_y - 1.0, card_w + 2.0, card_h + 2.0],
-        color(active_theme().chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [card_x, card_y, card_w, card_h],
-        color(active_theme().chrome.panel),
-    ));
+    let theme = active_theme();
+    let sem = semantic_colors(&theme);
+    let card_bg = super::panel::card_fill(&theme);
+    let fg = super::panel::label_ink(&theme, card_bg);
+    let border = color(theme.chrome.border);
+    let stroke = scale_factor.max(1.0);
 
-    let font_size = 11.0 * scale_factor;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size,
-        ligatures: false,
-    };
+    push_elevated_menu(
+        quad_instances,
+        popup.rect,
+        8.0 * scale_factor,
+        &theme,
+        scale_factor,
+        stroke,
+    );
 
-    // Label
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+    let font_size = 11.5 * scale_factor;
     let title = format!(
         "Hunk: -{} +{} lines",
         popup.hunk.before_len, popup.hunk.after_len
     );
-    let title_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &title, &[]);
-    let title_x = card_x + 8.0 * scale_factor;
-    let title_y = card_y + 6.0 * scale_factor;
-    for cluster in title_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            title_x,
-            title_y + title_line.baseline(),
-            [0.85, 0.88, 0.95, 1.0],
-            glyph_instances,
-        );
-    }
+    ui.icon(
+        super::icons::Icon::GitCommit,
+        card_x + 10.0 * scale_factor,
+        card_y + 8.0 * scale_factor,
+        13.0 * scale_factor,
+        color(theme.accent),
+    );
+    ui.draw(
+        &title,
+        font_size,
+        card_x + 28.0 * scale_factor,
+        card_y + 8.0 * scale_factor,
+        fg,
+    );
 
-    // Action buttons: [Stage] [Revert] [Close]
-    let btn_y = card_y + 28.0 * scale_factor;
-    let btn_h = 20.0 * scale_factor;
+    let btn_y = card_y + 32.0 * scale_factor;
+    let btn_h = 22.0 * scale_factor;
 
-    // Stage button
-    let stage_w = 75.0 * scale_factor;
-    let stage_x = card_x + 8.0 * scale_factor;
+    let stage_w = 82.0 * scale_factor;
+    let stage_x = card_x + 10.0 * scale_factor;
     popup.stage_btn = [stage_x, btn_y, stage_w, btn_h];
-    quad_instances.push(QuadInstance::solid(
-        [stage_x, btn_y, stage_w, btn_h],
-        [0.18, 0.48, 0.28, 0.9],
-    ));
-    let stage_text = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Stage Hunk", &[]);
-    for cluster in stage_text.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            stage_x + 6.0 * scale_factor,
-            btn_y + 2.0 * scale_factor + stage_text.baseline(),
-            [0.95, 0.98, 0.95, 1.0],
-            glyph_instances,
-        );
-    }
+    push_bordered_rect(
+        quad_instances,
+        popup.stage_btn,
+        5.0 * scale_factor,
+        sem.success,
+        sem.success,
+        stroke,
+    );
+    ui.draw_centered(
+        "Stage Hunk",
+        font_size,
+        popup.stage_btn,
+        super::panel::label_ink(&theme, sem.success),
+    );
 
-    // Revert button
-    let rev_w = 60.0 * scale_factor;
+    let rev_w = 64.0 * scale_factor;
     let rev_x = stage_x + stage_w + 6.0 * scale_factor;
     popup.revert_btn = [rev_x, btn_y, rev_w, btn_h];
-    quad_instances.push(QuadInstance::solid(
-        [rev_x, btn_y, rev_w, btn_h],
-        [0.55, 0.22, 0.22, 0.9],
-    ));
-    let rev_text = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Revert", &[]);
-    for cluster in rev_text.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            rev_x + 6.0 * scale_factor,
-            btn_y + 2.0 * scale_factor + rev_text.baseline(),
-            [0.98, 0.90, 0.90, 1.0],
-            glyph_instances,
-        );
-    }
+    push_bordered_rect(
+        quad_instances,
+        popup.revert_btn,
+        5.0 * scale_factor,
+        sem.danger,
+        sem.danger,
+        stroke,
+    );
+    ui.draw_centered(
+        "Revert",
+        font_size,
+        popup.revert_btn,
+        super::panel::label_ink(&theme, sem.danger),
+    );
 
-    // Close button
-    let close_w = 50.0 * scale_factor;
+    let close_w = 56.0 * scale_factor;
     let close_x = rev_x + rev_w + 6.0 * scale_factor;
     popup.close_btn = [close_x, btn_y, close_w, btn_h];
-    quad_instances.push(QuadInstance::solid(
-        [close_x, btn_y, close_w, btn_h],
-        color(active_theme().chrome.panel_row),
-    ));
-    let close_text = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Close", &[]);
-    for cluster in close_text.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            close_x + 6.0 * scale_factor,
-            btn_y + 2.0 * scale_factor + close_text.baseline(),
-            [0.85, 0.88, 0.95, 1.0],
-            glyph_instances,
-        );
-    }
+    let neutral = color(theme.chrome.panel_row);
+    push_bordered_rect(
+        quad_instances,
+        popup.close_btn,
+        5.0 * scale_factor,
+        neutral,
+        border,
+        stroke,
+    );
+    ui.draw_centered(
+        "Close",
+        font_size,
+        popup.close_btn,
+        super::panel::label_ink(&theme, neutral),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,113 +300,94 @@ pub(crate) fn render_conflict_decorations(
     if blocks.is_empty() {
         return;
     }
-
+    let theme = active_theme();
+    let sem = semantic_colors(&theme);
+    let border = color(theme.chrome.border);
+    let neutral = color(theme.chrome.panel_row);
+    let stroke = scale_factor.max(1.0);
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
     let font_size = 11.0 * scale_factor;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size,
-        ligatures: false,
-    };
 
     for block in blocks.iter_mut() {
         let start_y = editor_top + block.start_line as f32 * line_height - scroll_y;
         let sep_y = editor_top + block.sep_line as f32 * line_height - scroll_y;
         let end_y = editor_top + block.end_line as f32 * line_height - scroll_y;
 
-        // Tint ours section (start_line to sep_line)
         if sep_y > start_y {
             quad_instances.push(QuadInstance::solid(
                 [sidebar_width, start_y, viewport_width, sep_y - start_y],
-                [0.15, 0.35, 0.20, 0.25],
+                [sem.success[0], sem.success[1], sem.success[2], 0.16],
             ));
         }
-
-        // Tint theirs section (sep_line to end_line)
         if end_y > sep_y {
             quad_instances.push(QuadInstance::solid(
                 [sidebar_width, sep_y, viewport_width, end_y - sep_y],
-                [0.15, 0.25, 0.40, 0.25],
+                [sem.info[0], sem.info[1], sem.info[2], 0.16],
             ));
         }
 
-        // CodeLens style buttons directly above start_line
-        let btn_h = 18.0 * scale_factor;
-        let btn_y = (start_y - btn_h - 2.0).max(editor_top);
+        let btn_h = 20.0 * scale_factor;
+        let btn_y = (start_y - btn_h - 3.0 * scale_factor).max(editor_top);
 
-        let ours_w = 95.0 * scale_factor;
+        let ours_w = 100.0 * scale_factor;
         let ours_x = sidebar_width + 20.0 * scale_factor;
         block.accept_ours_rect = [ours_x, btn_y, ours_w, btn_h];
-        quad_instances.push(QuadInstance::solid(
-            [ours_x, btn_y, ours_w, btn_h],
-            [0.18, 0.45, 0.25, 0.9],
-        ));
-        let t_ours = editor_view
-            .text_layout_mut()
-            .layout_line(&style, "Accept Current", &[]);
-        for c in t_ours.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size,
-                &c,
-                ours_x + 4.0 * scale_factor,
-                btn_y + 1.0 * scale_factor + t_ours.baseline(),
-                [0.95, 0.98, 0.95, 1.0],
-                glyph_instances,
-            );
-        }
+        push_bordered_rect(
+            quad_instances,
+            block.accept_ours_rect,
+            4.0 * scale_factor,
+            sem.success,
+            sem.success,
+            stroke,
+        );
+        ui.draw_centered(
+            "Accept Current",
+            font_size,
+            block.accept_ours_rect,
+            super::panel::label_ink(&theme, sem.success),
+        );
 
-        let theirs_w = 105.0 * scale_factor;
+        let theirs_w = 110.0 * scale_factor;
         let theirs_x = ours_x + ours_w + 6.0 * scale_factor;
         block.accept_theirs_rect = [theirs_x, btn_y, theirs_w, btn_h];
-        quad_instances.push(QuadInstance::solid(
-            [theirs_x, btn_y, theirs_w, btn_h],
-            [0.18, 0.32, 0.55, 0.9],
-        ));
-        let t_theirs = editor_view
-            .text_layout_mut()
-            .layout_line(&style, "Accept Incoming", &[]);
-        for c in t_theirs.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size,
-                &c,
-                theirs_x + 4.0 * scale_factor,
-                btn_y + 1.0 * scale_factor + t_theirs.baseline(),
-                [0.92, 0.95, 0.98, 1.0],
-                glyph_instances,
-            );
-        }
+        push_bordered_rect(
+            quad_instances,
+            block.accept_theirs_rect,
+            4.0 * scale_factor,
+            sem.info,
+            sem.info,
+            stroke,
+        );
+        ui.draw_centered(
+            "Accept Incoming",
+            font_size,
+            block.accept_theirs_rect,
+            super::panel::label_ink(&theme, sem.info),
+        );
 
-        let both_w = 80.0 * scale_factor;
+        let both_w = 84.0 * scale_factor;
         let both_x = theirs_x + theirs_w + 6.0 * scale_factor;
         block.accept_both_rect = [both_x, btn_y, both_w, btn_h];
-        quad_instances.push(QuadInstance::solid(
-            [both_x, btn_y, both_w, btn_h],
-            color(active_theme().chrome.panel_row),
-        ));
-        let t_both = editor_view
-            .text_layout_mut()
-            .layout_line(&style, "Accept Both", &[]);
-        for c in t_both.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size,
-                &c,
-                both_x + 4.0 * scale_factor,
-                btn_y + 1.0 * scale_factor + t_both.baseline(),
-                [0.95, 0.92, 0.98, 1.0],
-                glyph_instances,
-            );
-        }
+        push_bordered_rect(
+            quad_instances,
+            block.accept_both_rect,
+            4.0 * scale_factor,
+            neutral,
+            border,
+            stroke,
+        );
+        ui.draw_centered(
+            "Accept Both",
+            font_size,
+            block.accept_both_rect,
+            super::panel::label_ink(&theme, neutral),
+        );
     }
 }

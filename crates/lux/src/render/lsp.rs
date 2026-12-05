@@ -8,7 +8,7 @@ use swash::FontRef;
 use swash::scale::ScaleContext;
 
 use crate::lsp::{CompletionPopupState, DiagnosticItem, HoverPopupState, ProblemsPanelState};
-use crate::render::paint::{active_theme, color, push_glyph};
+use crate::render::paint::{active_theme, color};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_lsp(
@@ -219,24 +219,25 @@ fn render_completion_popup(
 }
 
 fn completion_icon(kind: Option<CompletionItemKind>) -> super::icons::Icon {
+    use super::icons::Icon;
     match kind {
         Some(CompletionItemKind::FUNCTION)
         | Some(CompletionItemKind::METHOD)
-        | Some(CompletionItemKind::CONSTRUCTOR) => super::icons::Icon::Symbol,
-        Some(CompletionItemKind::STRUCT)
-        | Some(CompletionItemKind::CLASS)
-        | Some(CompletionItemKind::INTERFACE)
-        | Some(CompletionItemKind::ENUM)
-        | Some(CompletionItemKind::MODULE) => super::icons::Icon::View,
-        Some(CompletionItemKind::FILE) | Some(CompletionItemKind::FOLDER) => {
-            super::icons::Icon::File
+        | Some(CompletionItemKind::CONSTRUCTOR) => Icon::Symbol,
+        Some(CompletionItemKind::CLASS) | Some(CompletionItemKind::INTERFACE) => Icon::SymbolClass,
+        Some(CompletionItemKind::STRUCT) | Some(CompletionItemKind::ENUM) => Icon::SymbolStruct,
+        Some(CompletionItemKind::MODULE) => Icon::Code,
+        Some(CompletionItemKind::FILE) => Icon::File,
+        Some(CompletionItemKind::FOLDER) => Icon::Folder,
+        Some(CompletionItemKind::SNIPPET) => Icon::Snippet,
+        Some(CompletionItemKind::VARIABLE) | Some(CompletionItemKind::CONSTANT) => {
+            Icon::SymbolVariable
         }
-        Some(CompletionItemKind::SNIPPET) => super::icons::Icon::Snippet,
-        Some(CompletionItemKind::VARIABLE)
-        | Some(CompletionItemKind::FIELD)
-        | Some(CompletionItemKind::PROPERTY)
-        | Some(CompletionItemKind::CONSTANT) => super::icons::Icon::Edit,
-        _ => super::icons::Icon::Command,
+        Some(CompletionItemKind::FIELD) | Some(CompletionItemKind::PROPERTY) => {
+            Icon::SymbolProperty
+        }
+        Some(CompletionItemKind::KEYWORD) => Icon::SymbolKeyword,
+        _ => Icon::Command,
     }
 }
 
@@ -254,49 +255,40 @@ fn render_hover_popup(
     anchor_y: f32,
     scale_factor: f32,
 ) {
-    let font_size = 11.0 * scale_factor;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size,
-        ligatures: false,
-    };
-
+    let theme = active_theme();
+    let card_fill = super::panel::card_fill(&theme);
+    let fg = super::panel::label_ink(&theme, card_fill);
+    let mut ui = super::ui_primitives::UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+    let font_size = 12.0 * scale_factor;
     let first_line = hover.text.lines().next().unwrap_or("Documentation");
-    let line_layout = editor_view
-        .text_layout_mut()
-        .layout_line(&style, first_line, &[]);
-
-    let box_w = (line_layout.width() + 24.0 * scale_factor).min(400.0 * scale_factor);
-    let box_h = 28.0 * scale_factor;
-
+    let text_w = ui.measure(first_line, font_size);
+    let box_w = (text_w + 24.0 * scale_factor).min(460.0 * scale_factor);
+    let box_h = 30.0 * scale_factor;
     hover.rect = [anchor_x, anchor_y, box_w, box_h];
 
-    quad_instances.push(QuadInstance::solid(
-        [anchor_x - 1.0, anchor_y - 1.0, box_w + 2.0, box_h + 2.0],
-        color(active_theme().chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [anchor_x, anchor_y, box_w, box_h],
-        color(active_theme().chrome.panel),
-    ));
-
-    let text_x = anchor_x + 8.0 * scale_factor;
-    let text_y = anchor_y + 4.0 * scale_factor;
-    for cluster in line_layout.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            text_x,
-            text_y + line_layout.baseline(),
-            color(active_theme().foreground),
-            glyph_instances,
-        );
-    }
+    super::ui_primitives::push_elevated_menu(
+        quad_instances,
+        hover.rect,
+        7.0 * scale_factor,
+        &theme,
+        scale_factor,
+        scale_factor.max(1.0),
+    );
+    ui.draw_in_band(
+        first_line,
+        font_size,
+        anchor_x + 12.0 * scale_factor,
+        anchor_y,
+        box_h,
+        fg,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -317,52 +309,61 @@ fn render_problems_panel(
     scale_factor: f32,
 ) {
     problems.rect = [panel_x, panel_y, panel_w, panel_h];
+    let theme = active_theme();
+    let panel_bg = color(theme.chrome.panel);
+    let border = color(theme.chrome.border);
+    let sem = super::ui_primitives::semantic_colors(&theme);
 
-    // Background panel
     quad_instances.push(QuadInstance::solid(
         [panel_x, panel_y, panel_w, panel_h],
-        color(active_theme().chrome.panel),
+        panel_bg,
     ));
-    let theme = active_theme();
     let stroke_color = if problems.focused {
         color(theme.accent)
     } else {
-        color(theme.chrome.border)
+        border
     };
     quad_instances.push(QuadInstance::solid(
-        [panel_x, panel_y, panel_w, 1.0],
+        [panel_x, panel_y, panel_w, scale_factor.max(1.0)],
         stroke_color,
     ));
 
-    let font_size = 11.0 * scale_factor;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size,
-        ligatures: false,
-    };
+    let header_h = 28.0 * scale_factor;
+    quad_instances.push(QuadInstance::solid(
+        [panel_x, panel_y + header_h, panel_w, scale_factor.max(1.0)],
+        border,
+    ));
 
-    let title_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Problems", &[]);
-    for cluster in title_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            panel_x + 10.0 * scale_factor,
-            panel_y + 4.0 * scale_factor + title_line.baseline(),
-            color(active_theme().foreground),
-            glyph_instances,
-        );
-    }
+    let mut ui = super::ui_primitives::UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+    let fg = super::panel::label_ink(&theme, panel_bg);
+    let icon_size = 14.0 * scale_factor;
+    ui.icon(
+        super::icons::Icon::Warning,
+        panel_x + 12.0 * scale_factor,
+        panel_y + (header_h - icon_size) * 0.5,
+        icon_size,
+        sem.warning,
+    );
+    ui.draw_in_band(
+        "Problems",
+        12.0 * scale_factor,
+        panel_x + 12.0 * scale_factor + icon_size + 6.0 * scale_factor,
+        panel_y,
+        header_h,
+        fg,
+    );
 
     let mut row_idx = 0;
-    let row_h = 20.0 * scale_factor;
-    let list_top = panel_y + 24.0 * scale_factor;
+    let row_h = 22.0 * scale_factor;
+    let list_top = panel_y + header_h + 4.0 * scale_factor;
+    let row_font = 12.0 * scale_factor;
 
     for (url, diags) in all_diagnostics {
         let file_name = url.path().split('/').next_back().unwrap_or("file");
@@ -371,6 +372,18 @@ fn render_problems_panel(
                 break;
             }
             let row_y = list_top + row_idx as f32 * row_h;
+            let (sev_icon, sev_color) = match d.severity {
+                Some(DiagnosticSeverity::ERROR) | None => (super::icons::Icon::Error, sem.danger),
+                Some(DiagnosticSeverity::WARNING) => (super::icons::Icon::Warning, sem.warning),
+                _ => (super::icons::Icon::Info, sem.info),
+            };
+            ui.icon(
+                sev_icon,
+                panel_x + 14.0 * scale_factor,
+                row_y + (row_h - icon_size) * 0.5,
+                icon_size,
+                sev_color,
+            );
             let label = format!(
                 "{} [{}:{}]: {}",
                 file_name,
@@ -378,30 +391,14 @@ fn render_problems_panel(
                 d.range.start.character + 1,
                 d.message
             );
-            let row_line = editor_view
-                .text_layout_mut()
-                .layout_line(&style, &label, &[]);
-
-            let text_color = match d.severity {
-                Some(DiagnosticSeverity::ERROR) | None => [0.95, 0.35, 0.35, 1.0],
-                Some(DiagnosticSeverity::WARNING) => [0.90, 0.70, 0.20, 1.0],
-                _ => [0.70, 0.75, 0.85, 1.0],
-            };
-
-            for cluster in row_line.clusters() {
-                push_glyph(
-                    atlas,
-                    atlas_dirty,
-                    scale_cx,
-                    font,
-                    font_size,
-                    &cluster,
-                    panel_x + 14.0 * scale_factor,
-                    row_y + 2.0 * scale_factor + row_line.baseline(),
-                    text_color,
-                    glyph_instances,
-                );
-            }
+            ui.draw_in_band(
+                &label,
+                row_font,
+                panel_x + 14.0 * scale_factor + icon_size + 6.0 * scale_factor,
+                row_y,
+                row_h,
+                fg,
+            );
             row_idx += 1;
         }
     }

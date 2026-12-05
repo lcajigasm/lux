@@ -4,7 +4,9 @@ use swash::FontRef;
 use swash::scale::ScaleContext;
 
 use crate::about::AboutDialogState;
-use crate::render::paint::{color, push_glyph};
+use crate::render::icons::Icon;
+use crate::render::paint::color;
+use crate::render::ui_primitives::{UiPainter, push_bordered_rect};
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
 
@@ -15,184 +17,129 @@ pub(crate) fn render_about_dialog(
     viewport_height: f32,
     scale_factor: f32,
     stroke: f32,
-    base_font_size: f32,
+    _base_font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
     atlas_dirty: &mut bool,
     scale_cx: &mut ScaleContext,
-    _theme: &lux_ui::Theme,
+    theme: &lux_ui::Theme,
     quad_instances: &mut Vec<QuadInstance>,
     glyph_instances: &mut Vec<GlyphInstance>,
 ) {
-    // 1. Fullscreen dimming backdrop
+    // 1. Soft dimming backdrop.
     quad_instances.push(QuadInstance::solid(
         [0.0, 0.0, viewport_width, viewport_height],
-        [0.0, 0.0, 0.0, 0.45],
+        [0.0, 0.0, 0.0, 0.42],
     ));
 
-    // 2. Centered modal card geometry
-    let width = (viewport_width * 0.45).clamp(380.0 * scale_factor, 480.0 * scale_factor);
-    let height = 236.0 * scale_factor;
+    // 2. Centered elevated rounded modal card.
+    let width = (viewport_width * 0.44).clamp(380.0 * scale_factor, 460.0 * scale_factor);
+    let height = 248.0 * scale_factor;
     let left = (viewport_width - width) * 0.5;
-    let top = ((viewport_height - height) * 0.4).max(20.0);
+    let top = ((viewport_height - height) * 0.38).max(20.0);
     about.card_rect = [left, top, width, height];
 
-    // Card background
-    quad_instances.push(QuadInstance::solid(
-        [left, top, width, height],
-        color(_theme.chrome.panel),
-    ));
+    let card_bg = super::panel::card_fill(theme);
+    let border = color(theme.chrome.border);
+    let accent = color(theme.accent);
+    let fg = super::panel::label_ink(theme, card_bg);
+    let muted = super::panel::hint_ink(theme, card_bg);
 
-    // 4-side borders
-    quad_instances.push(QuadInstance::solid(
-        [left, top, width, stroke],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [left, top + height - stroke, width, stroke],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [left, top, stroke, height],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [left + width - stroke, top, stroke, height],
-        color(_theme.chrome.border),
-    ));
+    super::panel::push_rounded_surface(
+        quad_instances,
+        about.card_rect,
+        12.0 * scale_factor,
+        card_bg,
+        border,
+        24.0 * scale_factor,
+        stroke.max(1.0),
+    );
 
-    // Top sublime-amber accent band
-    quad_instances.push(QuadInstance::solid(
-        [left, top, width, 3.0 * scale_factor],
-        [0.95, 0.55, 0.15, 1.0],
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+
+    // Subtle icon badge at top center.
+    let badge = 36.0 * scale_factor;
+    let badge_x = left + (width - badge) * 0.5;
+    let badge_y = top + 20.0 * scale_factor;
+    quad_instances.push(QuadInstance::rounded(
+        [badge_x, badge_y, badge, badge],
+        [accent[0], accent[1], accent[2], 0.18],
+        9.0 * scale_factor,
     ));
+    ui.icon_centered(
+        Icon::Sparkle,
+        [badge_x, badge_y, badge, badge],
+        20.0 * scale_factor,
+        accent,
+    );
 
-    let family = editor_view.family().to_string();
-
-    // Helper closure to render centered text line
-    let mut render_centered_text = |text: &str, y_offset: f32, size: f32, text_color: [f32; 4]| {
-        let style = lux_render::LineStyle {
-            family: &family,
-            font_size: size,
-            ligatures: false,
-        };
-        let line = editor_view.text_layout_mut().layout_line(&style, text, &[]);
-        let text_w = line.width();
-        let text_x = left + (width - text_w) * 0.5;
-        let text_y = top + y_offset;
-        for cluster in line.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                size,
-                &cluster,
-                text_x,
-                text_y + line.baseline(),
-                text_color,
-                glyph_instances,
-            );
+    // Title, version, and metadata in clean UI typography.
+    let mut centered = |text: &str, y_offset: f32, size: f32, ink: [f32; 4], bold: bool| {
+        let w = ui.measure(text, size);
+        let x = left + (width - w) * 0.5;
+        if bold {
+            ui.draw_bold(text, size, x, top + y_offset, ink);
+        } else {
+            ui.draw(text, size, x, top + y_offset, ink);
         }
     };
 
-    // 3. Header title "Lux"
-    render_centered_text(
-        "Lux",
-        24.0 * scale_factor,
-        base_font_size * 1.6,
-        [1.0, 1.0, 1.0, 1.0],
-    );
-
-    // 4. Version line
-    let version_str = format!("Version {} (macOS)", about.version);
-    render_centered_text(
+    centered("Lux", 64.0 * scale_factor, 20.0 * scale_factor, fg, true);
+    let version_str = format!("Version {}", about.version);
+    centered(
         &version_str,
-        60.0 * scale_factor,
-        base_font_size * 0.85,
-        [0.95, 0.65, 0.25, 1.0],
+        92.0 * scale_factor,
+        12.5 * scale_factor,
+        accent,
+        false,
+    );
+    centered(
+        "Fast, native, GPU-accelerated text and code editor",
+        120.0 * scale_factor,
+        12.5 * scale_factor,
+        fg,
+        false,
+    );
+    centered(
+        "Built in Rust  ·  MIT / Apache-2.0 License",
+        144.0 * scale_factor,
+        11.5 * scale_factor,
+        muted,
+        false,
     );
 
-    // 5. Tagline
-    render_centered_text(
-        "Sublime-grade high-performance text editor",
-        90.0 * scale_factor,
-        base_font_size * 0.82,
-        [0.85, 0.85, 0.9, 1.0],
-    );
-
-    // 6. Subtitle description
-    render_centered_text(
-        "Built in Rust • GPU accelerated rendering",
-        118.0 * scale_factor,
-        base_font_size * 0.72,
-        [0.55, 0.55, 0.62, 1.0],
-    );
-
-    // 7. License & Copyright
-    render_centered_text(
-        "MIT License • Copyright © 2026 Lux Contributors",
-        140.0 * scale_factor,
-        base_font_size * 0.70,
-        [0.48, 0.48, 0.54, 1.0],
-    );
-
-    // 8. Close Button
-    let btn_w = 88.0 * scale_factor;
-    let btn_h = 28.0 * scale_factor;
+    // Close button.
+    let btn_w = 96.0 * scale_factor;
+    let btn_h = 30.0 * scale_factor;
     let btn_x = left + (width - btn_w) * 0.5;
-    let btn_y = top + height - 44.0 * scale_factor;
+    let btn_y = top + height - 48.0 * scale_factor;
     about.close_btn_rect = [btn_x, btn_y, btn_w, btn_h];
 
     let btn_bg = if about.close_hovered {
-        color(_theme.chrome.panel_row)
+        color(theme.chrome.panel_row)
     } else {
-        color(_theme.chrome.panel_input)
+        color(theme.chrome.panel)
     };
-    quad_instances.push(QuadInstance::solid([btn_x, btn_y, btn_w, btn_h], btn_bg));
-    // Button border
-    quad_instances.push(QuadInstance::solid(
-        [btn_x, btn_y, btn_w, stroke],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [btn_x, btn_y + btn_h - stroke, btn_w, stroke],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [btn_x, btn_y, stroke, btn_h],
-        color(_theme.chrome.border),
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [btn_x + btn_w - stroke, btn_y, stroke, btn_h],
-        color(_theme.chrome.border),
-    ));
-
-    // Close text inside button
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size: base_font_size * 0.8,
-        ligatures: false,
-    };
-    let line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Close", &[]);
-    let text_w = line.width();
-    let text_x = btn_x + (btn_w - text_w) * 0.5;
-    let text_y = btn_y + (btn_h - base_font_size * 0.8) * 0.5;
-    for cluster in line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            base_font_size * 0.8,
-            &cluster,
-            text_x,
-            text_y + line.baseline(),
-            [0.92, 0.92, 0.96, 1.0],
-            glyph_instances,
-        );
-    }
+    push_bordered_rect(
+        quad_instances,
+        about.close_btn_rect,
+        6.0 * scale_factor,
+        btn_bg,
+        border,
+        stroke,
+    );
+    ui.draw_centered(
+        "Close",
+        12.5 * scale_factor,
+        about.close_btn_rect,
+        super::panel::label_ink(theme, btn_bg),
+    );
 }

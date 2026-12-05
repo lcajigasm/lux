@@ -89,19 +89,36 @@ pub const fn shift(c: Color, delta: i16) -> Color {
 }
 
 /// Chrome derived from an editor background, for themes that do not name
-/// each surface. Dark backgrounds get a darker well and a lighter row.
+/// each surface. Dark backgrounds get deeper wells and lifted inputs; light
+/// backgrounds step darker so borders, inputs, and rows never clamp to white.
 pub const fn derived_chrome(bg: Color) -> ChromeColors {
-    ChromeColors {
-        sidebar: shift(bg, -14),
-        tab_bar: shift(bg, -16),
-        tab_inactive: shift(bg, -8),
-        status_bar: shift(bg, -16),
-        panel: shift(bg, -12),
-        panel_input: shift(bg, 18),
-        panel_row: shift(bg, 32),
-        border: shift(bg, 24),
-        gutter: shift(bg, -6),
-        line_highlight: shift(bg, 12),
+    let is_light = (bg.r as u16 + bg.g as u16 + bg.b as u16) > 384;
+    if is_light {
+        ChromeColors {
+            sidebar: shift(bg, -10),
+            tab_bar: shift(bg, -14),
+            tab_inactive: shift(bg, -18),
+            status_bar: shift(bg, -12),
+            panel: shift(bg, -6),
+            panel_input: shift(bg, -14),
+            panel_row: shift(bg, -24),
+            border: shift(bg, -32),
+            gutter: bg,
+            line_highlight: shift(bg, -10),
+        }
+    } else {
+        ChromeColors {
+            sidebar: shift(bg, -14),
+            tab_bar: shift(bg, -16),
+            tab_inactive: shift(bg, -8),
+            status_bar: shift(bg, -16),
+            panel: shift(bg, -12),
+            panel_input: shift(bg, 18),
+            panel_row: shift(bg, 32),
+            border: shift(bg, 24),
+            gutter: shift(bg, -6),
+            line_highlight: shift(bg, 12),
+        }
     }
 }
 
@@ -121,6 +138,12 @@ pub const MONOKAI_CHROME: ChromeColors = ChromeColors {
     border: Color::rgb(0x3E, 0x3D, 0x32),
     gutter: Color::rgb(0x27, 0x28, 0x22),
     line_highlight: Color::rgb(0x2C, 0x2D, 0x27),
+};
+
+mod palettes;
+use palettes::{
+    BREAKERS_CHROME, CELESTE_CHROME, LUX_DARK_CHROME, LUX_HC_CHROME, LUX_LIGHT_CHROME,
+    MARIANA_CHROME,
 };
 
 /// Editor palette plus the chrome surfaces painted around it.
@@ -152,7 +175,7 @@ impl Theme {
         accent: Color::rgb(0xF0, 0xB4, 0x42),
         selection: Color::rgba(0xF0, 0xB4, 0x42, 0x33),
         muted: Color::rgb(0x6E, 0x6E, 0x82),
-        chrome: derived_chrome(Color::rgb(0x12, 0x12, 0x1B)),
+        chrome: LUX_DARK_CHROME,
     };
 
     /// High-contrast dark: near-black / near-white, WCAG AA for body text.
@@ -163,7 +186,7 @@ impl Theme {
         accent: Color::rgb(0xFF, 0xD0, 0x00),
         selection: Color::rgba(0xFF, 0xD0, 0x00, 0x66),
         muted: Color::rgb(0xC0, 0xC0, 0xC0),
-        chrome: derived_chrome(Color::rgb(0x00, 0x00, 0x00)),
+        chrome: LUX_HC_CHROME,
     };
 
     /// Lux Light theme variant.
@@ -173,8 +196,8 @@ impl Theme {
         foreground: Color::rgb(0x1E, 0x1E, 0x24),
         accent: Color::rgb(0xD9, 0x77, 0x06),
         selection: Color::rgba(0xD9, 0x77, 0x06, 0x33),
-        muted: Color::rgb(0x71, 0x71, 0x7A),
-        chrome: derived_chrome(Color::rgb(0xFA, 0xFA, 0xFD)),
+        muted: Color::rgb(0x64, 0x64, 0x72),
+        chrome: LUX_LIGHT_CHROME,
     };
 
     /// Sublime Text 3 classic dark theme (ST15).
@@ -195,13 +218,8 @@ impl Theme {
         foreground: Color::rgb(0xD8, 0xDE, 0xE9),
         accent: Color::rgb(0x5F, 0xB3, 0xB3),
         selection: Color::rgba(0x4F, 0x5B, 0x66, 0x88),
-        muted: Color::rgb(0xA7, 0xAD, 0xBA),
-        // The derived `#3C444D` crowds the selection; this is it faded by
-        // `fit_line_highlight` so the selection clears the floor over it.
-        chrome: ChromeColors {
-            line_highlight: Color::rgb(0x32, 0x3A, 0x43),
-            ..derived_chrome(Color::rgb(0x30, 0x38, 0x41))
-        },
+        muted: Color::rgb(0x99, 0xA3, 0xB0),
+        chrome: MARIANA_CHROME,
     };
 
     /// Sublime Text high-contrast ocean theme (ST15).
@@ -211,8 +229,8 @@ impl Theme {
         foreground: Color::rgb(0xFF, 0xFF, 0xFF),
         accent: Color::rgb(0x00, 0xD0, 0xD0),
         selection: Color::rgba(0x1B, 0x25, 0x2E, 0xAA),
-        muted: Color::rgb(0x61, 0x73, 0x82),
-        chrome: derived_chrome(Color::rgb(0x0C, 0x10, 0x14)),
+        muted: Color::rgb(0x6E, 0x82, 0x94),
+        chrome: BREAKERS_CHROME,
     };
 
     /// Sublime Text light theme (ST15).
@@ -222,8 +240,8 @@ impl Theme {
         foreground: Color::rgb(0x21, 0x25, 0x29),
         accent: Color::rgb(0x00, 0x7A, 0xCC),
         selection: Color::rgba(0xD0, 0xE1, 0xF9, 0x88),
-        muted: Color::rgb(0x6C, 0x75, 0x7D),
-        chrome: derived_chrome(Color::rgb(0xF8, 0xF9, 0xFA)),
+        muted: Color::rgb(0x64, 0x6E, 0x78),
+        chrome: CELESTE_CHROME,
     };
 
     pub const fn lux_dark() -> Self {

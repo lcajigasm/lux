@@ -147,18 +147,26 @@ pub(crate) fn render_gutter(
 
         if fold_marker_visible(line.is_folded, line.is_foldable, marks.hovered) {
             let icon_color = if line.is_folded { foreground } else { muted };
-            let tri_h = (line_height * 0.40).clamp(5.0 * stroke, 9.0 * stroke);
+            let icon_size = (line_height * 0.62).clamp(10.0 * stroke, 14.0 * stroke);
             let column = gutter_fold_x(sidebar_width, frame.gutter_width, stroke);
-            let icon_x = column + ((gutter_fold_width(stroke) - tri_h) / 2.0).max(0.0);
-            let tri_y = y + (line_height - tri_h) / 2.0;
-            push_fold_triangle(
-                quad_instances,
-                [icon_x, tri_y, tri_h],
-                line.is_folded,
-                stroke,
+            let fold_rect = [column, y, gutter_fold_width(stroke), line_height];
+            let icon = if line.is_folded {
+                super::super::icons::Icon::ChevronRight
+            } else {
+                super::super::icons::Icon::ChevronDown
+            };
+            let start = glyph_instances.len();
+            super::super::icons::push_icon_centered(
+                icon,
+                &mut atlas_state.atlas,
+                &mut atlas_state.dirty,
+                &mut atlas_state.scale_cx,
+                fold_rect,
+                icon_size,
                 icon_color,
-                gutter_bounds,
+                glyph_instances,
             );
+            clip::clip_glyphs(glyph_instances, start, gutter_bounds);
         }
     }
 }
@@ -179,30 +187,6 @@ fn push_bookmark(out: &mut Vec<QuadInstance>, at: [f32; 4], bounds: [f32; 4]) {
         stroke,
     ];
     push_quad(out, tail, [0.20, 0.60, 0.85, 0.95], bounds);
-}
-
-/// A right-pointing triangle for a folded region, a down-pointing one for
-/// an open region. `at` is the box's left, top, and side.
-fn push_fold_triangle(
-    out: &mut Vec<QuadInstance>,
-    at: [f32; 3],
-    folded: bool,
-    stroke: f32,
-    ink: [f32; 4],
-    bounds: [f32; 4],
-) {
-    let [x, y, side] = at;
-    for step in 0..4 {
-        let offset = step as f32 * stroke;
-        let inset = offset * 0.85;
-        let span = (side - 2.0 * inset).max(stroke);
-        let rect = if folded {
-            [x + offset, y + inset, stroke, span]
-        } else {
-            [x + inset, y + offset, span, stroke]
-        };
-        push_quad(out, rect, ink, bounds);
-    }
 }
 
 #[cfg(test)]

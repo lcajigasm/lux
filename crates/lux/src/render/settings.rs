@@ -108,7 +108,8 @@ pub(crate) fn render_settings_panel(
     ));
     let names = panel.categories();
     for (index, rect) in layout.categories.iter().enumerate() {
-        if index == panel.category && panel.query.is_empty() {
+        let pill = index == panel.category && panel.query.is_empty();
+        if pill {
             quad_instances.push(QuadInstance::rounded(
                 [rect.x, rect.y, rect.w, rect.h],
                 row_fill,
@@ -116,7 +117,25 @@ pub(crate) fn render_settings_panel(
             ));
         }
         let name = names.get(index).copied().unwrap_or("");
-        let pill = index == panel.category && panel.query.is_empty();
+        let cat_ink = if pill {
+            label_on_row
+        } else if index == panel.category {
+            label_on_page
+        } else {
+            hint_on_page
+        };
+        let cat_icon_size = 14.0 * scale;
+        super::icons::push_icon_glyph(
+            super::icons::settings_category_icon(name),
+            atlas,
+            atlas_dirty,
+            scale_cx,
+            rect.x + 10.0 * scale,
+            rect.y + (rect.h - cat_icon_size) * 0.5,
+            cat_icon_size,
+            cat_ink,
+            glyph_instances,
+        );
         draw_line(
             editor_view,
             atlas,
@@ -126,28 +145,37 @@ pub(crate) fn render_settings_panel(
             &family,
             13.0 * scale,
             name,
-            rect.x + 10.0 * scale,
+            rect.x + 10.0 * scale + cat_icon_size + 8.0 * scale,
             rect.y + (rect.h - 13.0 * scale) * 0.5,
-            if pill {
-                label_on_row
-            } else if index == panel.category {
-                label_on_page
-            } else {
-                hint_on_page
-            },
+            cat_ink,
             glyph_instances,
         );
     }
-    quad_instances.push(QuadInstance::rounded(
+    super::ui_primitives::push_bordered_rect(
+        quad_instances,
         [
             layout.search.x,
             layout.search.y,
             layout.search.w,
             layout.search.h,
         ],
-        well,
         6.0 * scale,
-    ));
+        well,
+        border,
+        scale.max(1.0),
+    );
+    let search_icon_size = 14.0 * scale;
+    super::icons::push_icon_glyph(
+        super::icons::Icon::Search,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        layout.search.x + 10.0 * scale,
+        layout.search.y + (layout.search.h - search_icon_size) * 0.5,
+        search_icon_size,
+        hint_on_well,
+        glyph_instances,
+    );
     let search_text = if panel.query.is_empty() {
         "Search settings"
     } else {
@@ -162,7 +190,7 @@ pub(crate) fn render_settings_panel(
         &family,
         13.0 * scale,
         search_text,
-        layout.search.x + 10.0 * scale,
+        layout.search.x + 10.0 * scale + search_icon_size + 8.0 * scale,
         layout.search.y + (layout.search.h - 13.0 * scale) * 0.5,
         if panel.query.is_empty() {
             hint_on_well
@@ -355,29 +383,23 @@ fn paint_control(
                 paint.value,
                 glyphs,
             );
-            centered(
-                editor_view,
+            super::icons::push_icon_centered(
+                super::icons::Icon::Remove,
                 atlas,
                 atlas_dirty,
                 scale_cx,
-                font,
-                family,
-                16.0 * scale,
-                "−",
-                *minus,
+                [minus.x, minus.y, minus.w, minus.h],
+                14.0 * scale,
                 paint.mark,
                 glyphs,
             );
-            centered(
-                editor_view,
+            super::icons::push_icon_centered(
+                super::icons::Icon::Add,
                 atlas,
                 atlas_dirty,
                 scale_cx,
-                font,
-                family,
-                16.0 * scale,
-                "+",
-                *plus,
+                [plus.x, plus.y, plus.w, plus.h],
+                14.0 * scale,
                 paint.mark,
                 glyphs,
             );
@@ -402,17 +424,18 @@ fn paint_control(
                 },
                 glyphs,
             );
-            draw_line(
-                editor_view,
+            super::icons::push_icon_centered(
+                super::icons::Icon::ChevronDown,
                 atlas,
                 atlas_dirty,
                 scale_cx,
-                font,
-                family,
+                [
+                    button.right() - 24.0 * scale,
+                    button.y,
+                    18.0 * scale,
+                    button.h,
+                ],
                 13.0 * scale,
-                "▾",
-                button.right() - 18.0 * scale,
-                button.y + (button.h - 13.0 * scale) * 0.5,
                 paint.caret,
                 glyphs,
             );

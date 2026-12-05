@@ -39,17 +39,29 @@ pub(crate) fn render_goto(
     let items: Vec<OverlayItem<'_>> = goto
         .items
         .iter()
-        .map(|item| OverlayItem {
-            title: item.label.as_str(),
-            hits: item.hits.clone(),
-            subtitle: (!item.subtitle.is_empty()).then_some(item.subtitle.as_str()),
-            subtitle_hits: item.subtitle_hits.clone(),
-            badge: match &item.kind {
-                GotoItemKind::Symbol { kind_badge, .. } => Some(*kind_badge),
-                _ => None,
-            },
-            detail: (!item.detail.is_empty()).then_some(item.detail.as_str()),
-            ..Default::default()
+        .map(|item| {
+            let (icon, icon_color) = match &item.kind {
+                GotoItemKind::Symbol { .. } => (Some(super::icons::Icon::Symbol), None),
+                GotoItemKind::File { .. } => {
+                    let (ic, tint) = super::icons::file_icon(&item.label, theme);
+                    (Some(ic), Some(tint))
+                }
+                _ => (Some(super::icons::Icon::Code), None),
+            };
+            OverlayItem {
+                title: item.label.as_str(),
+                hits: item.hits.clone(),
+                subtitle: (!item.subtitle.is_empty()).then_some(item.subtitle.as_str()),
+                subtitle_hits: item.subtitle_hits.clone(),
+                badge: match &item.kind {
+                    GotoItemKind::Symbol { kind_badge, .. } => Some(*kind_badge),
+                    _ => None,
+                },
+                detail: (!item.detail.is_empty()).then_some(item.detail.as_str()),
+                icon,
+                icon_color,
+                ..Default::default()
+            }
         })
         .collect();
     let frame = centered_frame_rows(

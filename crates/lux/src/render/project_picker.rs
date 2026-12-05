@@ -57,7 +57,7 @@ pub(crate) fn render_project_picker(
                 None
             },
             detail: Some(detail.as_str()),
-            icon: None,
+            icon: Some(super::icons::Icon::Folder),
             swatches: None,
             ..Default::default()
         })

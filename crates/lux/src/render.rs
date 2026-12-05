@@ -35,6 +35,7 @@ mod term;
 pub(crate) mod text;
 mod theme_picker;
 mod theme_sample;
+pub(crate) mod ui_primitives;
 mod window;
 
 use std::time::Instant;
