@@ -41,7 +41,7 @@ pub(crate) fn render_sidebar(
         return;
     }
 
-    let root_title = sidebar.root_name().to_uppercase();
+    let root_title = sidebar.root_name();
     let drop_target = sidebar
         .drag
         .as_ref()
@@ -210,9 +210,9 @@ pub(crate) fn render_sidebar(
             ));
         }
 
-        let base_x = 10.0 * scale_factor + row.depth as f32 * INDENT_STEP_PT * scale_factor;
-        let chevron_w = 14.0 * scale_factor;
-        let icon_size = 15.0 * scale_factor;
+        let base_x = 8.0 * scale_factor + row.depth as f32 * INDENT_STEP_PT * scale_factor;
+        let chevron_w = 13.0 * scale_factor;
+        let icon_size = 14.0 * scale_factor;
         let icon_y = row_y + (row_h - icon_size) * 0.5;
 
         if row.kind == NodeKind::Directory {
@@ -251,7 +251,7 @@ pub(crate) fn render_sidebar(
             );
         }
 
-        let name_x = base_x + chevron_w + icon_size + 7.0 * scale_factor;
+        let name_x = base_x + chevron_w + icon_size + 6.0 * scale_factor;
         let editing = sidebar
             .inline_input
             .as_ref()

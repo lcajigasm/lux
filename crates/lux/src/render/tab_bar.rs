@@ -130,7 +130,6 @@ impl Painter<'_> {
             ],
             [sep[0], sep[1], sep[2], 0.75],
         ));
-
         let fill_rgba = color(fill);
         let foreground = if active {
             super::panel::label_ink(theme, fill_rgba)
@@ -141,9 +140,9 @@ impl Painter<'_> {
         };
 
         // Left slot: file-type icon (or pinned icon when pinned).
-        let icon_size = 14.0 * scale;
-        let mut cursor_x = x + 10.0 * scale;
-        if width > close_w + icon_size + 28.0 * scale {
+        let icon_size = 13.0 * scale;
+        let mut cursor_x = x + 8.0 * scale;
+        if width > close_w + icon_size + 24.0 * scale {
             let (icon, icon_ink) = if tab.pinned {
                 (Icon::Pinned, color(theme.accent))
             } else {
@@ -166,7 +165,7 @@ impl Painter<'_> {
                 icon_ink,
                 self.glyphs,
             );
-            cursor_x += icon_size + 6.0 * scale;
+            cursor_x += icon_size + 5.0 * scale;
         }
 
         let max_title_w = (x + width - close_w - cursor_x - 4.0 * scale).max(0.0);

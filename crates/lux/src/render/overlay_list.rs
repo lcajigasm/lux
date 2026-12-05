@@ -67,24 +67,24 @@ pub(crate) fn paint_overlay(
         frame.radius,
         colors.card,
         super::paint::color(theme.chrome.border),
-        20.0 * scale,
+        4.0 * scale,
         stroke.max(1.5 * scale),
     );
     let font_size = TITLE_PT * scale;
     let (font, family) = crate::font::ui_font(font, editor_view.family());
-    let pad = 10.0 * scale;
-    let field_h = (frame.input_height - 14.0 * scale).max(font_size + 8.0 * scale);
+    let pad = 8.0 * scale;
+    let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
     let has_input = frame.input_height > 0.0;
     if has_input {
         super::panel::push_rounded_surface(
             quads,
             [
                 frame.left + pad,
-                top + 8.0 * scale,
+                top + 4.0 * scale,
                 frame.width - 2.0 * pad,
                 field_h,
             ],
-            8.0 * scale,
+            4.0 * scale,
             super::panel::field_fill(theme),
             super::paint::color(theme.chrome.border),
             0.0,
@@ -114,7 +114,7 @@ pub(crate) fn paint_overlay(
     if has_input {
         let icon_size = 14.0 * scale;
         let icon_x = frame.left + TEXT_INSET_PT * scale;
-        let icon_y = top + 8.0 * scale + (field_h - icon_size) * 0.5;
+        let icon_y = top + 4.0 * scale + (field_h - icon_size) * 0.5;
         let search_ink =
             super::panel::readable_ink(super::panel::placeholder_ink(theme), colors.card);
         super::icons::push_icon_glyph(
@@ -134,7 +134,7 @@ pub(crate) fn paint_overlay(
             (query, colors.text_card)
         };
         let text_x = icon_x + icon_size + 8.0 * scale;
-        let input_y = top + 8.0 * scale + (field_h - font_size) * 0.5;
+        let input_y = top + 4.0 * scale + (field_h - font_size) * 0.5;
         let plain = row::Ink {
             text: ink,
             hit: ink,
@@ -252,7 +252,7 @@ pub(crate) fn paint_input_notice(
         font_size,
         ligatures: false,
     };
-    let field_h = (frame.input_height - 14.0 * scale).max(font_size + 8.0 * scale);
+    let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
     let line = editor_view
         .text_layout_mut()
         .layout_line(&style, notice, &[]);

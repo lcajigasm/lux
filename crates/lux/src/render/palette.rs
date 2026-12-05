@@ -113,8 +113,8 @@ mod tests {
     #[test]
     fn a_card_shadow_is_a_soft_halo() {
         let cases = [
-            ([0.93, 0.91, 0.84, 1.0], 0.22_f32),
-            ([0.16, 0.16, 0.14, 1.0], 0.30),
+            ([0.93, 0.91, 0.84, 1.0], 0.12_f32),
+            ([0.16, 0.16, 0.14, 1.0], 0.15),
         ];
         for (fill, cap) in cases {
             let mut quads = Vec::new();

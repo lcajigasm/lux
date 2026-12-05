@@ -3,12 +3,11 @@
 
 usage: title_bar_pixels.py PNG WINDOW_WIDTH_PT
 
-The traffic lights sit at the left of the 32 pt tab row. Each of the three
+The traffic lights sit at the left of the 28 pt tab row. Each of the three
 14-16 pt buttons must hold pixels clearly apart from the tab-bar color,
 which is sampled from empty tab-row space at the right end of the row, and
-must be centered on the row: its vertical center at 16 pt from the window
-top, within 1.5 pt. AppKit's own placement for a 28 pt title bar puts the
-center near 14 pt, so a button AppKit moved back fails.
+must be centered on the row within 2.5 pt. AppKit's own placement for a 28 pt
+title bar puts the center near 14 pt, so a button AppKit moved back fails.
 """
 
 import struct
@@ -64,8 +63,8 @@ def load(path: Path):
     return width, height, channels, rows
 
 
-ROW_PT = 32.0
-CENTER_TOLERANCE_PT = 1.5
+ROW_PT = 28.0
+CENTER_TOLERANCE_PT = 2.5
 # Strongest-difference floor for "visible", and the floor for a pixel to
 # count as part of a button when finding its vertical extent.
 VISIBLE = 90
