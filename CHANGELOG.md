@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.17 — 2026-12-05
+
+### UI redesign (professional chrome)
+
+- Denser, more professional chrome across the entire UI (#176):
+  - Tab bar reduced from 32→28px, status bar from 24→22px, sidebar header
+    from 28→22px, row height from 22→20px.
+  - Reduced border-radius on panels (6→4), overlays (10→8), and buttons
+    (4→3) for a sharper, more mature look.
+  - Refined shadow alpha caps (0.08→0.06 base) with blur 6→8 for softer
+    drop shadows without extra visual weight.
+  - Tab bar padding tightened (6→4px), row padding 8→6px, minimap width
+    90→80px, minimap radius 6→4px.
+  - Editor text padding reduced (top 40→32px, right 24→16px) for denser
+    vertical layout while maintaining readability.
+  - Search bar radius 6→4px, input border 2→1px, overlay list row radius
+    8→4px.
+  - Selection rows now use the theme's native selection color, pushed to
+    at least 1.4:1 contrast (Sublime-like), while text on selections is
+    held to 4.5:1 by contrast tests.
+- Lux Dark also kept as a distinct dark theme alongside the new Monokai
+  default (#176).
+
 ## 1.5.16 — 2026-12-05
 
 ### Security
