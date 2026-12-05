@@ -98,14 +98,17 @@ if [[ "$opened_file" != 1 ]]; then
   exit 1
 fi
 
-# Row heights are not in the probe, so walk the close strip from the
-# lower rows upward (below tab 28 + header 22) and stop when beta leaves.
+# Row heights are not in the probe.  First try the known close-button
+# position from close-root.sh (content y=71, close at sidebar edge),
+# then fall back to a grid search over the sidebar region.
 closed=0
 click_x=""
 click_y=""
 roots=""
 tree=""
-for dy in $(seq 170 -2 40); do
+# First pass: close-button at sidebar edge (dx≈198) at known rows.
+# content y=71 → dy=46; also try row starts dy=22, 44, 66, 88.
+for dy in 22 44 66 88 46; do
   for dx in 196 206 216; do
     click_x=$((x + dx))
     click_y=$((y + dy))
@@ -127,6 +130,31 @@ for dy in $(seq 170 -2 40); do
     fi
   done
 done
+# Fallback: broad grid search if known positions didn't close beta.
+if [[ "$closed" != 1 ]]; then
+  for dy in $(seq 30 4 160); do
+    for dx in $(seq 180 10 220); do
+      click_x=$((x + dx))
+      click_y=$((y + dy))
+      drive_click "$click_x" "$click_y"
+      sleep 0.25
+      drive_dump || true
+      roots="$(drive_field roots)"
+      tree="$(drive_field tree)"
+      if [[ "$roots" == "alpha-project" && "$tree" == *keep.txt* && "$tree" != *gone.txt* && "$tree" != *beta-project* ]]; then
+        closed=1
+        echo "closed beta at $click_x $click_y"
+        break 2
+      fi
+      if [[ "$roots" != "alpha-project|beta-project" ]]; then
+        capture || true
+        echo "click $click_x $click_y left roots=$roots" >&2
+        echo "tree=$tree" >&2
+        exit 1
+      fi
+    done
+  done
+fi
 if [[ "$closed" != 1 ]]; then
   capture || true
   echo "close left roots=$roots" >&2
