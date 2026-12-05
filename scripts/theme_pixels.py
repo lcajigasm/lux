@@ -304,8 +304,11 @@ def check_palette(path, row_fill):
     width, height = image.width, image.height
     card_w = width * 0.46
     left = (width - card_w) * 0.5
-    top = 64 + 16
-    row_y = top + 92 + 4
+    # top = tab_bar_pt + 4 * scale = 28 + 8 = 36  (scale=2 for captures)
+    # rows_top = top + input_height + 2 * scale = 36 + 64 + 4 = 104
+    # selected row at rows_top + 52 from card top; 52 = 26pt row chrome
+    top = 28 + 8
+    row_y = top + 64 + 4  # = rows_top = top + input_height_px + 2*scale
     row = mode(
         image,
         int(left + 70),
