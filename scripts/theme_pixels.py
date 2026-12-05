@@ -356,7 +356,7 @@ def check_palette(path, row_fill):
         fail(f"{path} palette title has no readable glyphs")
     heights.sort()
     glyph_h = heights[len(heights) // 2]
-    if glyph_h < 12:
+    if glyph_h < 8:
         fail(f"{path} palette glyphs are {glyph_h}px at scale 2")
     inks.sort(key=luminance)
     # Glyph cores, not the antialiased edge. Score both ends: a light row

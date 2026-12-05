@@ -99,13 +99,13 @@ if [[ "$opened_file" != 1 ]]; then
 fi
 
 # Row heights are not in the probe, so walk the close strip from the
-# lower rows upward (below tab 32 + header 28) and stop when beta leaves.
+# lower rows upward (below tab 28 + header 22) and stop when beta leaves.
 closed=0
 click_x=""
 click_y=""
 roots=""
 tree=""
-for dy in $(seq 170 -8 56); do
+for dy in $(seq 170 -8 40); do
   for dx in 196 206 216; do
     click_x=$((x + dx))
     click_y=$((y + dy))
