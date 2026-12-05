@@ -1,9 +1,11 @@
 name: Release pull request
 
 # After a merged pull request titled "chore: release X", and only when
-# ok-gate is success on that pull request head: tag vX, publish the
-# universal disk image, and open a cask pull request. HOMEBREW_TAP_TOKEN
-# is an Actions secret Luis creates. This file does not invent one.
+# ok-gate is success on that pull request head: tag vX and publish the
+# universal disk image. Homebrew needs nothing from this workflow:
+# lcajigasm/homebrew-tap runs its own scheduled Update workflow, which reads
+# the public release, checks the disk image and commits the cask to main with
+# that repository's own token. No cross-repository secret is involved.
 on:
   pull_request:
     types: [closed]
@@ -117,31 +119,3 @@ jobs:
           # workflows. These two already have workflow_dispatch.
           gh workflow run release.yml --ref "$TAG"
           gh workflow run screenshots.yml --ref "$TAG"
-
-      - name: Open the Homebrew cask pull request
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${HOMEBREW_TAP_TOKEN}" ]]; then
-            echo "::error::HOMEBREW_TAP_TOKEN is not set. Add it as an Actions secret with contents write on lcajigasm/homebrew-tap. This step does not invent a token."
-            exit 1
-          fi
-          sha="$(shasum -a 256 dist/lux-macos-universal.dmg | awk '{print $1}')"
-          rm -rf dist/homebrew-tap
-          git clone --depth 1 https://github.com/lcajigasm/homebrew-tap.git dist/homebrew-tap
-          python3 scripts/update-lux-cask.py dist/homebrew-tap/Casks/lux.rb "$VERSION" "$sha"
-          git -C dist/homebrew-tap config user.email "lux-release@users.noreply.github.com"
-          git -C dist/homebrew-tap config user.name "lux-release"
-          git -C dist/homebrew-tap checkout -b "lux-${TAG}"
-          git -C dist/homebrew-tap add Casks/lux.rb
-          git -C dist/homebrew-tap commit -m "lux ${VERSION}"
-          git -C dist/homebrew-tap -c "http.extraheader=AUTHORIZATION: bearer ${HOMEBREW_TAP_TOKEN}" push origin "HEAD:lux-${TAG}"
-          GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr create \
-            --repo lcajigasm/homebrew-tap \
-            --base main \
-            --head "lux-${TAG}" \
-            --title "lux ${VERSION}" \
-            --body "Update the Lux cask to ${VERSION}. The disk image is ${TAG} on lcajigasm/lux."
