@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.16 — 2026-12-05
+
+### Security
+
+- The plugin host moves to wasmtime 48.0.11, which fixes fourteen advisories
+  (RUSTSEC-2026-0633 to 0648): memory corruption on component instantiation,
+  host panics and segfaults reachable from a guest, Cranelift code generation
+  errors, and fuel and Spectre accounting gaps. Only plugins loaded through
+  `experimental.plugins` run in this host (#178).
+- tokio moves to 1.54.1, which fixes RUSTSEC-2026-0386 in the language server
+  client (#178).
+
+### Changed
+
+- The macOS disk image is listed in `SHA256SUMS` again. The Linux publish job
+  could not see the release, so the file held only the Linux packages (#177).
+- Homebrew is updated by the tap's own scheduled workflow, so a release no
+  longer needs a cross-repository token (#177).
+
 ## 1.5.15 — 2026-12-04
 
 ### Added
