@@ -19,7 +19,7 @@ mod tests {
     #[test]
     fn content_starts_under_the_tab_strip_at_both_scales() {
         for scale in [1.0, 2.0] {
-            let dock = [220.0 * scale, 400.0 * scale, 780.0 * scale, 200.0 * scale];
+            let dock = [200.0 * scale, 400.0 * scale, 780.0 * scale, 200.0 * scale];
             assert_eq!(grid_top(dock, scale), dock[1] + 26.0 * scale);
         }
     }

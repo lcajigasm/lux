@@ -34,7 +34,7 @@ pub(crate) fn render_status_bar(
 ) -> StatusBarLayout {
     let bar_height = STATUS_BAR_HEIGHT * scale_factor;
     let bar_y = window_height - bar_height;
-    let status_font_size = font_size * 0.78;
+    let status_font_size = font_size * 0.82;
     let family = editor_view.family().to_string();
     let style = lux_render::LineStyle {
         family: &family,

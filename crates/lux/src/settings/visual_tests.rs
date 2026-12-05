@@ -47,8 +47,8 @@ fn paint(
         app.font,
         width,
         height,
-        32.0 * scale,
-        24.0 * scale,
+        28.0 * scale,
+        22.0 * scale,
         scale,
         &lux_ui::Theme::MONOKAI,
         lux_ui::SystemScheme::Dark,
@@ -61,8 +61,8 @@ fn same_rgb(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 fn page_rect(scale: f32) -> [f32; 4] {
-    let tab = 32.0 * scale;
-    let status = 24.0 * scale;
+    let tab = 28.0 * scale;
+    let status = 22.0 * scale;
     [0.0, tab, 1000.0 * scale, 700.0 * scale - tab - status]
 }
 

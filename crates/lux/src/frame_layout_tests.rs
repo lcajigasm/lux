@@ -4,12 +4,12 @@ fn sizes(scale: f32, sidebar: f32, search_bar: f32, dock: f32) -> ChromeSizes {
     ChromeSizes {
         window_width: 1000.0 * scale,
         window_height: 700.0 * scale,
-        tab_bar: 32.0 * scale,
-        status_bar: 24.0 * scale,
+        tab_bar: 28.0 * scale,
+        status_bar: 22.0 * scale,
         search_bar: search_bar * scale,
         dock: dock * scale,
         sidebar: sidebar * scale,
-        minimap: 90.0 * scale,
+        minimap: 80.0 * scale,
     }
 }
 
@@ -20,7 +20,7 @@ fn bottom(rect: [f32; 4]) -> f32 {
 #[test]
 fn an_open_dock_ends_the_editor_at_its_top_and_spans_the_editor_column() {
     for scale in [1.0, 2.0] {
-        for sidebar in [0.0, 220.0] {
+        for sidebar in [0.0, 200.0] {
             let closed = compute(&sizes(scale, sidebar, 0.0, 0.0));
             let open = compute(&sizes(scale, sidebar, 0.0, 200.0));
             let dock = open.dock.expect("dock");
@@ -32,7 +32,7 @@ fn an_open_dock_ends_the_editor_at_its_top_and_spans_the_editor_column() {
                 1000.0 * scale,
                 "and reaches the window edge"
             );
-            assert_eq!(bottom(dock), (700.0 - 24.0) * scale, "on the status bar");
+            assert_eq!(bottom(dock), (700.0 - 22.0) * scale, "on the status bar");
             assert_eq!(open.editor[2], closed.editor[2], "width is unchanged");
         }
     }
@@ -40,15 +40,15 @@ fn an_open_dock_ends_the_editor_at_its_top_and_spans_the_editor_column() {
 
 #[test]
 fn find_bar_and_dock_stack_between_editor_and_status_bar() {
-    let layout = compute(&sizes(2.0, 220.0, 64.0, 200.0));
+    let layout = compute(&sizes(2.0, 200.0, 64.0, 200.0));
     let bar = layout.search_bar.expect("bar");
     let dock = layout.dock.expect("dock");
     assert_eq!(bottom(layout.editor), bar[1]);
     assert_eq!(bottom(bar), dock[1]);
-    assert_eq!(bottom(dock), (700.0 - 24.0) * 2.0);
+    assert_eq!(bottom(dock), (700.0 - 22.0) * 2.0);
     assert_eq!(bar[0], layout.column[0]);
     assert_eq!(bar[2], layout.column[2]);
-    assert_eq!(layout.column[2], layout.editor[2] + 90.0 * 2.0);
+    assert_eq!(layout.column[2], layout.editor[2] + 80.0 * 2.0);
 }
 
 fn app() -> App {

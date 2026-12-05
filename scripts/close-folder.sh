@@ -131,7 +131,7 @@ if [[ "$closed" != 1 ]]; then
   capture || true
   echo "close left roots=$roots" >&2
   echo "tree=$tree" >&2
-  echo "window $x $y $w $h" >&2
+  echo "window $x $y $DRIVE_CONTENT_W $DRIVE_CONTENT_H" >&2
   exit 1
 fi
 if [[ ! -f "$beta/gone.txt" || ! -d "$beta" ]]; then
