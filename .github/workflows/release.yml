@@ -64,6 +64,10 @@ jobs:
       - name: Checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job has no checkout, so gh has no repository to infer. Without
+          # it, "gh release view" fails, the macOS disk image is never fetched,
+          # and SHA256SUMS lists only the Linux files (seen on v1.5.15).
+          GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p assets
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
