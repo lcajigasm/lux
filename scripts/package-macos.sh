@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Packages Lux as a native macOS Application Bundle (.app) and Disk Image (.dmg).
-# Ad-hoc signed for local execution on macOS (Apple Silicon & Intel).
+# With MACOS_SIGN_IDENTITY set (the release workflows set it) the bundle is
+# signed with that Developer ID and the disk image is notarized, which also
+# needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID.
+# Without it the bundle is ad-hoc signed, for local runs.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -111,10 +114,20 @@ cp "$classic_file" "$app_path/Contents/Resources/lux-classic.icns"
 ./scripts/install-fonts.sh "$app_path/Contents/Resources/fonts"
 echo -n "APPLlux " > "$app_path/Contents/PkgInfo"
 
-# Ad-hoc signature only. There is no Apple Developer ID certificate in CI,
-# and this script does not read signing secrets. Gatekeeper will still warn.
-echo "--> Applying ad-hoc codesign (no Developer ID)..."
-codesign --force --deep --sign - "$app_path"
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  echo "--> Signing with $MACOS_SIGN_IDENTITY (hardened runtime)..."
+  sign=(codesign --force --options runtime --timestamp
+    --entitlements packaging/macos/entitlements.plist --sign "$MACOS_SIGN_IDENTITY")
+  # The CLI copy is a second executable: it is signed before the bundle
+  # that seals it.
+  "${sign[@]}" "$app_path/Contents/SharedSupport/bin/lux"
+  "${sign[@]}" "$app_path"
+  codesign --verify --strict --deep "$app_path"
+else
+  # Local builds. Gatekeeper warns about this one.
+  echo "--> Applying ad-hoc codesign (no Developer ID)..."
+  codesign --force --deep --sign - "$app_path"
+fi
 
 # 4. Create DMG with Applications drag-and-drop link.
 # `hdiutil create -srcfolder` picks its own scratch size and has failed
@@ -202,6 +215,16 @@ echo "--> Compressing to $dmg_path..."
 hdiutil convert "$raw_path" -format UDZO -ov -o "${dmg_path%.dmg}"
 rm -f "$raw_path"
 raw_path=""
+
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  echo "--> Signing and notarizing $dmg_path..."
+  codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
+  # Apple checks the image and the bundle inside it. stapler fails when the
+  # notary did not accept them, so a rejected image is never published.
+  xcrun notarytool submit "$dmg_path" --wait \
+    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+  xcrun stapler staple "$dmg_path"
+fi
 
 # 5. Verify DMG mountability and contents
 echo "--> Verifying DMG mounting and integrity..."
