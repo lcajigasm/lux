@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 — 2026-12-06
+
+### Changed
+
+- `Lux.app` is signed with a Developer ID and the hardened runtime, and
+  `lux-macos-universal.dmg` is notarized by Apple. macOS opens the app
+  without clearing the quarantine attribute (#182).
+
 ## 1.6.0 — 2026-12-05
 
 ### Added
