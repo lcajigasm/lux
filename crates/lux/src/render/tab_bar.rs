@@ -23,7 +23,7 @@ const DIRTY_DOT_PT: f32 = 8.0;
 struct Look {
     /// The tab its strip shows.
     active: bool,
-    /// The shown tab of the focused strip: it carries the accent indicator.
+    /// The shown tab of the focused strip: its capsule is the stronger one.
     accent: bool,
     dirty: bool,
     /// Goto Anything's transient preview.
@@ -105,32 +105,32 @@ impl Painter<'_> {
         let scale = self.scale_factor;
         let (top, height) = (self.top, self.height);
         let theme = self.theme;
-        let fill = if active {
-            theme.background
+        // A tab is a capsule on the bar. The shown tab is filled, stronger
+        // in the strip that has the keyboard; the others are bare titles.
+        let bar = color(theme.chrome.tab_bar);
+        let fill_rgba = if active {
+            mix_rgb(
+                bar,
+                color(theme.foreground),
+                if accent { 0.14 } else { 0.08 },
+            )
         } else {
-            theme.chrome.tab_inactive
+            bar
         };
-        let tab_h = if active { height } else { height - stroke };
-        self.quads
-            .push(QuadInstance::solid([x, top, width, tab_h], color(fill)));
-        if accent {
-            self.quads.push(QuadInstance::solid(
-                [x, top, width, (2.0 * scale).max(stroke)],
-                color(theme.accent),
+        if active {
+            let (pad_x, pad_y) = (2.0 * scale, 5.0 * scale);
+            let pill_h = (height - 2.0 * pad_y - stroke).max(1.0);
+            self.quads.push(QuadInstance::rounded(
+                [
+                    x + pad_x,
+                    top + pad_y,
+                    (width - 2.0 * pad_x).max(1.0),
+                    pill_h,
+                ],
+                fill_rgba,
+                pill_h * 0.5,
             ));
         }
-        // Subtle vertical separator between tabs.
-        let sep = color(theme.chrome.border);
-        self.quads.push(QuadInstance::solid(
-            [
-                x + width - stroke,
-                top + 4.0 * scale,
-                stroke,
-                (height - 8.0 * scale).max(1.0),
-            ],
-            [sep[0], sep[1], sep[2], 0.75],
-        ));
-        let fill_rgba = color(fill);
         let foreground = if active {
             super::panel::label_ink(theme, fill_rgba)
         } else {
@@ -141,7 +141,7 @@ impl Painter<'_> {
 
         // Left slot: file-type icon (or pinned icon when pinned).
         let icon_size = 13.0 * scale;
-        let mut cursor_x = x + 8.0 * scale;
+        let mut cursor_x = x + 12.0 * scale;
         if width > close_w + icon_size + 24.0 * scale {
             let (icon, icon_ink) = if tab.pinned {
                 (Icon::Pinned, color(theme.accent))
@@ -206,7 +206,7 @@ impl Painter<'_> {
                         pill,
                     ],
                     hover_fill,
-                    4.0 * scale,
+                    pill * 0.5,
                 ));
             }
             let close_ink = if close_hovered {
@@ -242,22 +242,27 @@ impl Painter<'_> {
     }
 
     fn overflow_button(&mut self, [x, width]: [f32; 2], open: bool) {
-        let stroke = self.stroke;
+        let scale = self.scale_factor;
         let (top, height) = (self.top, self.height);
-        let fill = if open {
-            self.theme.background
-        } else {
-            self.theme.chrome.tab_inactive
-        };
+        let bar = color(self.theme.chrome.tab_bar);
         self.quads.push(QuadInstance::solid(
-            [x, top, width, height - stroke],
-            color(fill),
+            [x, top, width, height - self.stroke],
+            bar,
         ));
-        self.quads.push(QuadInstance::solid(
-            [x, top, stroke, height - stroke],
-            color(self.theme.chrome.border),
-        ));
-        let ink = super::panel::label_ink(self.theme, color(fill));
+        if open {
+            let side = (height - 10.0 * scale).min(width - 4.0 * scale).max(1.0);
+            self.quads.push(QuadInstance::rounded(
+                [
+                    x + (width - side) * 0.5,
+                    top + (height - side) * 0.5,
+                    side,
+                    side,
+                ],
+                mix_rgb(bar, color(self.theme.foreground), 0.14),
+                side * 0.5,
+            ));
+        }
+        let ink = super::panel::label_ink(self.theme, bar);
         push_icon_centered(
             Icon::ChevronDown,
             self.atlas,

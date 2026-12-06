@@ -29,7 +29,7 @@ pub(crate) const ATLAS_SIDE: u32 = 1024;
 /// gutter *numbers* aren't painted yet (a real, flagged gap: they need
 /// their own shaping pass; see the receipt), only their reserved width.
 pub(crate) const TEXT_LEFT_PADDING: f32 = 6.0;
-pub(crate) const TAB_BAR_HEIGHT: f32 = 28.0;
+pub(crate) const TAB_BAR_HEIGHT: f32 = 36.0;
 pub(crate) const TAB_MIN_WIDTH: f32 = 100.0;
 pub(crate) const TAB_MAX_WIDTH: f32 = 200.0;
 pub(crate) const TAB_CLOSE_BTN_WIDTH: f32 = 24.0;

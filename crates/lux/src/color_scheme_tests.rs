@@ -40,7 +40,7 @@ fn textmate_scopes_map_onto_lux_short_names() {
     );
     assert_eq!(
         parsed.theme.chrome.sidebar,
-        lux_ui::shift(parsed.theme.background, -14)
+        lux_ui::theme::derived_chrome(parsed.theme.background, parsed.theme.foreground).sidebar
     );
 }
 
@@ -212,7 +212,7 @@ fn a_user_scheme_without_a_line_highlight_gets_a_fitted_one() {
     let text = USER_SCHEME.replace(",\n        \"line_highlight\": \"#3C444D\"", "");
     assert!(!text.contains("line_highlight"));
     let theme = parse_scheme(&text).expect("parses").theme;
-    let derived = lux_ui::shift(theme.background, 12);
+    let derived = lux_ui::theme::derived_chrome(theme.background, theme.foreground).line_highlight;
     let fitted = lux_ui::fit_line_highlight(theme.selection, derived, theme.background);
     assert_ne!(fitted, derived);
     assert_eq!(theme.chrome.line_highlight, fitted);

@@ -67,30 +67,16 @@ pub(crate) fn paint_overlay(
         frame.radius,
         colors.card,
         super::paint::color(theme.chrome.border),
-        4.0 * scale,
-        stroke.max(1.5 * scale),
+        22.0 * scale,
+        stroke.max(1.0),
     );
     let font_size = TITLE_PT * scale;
     let (font, family) = crate::font::ui_font(font, editor_view.family());
-    let pad = 8.0 * scale;
     let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
     let has_input = frame.input_height > 0.0;
     if has_input {
-        super::panel::push_rounded_surface(
-            quads,
-            [
-                frame.left + pad,
-                top + 4.0 * scale,
-                frame.width - 2.0 * pad,
-                field_h,
-            ],
-            4.0 * scale,
-            super::panel::field_fill(theme),
-            super::paint::color(theme.chrome.border),
-            0.0,
-            stroke.max(1.0),
-        );
-        // Subtle hairline divider between the search field and the results list.
+        // The query is typed on the card itself, as in Spotlight: a
+        // hairline is all that separates it from the results.
         let div = super::paint::color(theme.chrome.border);
         quads.push(QuadInstance::solid(
             [

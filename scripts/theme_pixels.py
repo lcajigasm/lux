@@ -24,18 +24,21 @@ def hex_of(rgb):
     return "".join(f"{c:02X}" for c in rgb)
 
 
-def shift(rgb, delta):
-    return tuple(max(0, min(255, c + delta)) for c in rgb)
+def mix(a, b, permille):
+    """`a` moved toward `b`, as `lux_ui::theme::mix` does it."""
+    return tuple(x + ((y - x) * permille + 500) // 1000 for x, y in zip(a, b))
 
 
-def derived(background):
+def derived(background, foreground):
+    """The chrome `lux_ui::theme::derived_chrome` gives these two colors."""
+    light = sum(background) > 384
     return {
         "bg": background,
-        "tab": shift(background, -16),
-        "status": shift(background, -16),
-        "panel": shift(background, -12),
-        "row": shift(background, 32),
-        "input": shift(background, 18),
+        "tab": background,
+        "status": background,
+        "panel": mix(background, foreground, 25 if light else 60),
+        "row": mix(background, foreground, 100 if light else 140),
+        "input": mix(background, foreground, 60 if light else 100),
     }
 
 
@@ -47,20 +50,13 @@ def optional(globals_, key, fallback):
 
 
 BUILTINS = {
-    "monokai": {
-        "bg": parse_hex("272822"),
-        "tab": parse_hex("1E1F1C"),
-        "status": parse_hex("414339"),
-        "panel": parse_hex("1E1F1C"),
-        "row": parse_hex("49483E"),
-        "input": parse_hex("414339"),
-    },
-    "mariana": derived(parse_hex("303841")),
-    "breakers": derived(parse_hex("0C1014")),
-    "celeste": derived(parse_hex("F8F9FA")),
-    "lux-dark": derived(parse_hex("12121B")),
-    "lux-light": derived(parse_hex("FAFAFD")),
-    "high-contrast": derived(parse_hex("000000")),
+    "monokai": derived(parse_hex("272822"), parse_hex("F8F8F2")),
+    "mariana": derived(parse_hex("303841"), parse_hex("D8DEE9")),
+    "breakers": derived(parse_hex("0C1014"), parse_hex("FFFFFF")),
+    "celeste": derived(parse_hex("F8F9FA"), parse_hex("212529")),
+    "lux-dark": derived(parse_hex("12121B"), parse_hex("E6E6EB")),
+    "lux-light": derived(parse_hex("FAFAFD"), parse_hex("1E1E24")),
+    "high-contrast": derived(parse_hex("000000"), parse_hex("FFFFFF")),
 }
 
 
@@ -73,7 +69,7 @@ def scheme_row(path):
     name = data.get("name") or path.stem
     globals_ = data.get("globals") or {}
     background = parse_hex(globals_["background"])
-    colors = derived(background)
+    colors = derived(background, parse_hex(globals_["foreground"]))
     colors["bg"] = background
     colors["tab"] = optional(globals_, "tab_bar", colors["tab"])
     colors["status"] = optional(globals_, "status_bar", colors["status"])
@@ -304,20 +300,20 @@ def check_palette(path, row_fill):
     width, height = image.width, image.height
     card_w = width * 0.46
     left = (width - card_w) * 0.5
-    # top = tab_bar_pt + 4 * scale = 28 + 8 = 36  (scale=2 for captures)
-    # rows_top = top + input_height + 2 * scale = 36 + 64 + 4 = 104
-    # selected row at rows_top + 52 from card top; 52 = 26pt row chrome
-    top = 28 + 8
-    row_y = top + 64 + 4  # = rows_top = top + input_height_px + 2*scale
+    # Captures are scale 2. top = (tab bar 36pt + 4pt) * 2 = 80.
+    # rows_top = top + input 40pt * 2 + 2 * scale = 80 + 80 + 4 = 164.
+    # A row is 28pt = 56px; the selected one is the first.
+    top = 80
+    row_y = top + 80 + 4
     row = mode(
         image,
         int(left + 70),
-        int(left + card_w - 40),
+        int(left + card_w - 60),
         int(row_y + 8),
-        int(row_y + 64),
+        int(row_y + 48),
         2,
     )
-    card = mode(image, int(left + 40), int(left + card_w - 40), int(top + 2), int(top + 12), 2)
+    card = mode(image, int(left + 40), int(left + card_w - 40), int(top + 6), int(top + 18), 2)
     # Since #163 the selected row is the theme's selection color, pushed
     # away from the card only as far as 1.4:1 (Sublime-like, not a slab);
     # text on it is still held to 4.5:1 by the app's contrast tests.
@@ -345,7 +341,7 @@ def check_palette(path, row_fill):
     title_x1 = int(left + card_w * 0.55)
     for x in range(title_x0, title_x1):
         column = []
-        for y in range(int(row_y + 6), int(row_y + 66)):
+        for y in range(int(row_y + 6), int(row_y + 50)):
             pixel = image.at(x, y)
             if dist(pixel, row) > 70:
                 column.append((y, pixel))
@@ -376,7 +372,7 @@ def check_palette(path, row_fill):
     pink = parse_hex("F92672")
     pink_px = 0
     total = 0
-    for y in range(int(row_y + 16), int(row_y + 52), 2):
+    for y in range(int(row_y + 14), int(row_y + 42), 2):
         for x in range(int(left + 28), int(left + 28 + 36), 2):
             total += 1
             if dist(image.at(x, y), pink) < 28:
@@ -388,34 +384,36 @@ def check_palette(path, row_fill):
     )
 
 
-def check_settings(path, panel):
+def check_settings(path, card):
+    """The settings are one grouped card on the page. `card` is its fill."""
     image = Image(path)
     width, height = image.width, image.height
-    expected = parse_hex(panel)
-    body = mode(image, 460, min(width - 40, 1200), 280, height - 80)
+    expected = parse_hex(card)
+    body = mode(image, 460, min(width - 120, 1200), 280, height - 120)
     if not near(body, expected, 30):
-        fail(f"{path} settings page {hex_of(body)} wanted {panel}")
+        fail(f"{path} settings card {hex_of(body)} wanted {card}")
+    # The page itself, under the category list where nothing is drawn.
+    page = mode(image, 24, 340, height - 300, height - 80)
     sidebar_ink = 0
-    for y in range(200, 460, 3):
+    for y in range(180, 460, 3):
         for x in range(24, 340, 3):
-            if dist(image.at(x, y), body) > 28:
+            if dist(image.at(x, y), page) > 28:
                 sidebar_ink += 1
     if sidebar_ink < 20:
         fail(f"{path} settings sidebar has no labels ({sidebar_ink})")
-    search = mode(image, 460, 900, 180, 230, 2)
-    if near(search, body, 10):
+    search = mode(image, 460, 900, 176, 216, 2)
+    if near(search, page, 10):
         fail(f"{path} settings search field matches the page fill")
-    # settings/layout.rs places the thumb at
-    # page.right - (PAD + 8) * scale, PAD = 28, snapshot scale 2:
-    # about 72px in from the right, 8px wide. The window edge is page fill.
+    # settings/layout.rs places the thumb 4pt right of the card, which ends
+    # (PAD + 12)pt = 36pt from the window edge: 64px in at scale 2, 8px wide.
     thumb = 0
     for y in range(240, height - 40, 2):
-        for x in range(width - 84, width - 56):
-            if dist(image.at(x, y), body) > 22:
+        for x in range(width - 68, width - 54):
+            if dist(image.at(x, y), page) > 22:
                 thumb += 1
     if thumb < 20:
         fail(f"{path} settings has no scrollbar ({thumb})")
-    print(f"PASS settings {path} page={hex_of(body)} sidebar_ink={sidebar_ink} scroll={thumb}")
+    print(f"PASS settings {path} card={hex_of(body)} sidebar_ink={sidebar_ink} scroll={thumb}")
 
 
 def write_png(path, width, height, rgb):

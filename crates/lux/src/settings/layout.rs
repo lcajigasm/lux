@@ -5,16 +5,20 @@ use super::panel::{SettingKind, SettingsPanelState};
 
 /// Logical sizes, multiplied by the display scale. The page fills the
 /// editor well; these paddings are the same on every row.
-const PAD: f32 = 28.0;
-const HEADER: f32 = 56.0;
+const PAD: f32 = 24.0;
+const HEADER: f32 = 48.0;
 const SIDEBAR_W: f32 = 188.0;
-const SEARCH_H: f32 = 32.0;
-const CAT_H: f32 = 34.0;
-const ROW: f32 = 72.0;
-const GAP: f32 = 8.0;
-const CONTROL_H: f32 = 30.0;
-const TOGGLE_H: f32 = 24.0;
-const SEL_INSET: f32 = 12.0;
+const SEARCH_H: f32 = 28.0;
+const CAT_H: f32 = 30.0;
+/// Rows stack with no gap: they are the lines of one grouped card.
+const ROW: f32 = 56.0;
+const GAP: f32 = 0.0;
+const CONTROL_H: f32 = 24.0;
+const TOGGLE_H: f32 = 22.0;
+/// Space between the card's edge and a row's text or control.
+const ROW_PAD: f32 = 14.0;
+/// The focus ring sits this far inside the row.
+const SEL_INSET: f32 = 3.0;
 const LABEL_GAP: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,7 +138,6 @@ pub(crate) fn reveal_menu(highlight: usize, scroll: usize, visible: usize) -> us
 pub(crate) struct SettingsLayout {
     pub page: Rect,
     pub body: Rect,
-    pub sidebar: Rect,
     pub search: Rect,
     pub categories: Vec<Rect>,
     pub scrollbar: Option<Rect>,
@@ -142,8 +145,6 @@ pub(crate) struct SettingsLayout {
     pub scale: f32,
     pub title_x: f32,
     pub title_y: f32,
-    pub hint_x: f32,
-    pub hint_y: f32,
     pub rows: Vec<RowGeom>,
     pub menu: Option<MenuGeom>,
 }
@@ -205,9 +206,9 @@ pub(crate) fn layout_settings(
         .enumerate()
         .map(|(index, _)| Rect {
             x: sidebar.x + s(12.0),
-            y: sidebar.y + s(12.0) + index as f32 * s(CAT_H),
+            y: sidebar.y + index as f32 * s(CAT_H),
             w: (sidebar.w - s(24.0)).max(1.0),
-            h: s(CAT_H - 4.0),
+            h: s(CAT_H - 2.0),
         })
         .collect::<Vec<_>>();
     let row_h = s(ROW);
@@ -255,22 +256,22 @@ pub(crate) fn layout_settings(
         let (control, kind) = control_geom(&item.kind, row, body, scale);
         let label_w = (control.x - s(LABEL_GAP) - row.x).max(s(40.0));
         let label = Rect {
-            x: row.x,
-            y: row.y + s(12.0),
-            w: label_w,
-            h: s(18.0),
+            x: row.x + s(ROW_PAD),
+            y: row.y + s(10.0),
+            w: (label_w - s(ROW_PAD)).max(s(40.0)),
+            h: s(17.0),
         };
         let description = Rect {
             x: label.x,
-            y: label.bottom() + s(4.0),
+            y: label.bottom() + s(2.0),
             w: label.w,
-            h: s(18.0),
+            h: s(17.0),
         };
         let selection = Rect {
-            x: page.x + s(SEL_INSET),
-            y: row.y + s(4.0),
-            w: (page.w - s(SEL_INSET) * 2.0).max(1.0),
-            h: (row.h - s(8.0)).max(1.0),
+            x: row.x + s(SEL_INSET),
+            y: row.y + s(SEL_INSET),
+            w: (row.w - s(SEL_INSET) * 2.0).max(1.0),
+            h: (row.h - s(SEL_INSET) * 2.0).max(1.0),
         };
         rows.push(RowGeom {
             index,
@@ -293,7 +294,6 @@ pub(crate) fn layout_settings(
     SettingsLayout {
         page,
         body,
-        sidebar,
         search,
         categories,
         scrollbar,
@@ -301,8 +301,6 @@ pub(crate) fn layout_settings(
         scale,
         title_x: page.x + s(PAD),
         title_y: page.y + s(18.0),
-        hint_x: search.x,
-        hint_y: page.y + s(18.0),
         rows,
         menu,
     }
@@ -314,7 +312,7 @@ fn control_geom(kind: &SettingKind, row: Rect, body: Rect, scale: f32) -> (Rect,
         let height = s(CONTROL_H);
         return (
             Rect {
-                x: body.right(),
+                x: body.right() - s(ROW_PAD),
                 y: row.y + (row.h - height) * 0.5,
                 w: 0.0,
                 h: height,
@@ -327,13 +325,13 @@ fn control_geom(kind: &SettingKind, row: Rect, body: Rect, scale: f32) -> (Rect,
         _ => s(CONTROL_H),
     };
     let width = match kind {
-        SettingKind::Boolean { .. } => s(46.0),
-        SettingKind::Number { .. } => s(156.0),
+        SettingKind::Boolean { .. } => s(38.0),
+        SettingKind::Number { .. } => s(112.0),
         SettingKind::Enum { .. } => s(196.0),
         SettingKind::Info => 0.0,
     };
     let control = Rect {
-        x: body.right() - width,
+        x: body.right() - s(ROW_PAD) - width,
         y: row.y + (row.h - height) * 0.5,
         w: width,
         h: height,
@@ -341,7 +339,7 @@ fn control_geom(kind: &SettingKind, row: Rect, body: Rect, scale: f32) -> (Rect,
     let geom = match kind {
         SettingKind::Boolean { value } => {
             let knob_d = s(18.0);
-            let pad = s(3.0);
+            let pad = s(2.0);
             let knob_x = if *value {
                 control.right() - pad - knob_d
             } else {

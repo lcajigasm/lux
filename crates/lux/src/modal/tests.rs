@@ -100,14 +100,14 @@ fn test_palette_row_click_and_hover() {
     app.toggle_command_palette();
     assert!(app.ui.command_palette.is_some());
 
-    // Rows top = 66. Row height = 24.
-    // Row 0 center = 78. Row 1 center = 102.
-    let hovered = handle_modal_hover(&mut app, 500.0, 102.0);
+    // Rows top = 82. Row height = 28.
+    // Row 0 center = 96. Row 1 center = 124.
+    let hovered = handle_modal_hover(&mut app, 500.0, 124.0);
     assert!(hovered);
     assert_eq!(app.ui.command_palette.as_ref().unwrap().selected_index, 1);
 
     // Test click on Row 1
-    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 102.0);
+    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 124.0);
     assert!(clicked);
     assert!(app.ui.command_palette.is_none());
 }
@@ -178,12 +178,12 @@ fn test_goto_anything_row_click_and_hover() {
     }
 
     // Items have empty subtitles, so they use single-line rows (24pt).
-    // Rows top = 66. Row 0 center = 78. Row 1 center = 102.
-    let hovered = handle_modal_hover(&mut app, 500.0, 102.0);
+    // Rows top = 82. Row 0 center = 96. Row 1 center = 124.
+    let hovered = handle_modal_hover(&mut app, 500.0, 124.0);
     assert!(hovered);
     assert_eq!(app.ui.goto_anything.as_ref().unwrap().selected_index, 1);
 
-    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 102.0);
+    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 124.0);
     assert!(clicked);
     assert!(app.ui.goto_anything.is_none());
 }
@@ -196,8 +196,8 @@ fn test_theme_picker_click_and_hover() {
     assert!(app.ui.theme_picker.is_some());
 
     // Modal top = 32. Input = 32. Rows top = 66. Row height = 24.
-    // Row 1 center = 102. Row 0 center = 78.
-    let hovered = handle_modal_hover(&mut app, 500.0, 102.0);
+    // Row 1 center = 124. Row 0 center = 96.
+    let hovered = handle_modal_hover(&mut app, 500.0, 124.0);
     assert!(hovered);
     assert_eq!(app.ui.theme_picker.as_ref().unwrap().selected_index, 1);
 
@@ -206,9 +206,9 @@ fn test_theme_picker_click_and_hover() {
     assert!(consumed);
     assert!(app.ui.theme_picker.is_none());
 
-    // Reopen and click row 0 (center 78.0) to confirm theme
+    // Reopen and click row 0 (center 96.0) to confirm theme
     app.open_theme_picker();
-    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 78.0);
+    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 96.0);
     assert!(clicked);
     assert!(app.ui.theme_picker.is_none());
 }
@@ -234,8 +234,8 @@ fn test_snippet_picker_click_and_outside() {
         },
     ]));
 
-    // Shared card: rows start at 66 and are 24 tall. Row 1 center is 102.
-    let hovered = handle_modal_hover(&mut app, 500.0, 102.0);
+    // Shared card: rows start at 82 and are 28 tall. Row 1 center is 124.
+    let hovered = handle_modal_hover(&mut app, 500.0, 124.0);
     assert!(hovered);
     assert_eq!(app.ui.snippets.picker.as_ref().unwrap().selected_index, 1);
 
@@ -252,7 +252,7 @@ fn test_snippet_picker_click_and_outside() {
         description: "A test function".into(),
         scope: None,
     }]));
-    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 78.0);
+    let clicked = handle_modal_click(&mut app, &ctx, 500.0, 96.0);
     assert!(clicked);
     assert!(app.ui.snippets.picker.is_none());
 }

@@ -17,6 +17,15 @@ write `settings.json`. Enter confirms it and writes
 Each bundled name in that menu draws four chips: background, foreground,
 accent, and the keyword color.
 
+## Chrome
+
+A theme is three colors as far as the chrome goes: `background`,
+`foreground` and `accent`. Every surface around the editor comes from
+`lux_ui::theme::derived_chrome` (ADR 0024). The bundled files name no
+surface. A file in the user `themes/` directory may still set `sidebar`,
+`tab_bar`, `tab_inactive`, `status_bar`, `panel`, `panel_input`,
+`panel_row`, `border` or `gutter`.
+
 ## Sources
 
 | Theme | File | Source | Copyright | License |

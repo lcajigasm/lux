@@ -1,8 +1,9 @@
 //! Rendering logic for the file tree sidebar (G12).
 //!
-//! Uses the UI sans-serif font, Codicons disclosure chevrons, folder and
-//! file-type icons, subtle tree indent guides, inset rounded selection pills,
-//! and elevated context menus.
+//! The sidebar is a rounded panel that floats on the window with a margin
+//! on every side, as a macOS sidebar does; the window controls sit in its
+//! top corner. Rows are the UI sans-serif face with Codicons, and the
+//! selected row is the accent while the tree has the keyboard.
 
 use swash::FontRef;
 use swash::scale::ScaleContext;
@@ -16,8 +17,11 @@ use lux_ui::editor_view::EditorView;
 use lux_ui::file_tree::NodeKind;
 
 const HEADER_FONT_PT: f32 = 11.0;
-const TREE_FONT_PT: f32 = 12.5;
+const TREE_FONT_PT: f32 = 13.0;
 const INDENT_STEP_PT: f32 = 14.0;
+/// Space between the panel and the window edge.
+pub(crate) const PANEL_MARGIN_PT: f32 = 6.0;
+const PANEL_RADIUS_PT: f32 = 10.0;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_sidebar(
@@ -66,43 +70,34 @@ pub(crate) fn render_sidebar(
         glyph_instances,
     );
 
-    // 1. Sidebar background & right border.
-    quad_instances.push(QuadInstance::solid(
-        [0.0, tab_bar_height, sidebar_width, content_height],
-        bg,
-    ));
-    let border_color = if sidebar.focused { accent } else { border };
-    quad_instances.push(QuadInstance::solid(
+    // 1. The panel: from the top of the window, over the tab row's share
+    // of the sidebar column, down to the status bar.
+    let margin = PANEL_MARGIN_PT * scale_factor;
+    let left = margin;
+    let right = (sidebar_width - margin * 0.5).max(left + 1.0);
+    super::panel::push_rounded_surface(
+        quad_instances,
         [
-            sidebar_width - stroke,
-            tab_bar_height,
-            stroke,
-            content_height,
+            left,
+            margin,
+            right - left,
+            (tab_bar_height + content_height - 2.0 * margin).max(1.0),
         ],
-        border_color,
-    ));
+        PANEL_RADIUS_PT * scale_factor,
+        bg,
+        border,
+        10.0 * scale_factor,
+        stroke,
+    );
 
     // 2. Section header with workspace icon, title, and close button.
     let header_h = SIDEBAR_HEADER_HEIGHT * scale_factor;
-    quad_instances.push(QuadInstance::solid(
-        [0.0, tab_bar_height, sidebar_width - stroke, header_h],
-        bg,
-    ));
-    quad_instances.push(QuadInstance::solid(
-        [
-            0.0,
-            tab_bar_height + header_h - stroke,
-            sidebar_width,
-            stroke,
-        ],
-        border,
-    ));
     if drop_target == Some(root_id) {
         quad_instances.push(QuadInstance::solid(
             [
-                0.0,
+                left + margin,
                 tab_bar_height + header_h - 2.0 * stroke,
-                sidebar_width,
+                right - left - 2.0 * margin,
                 2.0 * stroke,
             ],
             accent,
@@ -111,7 +106,7 @@ pub(crate) fn render_sidebar(
 
     let header_font = HEADER_FONT_PT * scale_factor;
     let header_icon_size = 13.0 * scale_factor;
-    let header_x = 12.0 * scale_factor;
+    let header_x = left + 12.0 * scale_factor;
     ui.icon(
         Icon::Files,
         header_x,
@@ -128,7 +123,7 @@ pub(crate) fn render_sidebar(
         muted,
     );
     let close_rect = [
-        sidebar_width - stroke - 24.0 * scale_factor,
+        right - 26.0 * scale_factor,
         tab_bar_height,
         22.0 * scale_factor,
         header_h,
@@ -137,11 +132,12 @@ pub(crate) fn render_sidebar(
 
     // 3. File tree rows, scissored to the list area.
     let rows_top = tab_bar_height + header_h;
-    let list_bottom = tab_bar_height + content_height;
+    let list_bottom =
+        tab_bar_height + content_height - margin - PANEL_RADIUS_PT * scale_factor * 0.5;
     let tree_bounds = [
-        0.0,
+        left + stroke,
         rows_top,
-        (sidebar_width - stroke).max(0.0),
+        (right - left - 2.0 * stroke).max(0.0),
         (list_bottom - rows_top).max(0.0),
     ];
     let row_quads = quad_instances.len();
@@ -157,7 +153,13 @@ pub(crate) fn render_sidebar(
         .and_then(|input| crate::sidebar::inline::slot_index(input, &rows));
 
     let guide_color = [border[0], border[1], border[2], 0.45];
-    let sel_fill = color(theme.chrome.panel_row);
+    // The accent while the tree has the keyboard, a quiet fill otherwise.
+    let sel_fill = if sidebar.focused {
+        super::panel::accent_selection(theme, bg)
+    } else {
+        color(theme.chrome.panel_row)
+    };
+    let sel_ink = super::panel::label_ink(theme, sel_fill);
 
     for (i, row) in rows.iter().enumerate() {
         let row_y = rows_top + i as f32 * row_h - sidebar.scroll_y;
@@ -166,35 +168,25 @@ pub(crate) fn render_sidebar(
         }
 
         let is_selected = selected_id == Some(row.id);
+        let inset_x = left + 6.0 * scale_factor;
         if is_selected {
-            let inset_x = 6.0 * scale_factor;
             quad_instances.push(QuadInstance::rounded(
                 [
                     inset_x,
                     row_y + 1.0 * scale_factor,
-                    (sidebar_width - stroke - 2.0 * inset_x).max(1.0),
+                    (right - inset_x - 6.0 * scale_factor).max(1.0),
                     (row_h - 2.0 * scale_factor).max(1.0),
                 ],
                 sel_fill,
-                5.0 * scale_factor,
-            ));
-            quad_instances.push(QuadInstance::rounded(
-                [
-                    inset_x,
-                    row_y + 4.0 * scale_factor,
-                    2.5 * scale_factor,
-                    (row_h - 8.0 * scale_factor).max(1.0),
-                ],
-                accent,
-                1.25 * scale_factor,
+                6.0 * scale_factor,
             ));
         }
         if drop_target == Some(row.id) && row.root == 0 {
             quad_instances.push(QuadInstance::solid(
                 [
-                    6.0 * scale_factor,
+                    inset_x,
                     row_y + row_h - 2.0 * stroke,
-                    sidebar_width - stroke - 12.0 * scale_factor,
+                    (right - inset_x - 6.0 * scale_factor).max(1.0),
                     2.0 * stroke,
                 ],
                 accent,
@@ -203,14 +195,21 @@ pub(crate) fn render_sidebar(
 
         // Subtle vertical indent guides for nested levels.
         for level in 0..row.depth {
-            let guide_x = 14.0 * scale_factor + level as f32 * INDENT_STEP_PT * scale_factor;
+            let guide_x =
+                inset_x + 12.0 * scale_factor + level as f32 * INDENT_STEP_PT * scale_factor;
             quad_instances.push(QuadInstance::solid(
                 [guide_x, row_y, stroke, row_h],
                 guide_color,
             ));
         }
 
-        let base_x = 8.0 * scale_factor + row.depth as f32 * INDENT_STEP_PT * scale_factor;
+        let base_x =
+            inset_x + 6.0 * scale_factor + row.depth as f32 * INDENT_STEP_PT * scale_factor;
+        let (muted, accent) = if is_selected {
+            (sel_ink, sel_ink)
+        } else {
+            (muted, accent)
+        };
         let chevron_w = 13.0 * scale_factor;
         let icon_size = 14.0 * scale_factor;
         let icon_y = row_y + (row_h - icon_size) * 0.5;
@@ -242,6 +241,7 @@ pub(crate) fn render_sidebar(
             );
         } else {
             let (ic, ic_color) = file_icon(&row.name, theme);
+            let ic_color = if is_selected { sel_ink } else { ic_color };
             ui.icon(
                 ic,
                 base_x + chevron_w + 2.0 * scale_factor,
@@ -259,7 +259,7 @@ pub(crate) fn render_sidebar(
 
         if let Some(input) = editing {
             let input_text = input.field.as_str();
-            let input_box_w = (sidebar_width - stroke - name_x - 8.0 * scale_factor).max(20.0);
+            let input_box_w = (right - name_x - 8.0 * scale_factor).max(20.0);
             push_bordered_rect(
                 quad_instances,
                 [
@@ -307,19 +307,18 @@ pub(crate) fn render_sidebar(
             ));
         } else {
             let git_mark = (row.root == 0).then(|| git_mark(sidebar, row.id)).flatten();
-            let text_color = git_mark.map_or(
-                if is_selected {
-                    super::panel::label_ink(theme, sel_fill)
-                } else {
-                    foreground
-                },
-                |mark| color(crate::git::colors::mark_color(mark, theme)),
-            );
+            // On the selected row every mark is the row's own ink: a git
+            // color chosen for the panel may not read on the accent.
+            let text_color = match git_mark {
+                _ if is_selected => sel_ink,
+                Some(mark) => color(crate::git::colors::mark_color(mark, theme)),
+                None => foreground,
+            };
             ui.draw_in_band(&row.name, tree_font, name_x, row_y, row_h, text_color);
 
             if row.title {
                 let close_r = [
-                    sidebar_width - stroke - 24.0 * scale_factor,
+                    right - 30.0 * scale_factor,
                     row_y,
                     20.0 * scale_factor,
                     row_h,
@@ -328,7 +327,7 @@ pub(crate) fn render_sidebar(
             } else if let Some(letter) = git_mark.and_then(|mark| mark.letter()) {
                 let label = letter.to_string();
                 let badge_w = ui.measure(&label, HEADER_FONT_PT * scale_factor);
-                let mark_x = sidebar_width - stroke - badge_w - 10.0 * scale_factor;
+                let mark_x = right - badge_w - 16.0 * scale_factor;
                 ui.draw_in_band(
                     &label,
                     HEADER_FONT_PT * scale_factor,

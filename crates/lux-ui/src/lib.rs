@@ -33,5 +33,5 @@ pub use motion::Motion;
 pub use rtl::{Direction, direction_for};
 pub use theme::{
     ChromeColors, Color, SELECTION_CONTRAST_MIN, Theme, composite, contrast_ratio,
-    fit_line_highlight, shift,
+    fit_line_highlight, is_light, mix,
 };
