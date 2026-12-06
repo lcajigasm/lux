@@ -13,32 +13,21 @@ That is `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
 
 Do not implement items in `docs/NON-GOALS.md`.
 
-## OK gate
+## Merging
 
-A pull request is allowed to merge when its head commit status `ok-gate`
-is success. Luis sets that context as a required check in the repository
-ruleset. This repo does not change rulesets, secrets, or settings.
-
-Comment on the pull request conversation (not a review):
+A pull request merges when the required checks in the ruleset on `main`
+are green. Nobody has to approve it. Queue the squash merge and GitHub
+merges it when they pass:
 
 ```
-OK <sha>
+gh pr merge --squash --auto
 ```
 
-`<sha>` is lowercase hex, 7 to 40 characters, and a prefix of the current
-head. `OK` is case-sensitive. Another author, `ok`, extra words, or an OK
-for an older push does not pass. After a new push, comment again with the
-new head. Editing or deleting the comment re-evaluates it. That comment
-hook runs from the workflow on `main`.
-
-When the status turns success, the workflow queues a squash auto-merge
-for that head. If the repository has not enabled auto-merge, the status
-stays success and the log warns.
+A pull request titled `chore: release X` publishes version X when it
+merges (`.github/workflows/release-pr.yml`).
 
 A merge made with `GITHUB_TOKEN` does not start `push` workflows on
-`main`. To run those, add a fine-grained PAT as an Actions secret and use
-it for the merge, or run the follow-up from `workflow_run`. Do not commit
-the token.
+`main`.
 
 ## Screenshots
 

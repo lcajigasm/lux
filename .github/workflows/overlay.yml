@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to the same pull request replaces the run in progress, so
+# pushes in a row do not queue for the macOS runners.
+concurrency:
+  group: overlay-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   overlay:
     name: overlay (macos-15)

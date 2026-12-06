@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A new push to the same pull request replaces the run in progress, so
+# pushes in a row do not queue for the macOS runners.
+concurrency:
+  group: h2-present-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   keys:
     name: h2 present mode (macos-15)

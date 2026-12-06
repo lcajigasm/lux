@@ -2,7 +2,7 @@ name: macOS UI
 
 # One macos-15 runner compiles Lux.app once and runs every UI scenario.
 # H1-H6 and the other release timings are macos-perf.yml. Required checks
-# stay in ci.yml and ok-gate.yml. "macos suite" is green when the scenarios
+# stay in ci.yml. "macos suite" is green when the scenarios
 # pass, and also when a docs-only or version-only diff skips them.
 on:
   pull_request:

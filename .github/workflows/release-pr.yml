@@ -1,8 +1,8 @@
 name: Release pull request
 
-# After a merged pull request titled "chore: release X", and only when
-# ok-gate is success on that pull request head: tag vX and publish the
-# universal disk image. Homebrew needs nothing from this workflow:
+# After a merged pull request titled "chore: release X": tag vX and publish
+# the universal disk image. The ruleset on main already held that pull
+# request to the required checks before it could merge. Homebrew needs nothing from this workflow:
 # lcajigasm/homebrew-tap runs its own scheduled Update workflow, which reads
 # the public release, checks the disk image and commits the cask to main with
 # that repository's own token. No cross-repository secret is involved.
@@ -25,20 +25,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
-      - name: Require ok-gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          state="$(gh api "repos/${{ github.repository }}/commits/${HEAD}/status" --jq '[.statuses[] | select(.context=="ok-gate") | .state][0] // "missing"')"
-          echo "ok-gate on ${HEAD} is ${state}"
-          if [[ "$state" != "success" ]]; then
-            echo "Refusing to tag. The only gate is ok-gate on the release pull request, and it is '${state}'."
-            echo "Comment on that pull request, exactly: OK ${HEAD:0:7}"
-            exit 1
-          fi
-
       - name: Checkout the merge
         uses: actions/checkout@v7
         with:

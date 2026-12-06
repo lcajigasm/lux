@@ -9,7 +9,7 @@ env:
   CARGO_TERM_COLOR: always
 
 # A new push to the same branch or pull request cancels this workflow
-# only. It does not cancel macos-ui.yml or ok-gate.
+# only. It does not cancel macos-ui.yml.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
