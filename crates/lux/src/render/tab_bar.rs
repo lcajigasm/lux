@@ -3,7 +3,9 @@
 
 use crate::document::Documents;
 use crate::render::clip::{clip_glyphs, clip_rect};
+use crate::render::icons::{Icon, file_icon, push_icon_centered, push_icon_glyph};
 use crate::render::paint::{color, push_glyph};
+use crate::render::ui_primitives::{mix_rgb, push_elevated_menu};
 use crate::tab_strip::strips::StripPaint;
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::tabs::Tab;
@@ -11,9 +13,9 @@ use lux_ui::{EditorView, Theme};
 use swash::FontRef;
 use swash::scale::ScaleContext;
 
-/// Tab titles are the system UI face at 12 pt, like Sublime Text's.
+/// Tab titles use the UI sans-serif face at 12 pt.
 const TAB_FONT_PT: f32 = 12.0;
-/// Diameter of the unsaved dot that stands in for a dirty tab's `×`.
+/// Diameter of the unsaved dot that stands in for a dirty tab's close icon.
 const DIRTY_DOT_PT: f32 = 8.0;
 
 /// How one tab is drawn besides its title.
@@ -21,24 +23,20 @@ const DIRTY_DOT_PT: f32 = 8.0;
 struct Look {
     /// The tab its strip shows.
     active: bool,
-    /// The shown tab of the focused strip: it carries the accent bar.
+    /// The shown tab of the focused strip: it carries the accent indicator.
     accent: bool,
     dirty: bool,
-    /// Goto Anything's transient preview. The tab font has no italic face
-    /// and the text pipeline cannot slant glyphs, so the title is
-    /// underlined with a dashed rule instead.
+    /// Goto Anything's transient preview.
     transient: bool,
-    /// The pointer is on this tab's close mark: a dirty tab shows `×`
-    /// there instead of its dot.
+    /// The pointer is on this tab's close mark.
     close_hovered: bool,
 }
 
-/// Everything one tab, the `▼` button, or the context menu draws into.
+/// Everything one tab, the overflow button, or the context menu draws into.
 struct Painter<'a> {
     theme: &'a Theme,
     stroke: f32,
     scale_factor: f32,
-    /// The strip being painted: its top edge and height.
     top: f32,
     height: f32,
     font_size: f32,
@@ -53,8 +51,6 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    /// Draws `text` from `x`, vertically centered in a band at `top` of
-    /// `band` height, stopping before `max_width`.
     fn text(&mut self, text: &str, x: f32, top: f32, band: f32, max_width: f32, ink: [f32; 4]) {
         let style = lux_render::LineStyle {
             family: &self.family,
@@ -85,7 +81,6 @@ impl Painter<'_> {
         }
     }
 
-    /// Advance width of `text` in the painter's face.
     fn measure(&mut self, text: &str) -> f32 {
         let style = lux_render::LineStyle {
             family: &self.family,
@@ -107,6 +102,7 @@ impl Painter<'_> {
             close_hovered,
         } = look;
         let stroke = self.stroke;
+        let scale = self.scale_factor;
         let (top, height) = (self.top, self.height);
         let theme = self.theme;
         let fill = if active {
@@ -114,54 +110,84 @@ impl Painter<'_> {
         } else {
             theme.chrome.tab_inactive
         };
-        self.quads.push(QuadInstance::solid(
-            [x, top, width, height - stroke],
-            color(fill),
-        ));
+        let tab_h = if active { height } else { height - stroke };
+        self.quads
+            .push(QuadInstance::solid([x, top, width, tab_h], color(fill)));
         if accent {
             self.quads.push(QuadInstance::solid(
-                [x, top, width, 2.0 * stroke],
+                [x, top, width, (2.0 * scale).max(stroke)],
                 color(theme.accent),
             ));
         }
+        // Subtle vertical separator between tabs.
+        let sep = color(theme.chrome.border);
         self.quads.push(QuadInstance::solid(
-            [x + width - stroke, top, stroke, height - stroke],
-            color(theme.chrome.border),
+            [
+                x + width - stroke,
+                top + 4.0 * scale,
+                stroke,
+                (height - 8.0 * scale).max(1.0),
+            ],
+            [sep[0], sep[1], sep[2], 0.75],
         ));
-        // Inactive wells are `#34352F`. Monokai muted (`#75715E`) on that
-        // fill is about 2.5:1, so the title and the close mark use the
-        // foreground. The well and the accent bar distinguish the active tab.
-        let foreground = color(theme.foreground);
-        let title_x = x + 8.0 * stroke;
-        let max_title_w = (width - close_w - 12.0 * stroke).max(0.0);
+        let fill_rgba = color(fill);
+        let foreground = if active {
+            super::panel::label_ink(theme, fill_rgba)
+        } else {
+            let fg = super::panel::label_ink(theme, fill_rgba);
+            let soft = mix_rgb(fg, fill_rgba, 0.22);
+            super::panel::readable_ink(soft, fill_rgba)
+        };
+
+        // Left slot: file-type icon (or pinned icon when pinned).
+        let icon_size = 13.0 * scale;
+        let mut cursor_x = x + 8.0 * scale;
+        if width > close_w + icon_size + 24.0 * scale {
+            let (icon, icon_ink) = if tab.pinned {
+                (Icon::Pinned, color(theme.accent))
+            } else {
+                let (ic, tint) = file_icon(&tab.title, theme);
+                let final_tint = if active {
+                    tint
+                } else {
+                    [tint[0], tint[1], tint[2], 0.72]
+                };
+                (ic, final_tint)
+            };
+            push_icon_glyph(
+                icon,
+                self.atlas,
+                self.atlas_dirty,
+                self.scale_cx,
+                cursor_x,
+                top + (height - icon_size) * 0.5,
+                icon_size,
+                icon_ink,
+                self.glyphs,
+            );
+            cursor_x += icon_size + 5.0 * scale;
+        }
+
+        let max_title_w = (x + width - close_w - cursor_x - 4.0 * scale).max(0.0);
         let title =
             crate::tab_strip::title::elide(&tab.title, max_title_w, &mut |text| self.measure(text));
-        self.text(&title, title_x, top, height, max_title_w, foreground);
+        self.text(&title, cursor_x, top, height, max_title_w, foreground);
         if transient {
             let underline = self.measure(&title).min(max_title_w);
-            self.dashed_rule(title_x, top + height - 7.0 * stroke, underline);
+            self.dashed_rule(cursor_x, top + height - 6.0 * scale, underline);
         }
-        if tab.pinned {
-            self.quads.push(QuadInstance::solid(
-                [
-                    x + 2.0 * stroke,
-                    top + 4.0 * stroke,
-                    3.0 * stroke,
-                    height - 8.0 * stroke,
-                ],
-                color(theme.accent),
-            ));
-        }
-        let close_center = x + width - close_w * 0.5;
+
+        // Right slot: dirty dot or crisp Codicon close button with hover pill.
+        let close_box = [x + width - close_w, top, close_w, height];
+        let close_center_x = close_box[0] + close_w * 0.5;
+        let close_center_y = top + height * 0.5;
         if dirty && !close_hovered {
-            // Sublime's unsaved dot takes the close mark's place; hovering
-            // it shows the `×` that closes (with the unsaved prompt).
-            let dot = DIRTY_DOT_PT * self.scale_factor;
+            let dot = DIRTY_DOT_PT * scale;
             let [r, g, b, a] = foreground;
             self.quads.push(QuadInstance::rounded(
                 [
-                    close_center - dot * 0.5,
-                    top + (height - dot) * 0.5,
+                    close_center_x - dot * 0.5,
+                    close_center_y - dot * 0.5,
                     dot,
                     dot,
                 ],
@@ -169,19 +195,39 @@ impl Painter<'_> {
                 dot * 0.5,
             ));
         } else {
-            let mark_w = self.measure("×");
-            self.text(
-                "×",
-                close_center - mark_w * 0.5,
-                top,
-                height,
-                f32::MAX,
-                foreground,
+            if close_hovered {
+                let pill = 18.0 * scale;
+                let hover_fill = mix_rgb(fill_rgba, foreground, 0.14);
+                self.quads.push(QuadInstance::rounded(
+                    [
+                        close_center_x - pill * 0.5,
+                        close_center_y - pill * 0.5,
+                        pill,
+                        pill,
+                    ],
+                    hover_fill,
+                    4.0 * scale,
+                ));
+            }
+            let close_ink = if close_hovered {
+                super::panel::label_ink(theme, fill_rgba)
+            } else {
+                let [r, g, b, _] = foreground;
+                [r, g, b, if active { 0.78 } else { 0.55 }]
+            };
+            push_icon_centered(
+                Icon::Close,
+                self.atlas,
+                self.atlas_dirty,
+                self.scale_cx,
+                close_box,
+                13.0 * scale,
+                close_ink,
+                self.glyphs,
             );
         }
     }
 
-    /// A one-stroke dashed rule from `x`, `width` long.
     fn dashed_rule(&mut self, x: f32, y: f32, width: f32) {
         let unit = self.stroke.max(1.0);
         let (dash, gap) = (4.0 * unit, 3.0 * unit);
@@ -195,8 +241,6 @@ impl Painter<'_> {
         }
     }
 
-    /// The `▼` button: a well with a left rule and a triangle of bars, so
-    /// it does not depend on the editor font having the glyph.
     fn overflow_button(&mut self, [x, width]: [f32; 2], open: bool) {
         let stroke = self.stroke;
         let (top, height) = (self.top, self.height);
@@ -213,17 +257,17 @@ impl Painter<'_> {
             [x, top, stroke, height - stroke],
             color(self.theme.chrome.border),
         ));
-        let ink = color(self.theme.foreground);
-        let unit = stroke.max(1.0);
-        let center = x + width * 0.5;
-        let top = top + (height - 4.0 * unit) * 0.5;
-        for row in 0..4 {
-            let half = (4 - row) as f32 * unit;
-            self.quads.push(QuadInstance::solid(
-                [center - half, top + row as f32 * unit, 2.0 * half, unit],
-                ink,
-            ));
-        }
+        let ink = super::panel::label_ink(self.theme, color(fill));
+        push_icon_centered(
+            Icon::ChevronDown,
+            self.atlas,
+            self.atlas_dirty,
+            self.scale_cx,
+            [x, top, width, height],
+            14.0 * self.scale_factor,
+            ink,
+            self.glyphs,
+        );
     }
 }
 
@@ -294,30 +338,25 @@ pub(crate) fn render_tab_bar(
     }
     if let Some(menu) = &documents.tab_context_menu {
         let [mx, my, mw, mh] = menu.rect;
-        painter.quads.push(QuadInstance::solid(
-            [
-                mx - stroke,
-                my - stroke,
-                mw + 2.0 * stroke,
-                mh + 2.0 * stroke,
-            ],
-            color(theme.chrome.panel),
-        ));
-        painter.quads.push(QuadInstance::solid(
+        push_elevated_menu(
+            painter.quads,
             [mx, my, mw, mh],
-            color(theme.chrome.panel_input),
-        ));
+            8.0 * scale_factor,
+            theme,
+            scale_factor,
+            stroke,
+        );
         let item_h = crate::document::tab_ops::TAB_MENU_ITEM_HEIGHT * scale_factor;
-        let foreground = color(theme.foreground);
+        let foreground = super::panel::label_ink(theme, super::panel::card_fill(theme));
         for (idx, item) in menu.items.iter().enumerate() {
             let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
             let label = item.label(menu.is_pinned);
             painter.text(
                 label,
-                mx + 12.0 * stroke,
+                mx + 12.0 * scale_factor,
                 item_y,
                 item_h,
-                f32::MAX,
+                mw - 24.0 * scale_factor,
                 foreground,
             );
         }
@@ -331,7 +370,6 @@ fn paint_strip(painter: &mut Painter, documents: &Documents, view: &StripPaint, 
     painter.top = strip.top;
     painter.height = strip.height;
     if strip.top > 0.0 {
-        // A group below another: its strip sits on its own background.
         let [x, y, w, h] = [layout.left, strip.top, strip.width, strip.height];
         painter.quads.push(QuadInstance::solid(
             [x, y, w, h],
@@ -349,14 +387,12 @@ fn paint_strip(painter: &mut Painter, documents: &Documents, view: &StripPaint, 
     let drag = documents.strip.drag.filter(|d| d.moving);
     let (quads_from, glyphs_from) = (painter.quads.len(), painter.glyphs.len());
     let tab = |id| documents.tabs.get(id);
-    // Only the tabs the strip's window shows: the rest cost nothing.
     let width = tab_width.max(1.0);
     let first = (view.scroll / width).floor().max(0.0) as usize;
     let last = (((view.scroll + layout.visible_width) / width).ceil() as usize).min(view.ids.len());
 
     for (i, id) in view.ids.iter().enumerate().take(last).skip(first) {
         let tab_x = origin + i as f32 * tab_width;
-        // A dragged tab's slot stays empty; the tab follows the pointer.
         let lifted = drag.is_some_and(|d| d.id == *id && d.group == strip.group);
         if lifted || tab_x + tab_width <= layout.left || tab_x >= strip_right {
             continue;
@@ -382,9 +418,6 @@ fn paint_strip(painter: &mut Painter, documents: &Documents, view: &StripPaint, 
             color(painter.theme.accent),
         ));
     }
-    // A tab scrolled half out of the strip is cut at the strip's edges, so
-    // it never covers the sidebar column, the window controls, a
-    // neighboring group, or `▼`.
     let bounds = [layout.left, strip.top, layout.visible_width, strip.height];
     clip_quads(painter.quads, quads_from, bounds);
     clip_glyphs(painter.glyphs, glyphs_from, bounds);

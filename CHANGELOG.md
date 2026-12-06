@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.6.0 — 2026-12-05
+
+### Added
+
+- Bundled Microsoft Codicons (`@vscode/codicons` 0.0.36, MIT) vector icon font
+  for all UI chrome, file-type icons, folder disclosures, search toggles,
+  gutter fold chevrons, Settings categories, and overlays (ADR 0023).
+- Shared UI typography and primitives (`UiPainter`, rounded bordered controls,
+  elevated drop-shadow menus, keyboard shortcut keycap pills, and
+  theme-adapted semantic colors).
+
+### Changed
+
+- Redesigned every UI surface (tab bar, sidebar file tree, status bar, editor
+  gutter, command palette, Goto Anything, pickers, Settings panel, find &
+  replace bar, LSP hover/completions/problems, Git hunk popup and merge
+  conflicts, conflict bar, project search, context menus, plugin modal, and
+  About dialog) with unified UI sans-serif typography and Codicon icons.
+- Overhauled all 20 themes (7 built-in themes and 14 `.sublime-color-scheme`
+  files): handcrafted distinct chrome surface hierarchies, luminance-aware
+  `derived_chrome` for light and dark themes, and complete 40-scope syntax
+  highlighting across all bundled schemes.
+
 ## 1.5.17 — 2026-12-05
 
 ### UI redesign (professional chrome)

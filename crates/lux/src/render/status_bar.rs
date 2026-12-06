@@ -3,7 +3,9 @@
 use swash::FontRef;
 use swash::scale::ScaleContext;
 
-use crate::render::paint::{color, push_glyph};
+use crate::render::icons::Icon;
+use crate::render::paint::color;
+use crate::render::ui_primitives::{UiPainter, semantic_colors};
 use crate::status_bar::{
     Rect, STATUS_BAR_HEIGHT, STATUS_BAR_ITEM_SPACING, STATUS_BAR_PADDING, StatusBarLayout,
     build_status_bar,
@@ -11,13 +13,15 @@ use crate::status_bar::{
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
 
+const STATUS_FONT_PT: f32 = 11.5;
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_status_bar(
     window_width: f32,
     window_height: f32,
     scale_factor: f32,
     stroke: f32,
-    font_size: f32,
+    _font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -34,24 +38,23 @@ pub(crate) fn render_status_bar(
 ) -> StatusBarLayout {
     let bar_height = STATUS_BAR_HEIGHT * scale_factor;
     let bar_y = window_height - bar_height;
-    let status_font_size = font_size * 0.82;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size: status_font_size,
-        ligatures: false,
-    };
+    let status_font = STATUS_FONT_PT * scale_factor;
+    let icon_size = 13.0 * scale_factor;
 
-    // 1. Background quad
+    let bg = color(theme.chrome.status_bar);
+    let border = color(theme.chrome.border);
+    let foreground = super::panel::label_ink(theme, bg);
+    let subtle = [foreground[0], foreground[1], foreground[2], 0.85];
+    let divider_color = [border[0], border[1], border[2], 0.65];
+
+    // 1. Background & top hairline border.
     quad_instances.push(QuadInstance::solid(
         [0.0, bar_y, window_width, bar_height],
-        color(theme.chrome.status_bar),
+        bg,
     ));
-
-    // 2. Top separator border
     quad_instances.push(QuadInstance::solid(
         [0.0, bar_y, window_width, stroke],
-        color(theme.chrome.border),
+        border,
     ));
 
     let status = build_status_bar(
@@ -61,7 +64,15 @@ pub(crate) fn render_status_bar(
         crate::status_bar::selected_chars(cursor),
         branch,
     );
-    let foreground = color(theme.foreground);
+
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
 
     let mut layout = StatusBarLayout {
         bar_rect: Rect {
@@ -73,213 +84,198 @@ pub(crate) fn render_status_bar(
         ..Default::default()
     };
 
-    let text_baseline_offset = (bar_height - status_font_size) * 0.5;
+    let spacing = STATUS_BAR_ITEM_SPACING * scale_factor;
+    let mut left_x = STATUS_BAR_PADDING * scale_factor;
 
-    // 3. Left item: Cursor Position
-    let cursor_x = STATUS_BAR_PADDING * scale_factor;
-    let cursor_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &status.cursor.label, &[]);
-    let cursor_w = cursor_line.width();
-    let cursor_baseline = cursor_line.baseline();
-    for cluster in cursor_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            status_font_size,
-            &cluster,
-            cursor_x,
-            bar_y + text_baseline_offset + cursor_baseline,
-            foreground,
-            glyph_instances,
-        );
-    }
+    // 2. Left items: Cursor Position, Git Branch (with icon), Macro indicator.
+    let cursor_w = ui.draw_in_band(
+        &status.cursor.label,
+        status_font,
+        left_x,
+        bar_y,
+        bar_height,
+        subtle,
+    );
     layout.cursor_rect = Rect {
-        x: cursor_x - 4.0 * stroke,
+        x: left_x - 4.0 * scale_factor,
         y: bar_y,
-        width: cursor_w + 8.0 * stroke,
+        width: cursor_w + 8.0 * scale_factor,
         height: bar_height,
     };
+    left_x += cursor_w + spacing;
+
     if let Some(branch_item) = &status.branch {
-        let branch_x = cursor_x + cursor_w + STATUS_BAR_ITEM_SPACING * scale_factor;
-        let branch_line =
-            editor_view
-                .text_layout_mut()
-                .layout_line(&style, &branch_item.label, &[]);
-        let branch_w = branch_line.width();
-        let branch_baseline = branch_line.baseline();
-        for cluster in branch_line.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                status_font_size,
-                &cluster,
-                branch_x,
-                bar_y + text_baseline_offset + branch_baseline,
-                foreground,
-                glyph_instances,
-            );
-        }
+        push_divider(
+            quad_instances,
+            left_x - spacing * 0.5,
+            bar_y,
+            bar_height,
+            stroke,
+            scale_factor,
+            divider_color,
+        );
+        let branch_start = left_x;
+        ui.icon(
+            Icon::GitBranch,
+            left_x,
+            bar_y + (bar_height - icon_size) * 0.5,
+            icon_size,
+            color(theme.accent),
+        );
+        let label_x = left_x + icon_size + 4.0 * scale_factor;
+        let branch_w = ui.draw_in_band(
+            &branch_item.label,
+            status_font,
+            label_x,
+            bar_y,
+            bar_height,
+            foreground,
+        );
+        let total_w = (label_x + branch_w) - branch_start;
         layout.branch_rect = Rect {
-            x: branch_x - 4.0 * stroke,
+            x: branch_start - 4.0 * scale_factor,
             y: bar_y,
-            width: branch_w + 8.0 * stroke,
+            width: total_w + 8.0 * scale_factor,
             height: bar_height,
         };
+        left_x = branch_start + total_w + spacing;
     }
 
-    // Recording Macro indicator (Sublime Text 3 parity)
     if is_recording_macro {
-        let macro_text = "● Recording Macro";
-        let macro_x = if layout.branch_rect.width > 0.0 {
-            layout.branch_rect.x + layout.branch_rect.width
-        } else {
-            cursor_x + cursor_w
-        } + STATUS_BAR_ITEM_SPACING * scale_factor;
-        let macro_line = editor_view
-            .text_layout_mut()
-            .layout_line(&style, macro_text, &[]);
-        let macro_baseline = macro_line.baseline();
-        let macro_color = [0.95, 0.28, 0.28, 1.0];
-        for cluster in macro_line.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                status_font_size,
-                &cluster,
-                macro_x,
-                bar_y + text_baseline_offset + macro_baseline,
-                macro_color,
-                glyph_instances,
-            );
-        }
-    }
-
-    // 4. Right items: Language, EOL, Encoding, Indent
-    let spacing = STATUS_BAR_ITEM_SPACING * scale_factor;
-    let mut right_cursor = window_width - STATUS_BAR_PADDING * scale_factor;
-
-    // Items from right to left:
-    // (a) Language
-    let lang_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &status.language.label, &[]);
-    let lang_w = lang_line.width();
-    let lang_x = right_cursor - lang_w;
-    let lang_baseline = lang_line.baseline();
-    for cluster in lang_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            status_font_size,
-            &cluster,
-            lang_x,
-            bar_y + text_baseline_offset + lang_baseline,
-            foreground,
-            glyph_instances,
+        let danger = semantic_colors(theme).danger;
+        ui.icon(
+            Icon::Record,
+            left_x,
+            bar_y + (bar_height - icon_size) * 0.5,
+            icon_size,
+            danger,
+        );
+        ui.draw_in_band(
+            "Recording Macro",
+            status_font,
+            left_x + icon_size + 4.0 * scale_factor,
+            bar_y,
+            bar_height,
+            danger,
         );
     }
+
+    // 3. Right items: Language, EOL, Encoding, Indent (with subtle dividers).
+    let mut right_cursor = window_width - STATUS_BAR_PADDING * scale_factor;
+
+    let lang_w = ui.measure(&status.language.label, status_font);
+    let lang_x = right_cursor - lang_w;
+    ui.draw_in_band(
+        &status.language.label,
+        status_font,
+        lang_x,
+        bar_y,
+        bar_height,
+        foreground,
+    );
     layout.language_rect = Rect {
-        x: lang_x - 4.0 * stroke,
+        x: lang_x - 4.0 * scale_factor,
         y: bar_y,
-        width: lang_w + 8.0 * stroke,
+        width: lang_w + 8.0 * scale_factor,
         height: bar_height,
     };
     right_cursor = lang_x - spacing;
+    push_divider(
+        quad_instances,
+        right_cursor + spacing * 0.5,
+        bar_y,
+        bar_height,
+        stroke,
+        scale_factor,
+        divider_color,
+    );
 
-    // (b) EOL
-    let eol_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &status.eol.label, &[]);
-    let eol_w = eol_line.width();
+    let eol_w = ui.measure(&status.eol.label, status_font);
     let eol_x = right_cursor - eol_w;
-    let eol_baseline = eol_line.baseline();
-    for cluster in eol_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            status_font_size,
-            &cluster,
-            eol_x,
-            bar_y + text_baseline_offset + eol_baseline,
-            foreground,
-            glyph_instances,
-        );
-    }
+    ui.draw_in_band(
+        &status.eol.label,
+        status_font,
+        eol_x,
+        bar_y,
+        bar_height,
+        subtle,
+    );
     layout.eol_rect = Rect {
-        x: eol_x - 4.0 * stroke,
+        x: eol_x - 4.0 * scale_factor,
         y: bar_y,
-        width: eol_w + 8.0 * stroke,
+        width: eol_w + 8.0 * scale_factor,
         height: bar_height,
     };
     right_cursor = eol_x - spacing;
+    push_divider(
+        quad_instances,
+        right_cursor + spacing * 0.5,
+        bar_y,
+        bar_height,
+        stroke,
+        scale_factor,
+        divider_color,
+    );
 
-    // (c) Encoding
-    let enc_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &status.encoding.label, &[]);
-    let enc_w = enc_line.width();
+    let enc_w = ui.measure(&status.encoding.label, status_font);
     let enc_x = right_cursor - enc_w;
-    let enc_baseline = enc_line.baseline();
-    for cluster in enc_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            status_font_size,
-            &cluster,
-            enc_x,
-            bar_y + text_baseline_offset + enc_baseline,
-            foreground,
-            glyph_instances,
-        );
-    }
+    ui.draw_in_band(
+        &status.encoding.label,
+        status_font,
+        enc_x,
+        bar_y,
+        bar_height,
+        subtle,
+    );
     layout.encoding_rect = Rect {
-        x: enc_x - 4.0 * stroke,
+        x: enc_x - 4.0 * scale_factor,
         y: bar_y,
-        width: enc_w + 8.0 * stroke,
+        width: enc_w + 8.0 * scale_factor,
         height: bar_height,
     };
     right_cursor = enc_x - spacing;
+    push_divider(
+        quad_instances,
+        right_cursor + spacing * 0.5,
+        bar_y,
+        bar_height,
+        stroke,
+        scale_factor,
+        divider_color,
+    );
 
-    // (d) Indent
-    let ind_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &status.indent.label, &[]);
-    let ind_w = ind_line.width();
+    let ind_w = ui.measure(&status.indent.label, status_font);
     let ind_x = right_cursor - ind_w;
-    let ind_baseline = ind_line.baseline();
-    for cluster in ind_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            status_font_size,
-            &cluster,
-            ind_x,
-            bar_y + text_baseline_offset + ind_baseline,
-            foreground,
-            glyph_instances,
-        );
-    }
+    ui.draw_in_band(
+        &status.indent.label,
+        status_font,
+        ind_x,
+        bar_y,
+        bar_height,
+        subtle,
+    );
     layout.indent_rect = Rect {
-        x: ind_x - 4.0 * stroke,
+        x: ind_x - 4.0 * scale_factor,
         y: bar_y,
-        width: ind_w + 8.0 * stroke,
+        width: ind_w + 8.0 * scale_factor,
         height: bar_height,
     };
 
     layout
+}
+
+fn push_divider(
+    quads: &mut Vec<QuadInstance>,
+    x: f32,
+    bar_y: f32,
+    bar_h: f32,
+    stroke: f32,
+    scale: f32,
+    ink: [f32; 4],
+) {
+    let pad = 6.0 * scale;
+    quads.push(QuadInstance::solid(
+        [x, bar_y + pad, stroke, (bar_h - 2.0 * pad).max(1.0)],
+        ink,
+    ));
 }

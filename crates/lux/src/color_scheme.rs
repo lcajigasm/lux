@@ -195,23 +195,21 @@ pub(crate) fn parse_scheme(text: &str) -> Result<LoadedScheme, String> {
     let selection = optional_color(&globals, "selection")
         .unwrap_or(Color::rgba(accent.r, accent.g, accent.b, 0x55));
     let muted = optional_color(&globals, "muted").unwrap_or(foreground);
+    let derived = lux_ui::theme::derived_chrome(background);
     let chrome = ChromeColors {
-        sidebar: optional_color(&globals, "sidebar").unwrap_or(lux_ui::shift(background, -14)),
-        tab_bar: optional_color(&globals, "tab_bar").unwrap_or(lux_ui::shift(background, -16)),
-        tab_inactive: optional_color(&globals, "tab_inactive")
-            .unwrap_or(lux_ui::shift(background, -8)),
-        status_bar: optional_color(&globals, "status_bar")
-            .unwrap_or(lux_ui::shift(background, -16)),
-        panel: optional_color(&globals, "panel").unwrap_or(lux_ui::shift(background, -12)),
-        panel_input: optional_color(&globals, "panel_input")
-            .unwrap_or(lux_ui::shift(background, 18)),
-        panel_row: optional_color(&globals, "panel_row").unwrap_or(lux_ui::shift(background, 32)),
-        border: optional_color(&globals, "border").unwrap_or(lux_ui::shift(background, 24)),
+        sidebar: optional_color(&globals, "sidebar").unwrap_or(derived.sidebar),
+        tab_bar: optional_color(&globals, "tab_bar").unwrap_or(derived.tab_bar),
+        tab_inactive: optional_color(&globals, "tab_inactive").unwrap_or(derived.tab_inactive),
+        status_bar: optional_color(&globals, "status_bar").unwrap_or(derived.status_bar),
+        panel: optional_color(&globals, "panel").unwrap_or(derived.panel),
+        panel_input: optional_color(&globals, "panel_input").unwrap_or(derived.panel_input),
+        panel_row: optional_color(&globals, "panel_row").unwrap_or(derived.panel_row),
+        border: optional_color(&globals, "border").unwrap_or(derived.border),
         gutter: optional_color(&globals, "gutter").unwrap_or(background),
         // An explicit `line_highlight` is kept as written. Without one, the
         // derived highlight is fitted under the selection like a bundled one.
         line_highlight: optional_color(&globals, "line_highlight").unwrap_or_else(|| {
-            lux_ui::fit_line_highlight(selection, lux_ui::shift(background, 12), background)
+            lux_ui::fit_line_highlight(selection, derived.line_highlight, background)
         }),
     };
     let leaked_name = leak_str(name);

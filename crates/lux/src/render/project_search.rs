@@ -1,7 +1,9 @@
 //! Render pass for the project search & replace floating overlay.
 
 use crate::project_search::{ProjectSearchState, SearchField};
-use crate::render::paint::{color, push_glyph};
+use crate::render::icons::{Icon, file_icon};
+use crate::render::paint::color;
+use crate::render::ui_primitives::{UiPainter, push_bordered_rect, push_elevated_menu};
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::{EditorView, Theme};
 use swash::FontRef;
@@ -14,7 +16,7 @@ pub(crate) fn render_project_search(
     tab_bar_height: f32,
     scale_factor: f32,
     stroke: f32,
-    font_size: f32,
+    _font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -26,213 +28,133 @@ pub(crate) fn render_project_search(
 ) {
     let modal_width = (640.0 * scale_factor).min(window_width - 32.0 * scale_factor);
     let modal_x = (window_width - modal_width) * 0.5;
-    let modal_y = tab_bar_height + 24.0 * scale_factor;
+    let modal_y = tab_bar_height + 16.0 * scale_factor;
 
-    let row_h = 24.0 * scale_factor;
-    let header_h = if state.is_replace {
-        row_h * 4.0
-    } else {
-        row_h * 2.8
-    };
+    let row_h = 26.0 * scale_factor;
+    let input_h = 28.0 * scale_factor;
+    let gap = 6.0 * scale_factor;
+    let fields = if state.is_replace { 3 } else { 2 };
+    let header_h = 12.0 * scale_factor + fields as f32 * (input_h + gap) + 4.0 * scale_factor;
     let max_visible_rows = 10;
     let list_h = (state.matches.len().min(max_visible_rows) as f32) * row_h;
-    let modal_h = header_h + list_h + 16.0 * scale_factor;
+    let modal_h = header_h + list_h + 10.0 * scale_factor;
 
-    // Background shadow & modal quad
-    quad_instances.push(QuadInstance::solid(
+    push_elevated_menu(
+        quad_instances,
         [modal_x, modal_y, modal_width, modal_h],
-        color(theme.chrome.panel),
-    ));
+        10.0 * scale_factor,
+        theme,
+        scale_factor,
+        stroke,
+    );
 
-    // Border outline
-    quad_instances.push(QuadInstance::solid(
-        [modal_x, modal_y, modal_width, stroke],
-        color(theme.accent),
-    ));
+    let card_bg = super::panel::card_fill(theme);
+    let field_bg = super::panel::field_fill(theme);
+    let border = color(theme.chrome.border);
+    let accent = color(theme.accent);
+    let fg = super::panel::label_ink(theme, field_bg);
+    let muted = super::panel::hint_ink(theme, field_bg);
+    let input_font = 12.5 * scale_factor;
 
-    let input_font_size = font_size * 0.95;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size: input_font_size,
-        ligatures: false,
-    };
-
-    // 1. Find Query Input Box
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
     let input_x = modal_x + 12.0 * scale_factor;
-    let input_y = modal_y + 10.0 * scale_factor;
     let input_w = modal_width - 24.0 * scale_factor;
-    let input_h = 24.0 * scale_factor;
 
-    let find_bg = if state.focused_field == SearchField::Find {
-        color(theme.chrome.panel_input)
-    } else {
-        color(theme.chrome.gutter)
-    };
-    quad_instances.push(QuadInstance::solid(
-        [input_x, input_y, input_w, input_h],
-        find_bg,
-    ));
-
-    let find_text = if state.find_query.is_empty() {
-        "Find: Search in files...".to_string()
-    } else {
-        format!("Find: {}", state.find_query)
-    };
-    let find_color = if state.find_query.is_empty() {
-        color(theme.muted)
-    } else {
-        color(theme.foreground)
-    };
-
-    let layout = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &find_text, &[]);
-    for cluster in layout.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            input_font_size,
-            &cluster,
-            input_x + 6.0 * scale_factor,
-            input_y + (input_h - input_font_size) * 0.5 + layout.baseline(),
-            find_color,
-            glyph_instances,
-        );
-    }
-
-    if state.focused_field == SearchField::Find {
-        let caret_x = input_x + 6.0 * scale_factor + layout.width();
-        quad_instances.push(QuadInstance::solid(
-            [
-                caret_x,
-                input_y + 3.0 * scale_factor,
-                2.0 * stroke,
-                input_h - 6.0 * scale_factor,
-            ],
-            color(theme.accent),
-        ));
-    }
-
-    // 2. Where Query Input Box
-    let where_y = input_y + input_h + 6.0 * scale_factor;
-    let where_bg = if state.focused_field == SearchField::Where {
-        color(theme.chrome.panel_input)
-    } else {
-        color(theme.chrome.gutter)
-    };
-    quad_instances.push(QuadInstance::solid(
-        [input_x, where_y, input_w, input_h],
-        where_bg,
-    ));
-
-    let where_text = if state.where_query.is_empty() {
-        "Where: (e.g. ./src, *.rs, -*.test.rs)".to_string()
-    } else {
-        format!("Where: {}", state.where_query)
-    };
-    let where_color = if state.where_query.is_empty() {
-        color(theme.muted)
-    } else {
-        color(theme.foreground)
-    };
-
-    let where_layout = editor_view
-        .text_layout_mut()
-        .layout_line(&style, &where_text, &[]);
-    for cluster in where_layout.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            input_font_size,
-            &cluster,
-            input_x + 6.0 * scale_factor,
-            where_y + (input_h - input_font_size) * 0.5 + where_layout.baseline(),
-            where_color,
-            glyph_instances,
-        );
-    }
-
-    if state.focused_field == SearchField::Where {
-        let caret_x = input_x + 6.0 * scale_factor + where_layout.width();
-        quad_instances.push(QuadInstance::solid(
-            [
-                caret_x,
-                where_y + 3.0 * scale_factor,
-                2.0 * stroke,
-                input_h - 6.0 * scale_factor,
-            ],
-            color(theme.accent),
-        ));
-    }
-
-    // 3. Replace Query Input Box (if replace mode)
-    if state.is_replace {
-        let replace_y = where_y + input_h + 6.0 * scale_factor;
-        let replace_bg = if state.focused_field == SearchField::Replace {
-            color(theme.chrome.panel_input)
-        } else {
-            color(theme.chrome.gutter)
-        };
-        quad_instances.push(QuadInstance::solid(
-            [input_x, replace_y, input_w, input_h],
-            replace_bg,
-        ));
-
-        let rep_text = if state.replace_query.is_empty() {
-            "Replace: (Enter on Replace to apply)".to_string()
-        } else {
-            format!("Replace: {}", state.replace_query)
-        };
-        let rep_color = if state.replace_query.is_empty() {
-            color(theme.muted)
-        } else {
-            color(theme.foreground)
-        };
-
-        let rep_layout = editor_view
-            .text_layout_mut()
-            .layout_line(&style, &rep_text, &[]);
-        for cluster in rep_layout.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                input_font_size,
-                &cluster,
-                input_x + 6.0 * scale_factor,
-                replace_y + (input_h - input_font_size) * 0.5 + rep_layout.baseline(),
-                rep_color,
-                glyph_instances,
+    let mut paint_input =
+        |y: f32, icon: Icon, label: &str, value: &str, placeholder: &str, focused: bool| {
+            let edge = if focused { accent } else { border };
+            push_bordered_rect(
+                quad_instances,
+                [input_x, y, input_w, input_h],
+                6.0 * scale_factor,
+                field_bg,
+                edge,
+                stroke,
             );
-        }
+            let icon_size = 13.0 * scale_factor;
+            ui.icon(
+                icon,
+                input_x + 8.0 * scale_factor,
+                y + (input_h - icon_size) * 0.5,
+                icon_size,
+                if focused { accent } else { muted },
+            );
+            let text_x = input_x + 8.0 * scale_factor + icon_size + 7.0 * scale_factor;
+            let text = if value.is_empty() {
+                format!("{label}: {placeholder}")
+            } else {
+                format!("{label}: {value}")
+            };
+            let ink = if value.is_empty() { muted } else { fg };
+            let w = ui.draw_in_band(&text, input_font, text_x, y, input_h, ink);
+            if focused {
+                let caret_x = (text_x + w + stroke).min(input_x + input_w - 6.0 * scale_factor);
+                quad_instances.push(QuadInstance::solid(
+                    [
+                        caret_x,
+                        y + 5.0 * scale_factor,
+                        2.0 * stroke,
+                        input_h - 10.0 * scale_factor,
+                    ],
+                    accent,
+                ));
+            }
+        };
 
-        if state.focused_field == SearchField::Replace {
-            let caret_x = input_x + 6.0 * scale_factor + rep_layout.width();
-            quad_instances.push(QuadInstance::solid(
-                [
-                    caret_x,
-                    replace_y + 3.0 * scale_factor,
-                    2.0 * stroke,
-                    input_h - 6.0 * scale_factor,
-                ],
-                color(theme.accent),
-            ));
-        }
+    let y0 = modal_y + 12.0 * scale_factor;
+    paint_input(
+        y0,
+        Icon::Search,
+        "Find",
+        &state.find_query,
+        "Search in files…",
+        state.focused_field == SearchField::Find,
+    );
+    let y1 = y0 + input_h + gap;
+    paint_input(
+        y1,
+        Icon::Folder,
+        "Where",
+        &state.where_query,
+        "./src, *.rs, -*.test.rs",
+        state.focused_field == SearchField::Where,
+    );
+    if state.is_replace {
+        let y2 = y1 + input_h + gap;
+        paint_input(
+            y2,
+            Icon::Replace,
+            "Replace",
+            &state.replace_query,
+            "Press Enter to replace",
+            state.focused_field == SearchField::Replace,
+        );
     }
 
-    // 3. Results List
+    if !state.matches.is_empty() {
+        quad_instances.push(QuadInstance::solid(
+            [
+                modal_x + stroke,
+                modal_y + header_h - 4.0 * scale_factor,
+                modal_width - 2.0 * stroke,
+                stroke,
+            ],
+            [border[0], border[1], border[2], 0.65],
+        ));
+    }
+
     let list_y = modal_y + header_h;
-    let item_style = lux_render::LineStyle {
-        family: &family,
-        font_size: font_size * 0.85,
-        ligatures: false,
-    };
+    let item_font = 12.0 * scale_factor;
+    let sel_fill = color(theme.chrome.panel_row);
+    let list_fg = super::panel::label_ink(theme, card_bg);
+    let list_muted = super::panel::hint_ink(theme, card_bg);
 
     let start_idx = state
         .selected_index
@@ -242,16 +164,16 @@ pub(crate) fn render_project_search(
     for (row_offset, match_idx) in (start_idx..end_idx).enumerate() {
         let is_selected = match_idx == state.selected_index;
         let y = list_y + row_offset as f32 * row_h;
-
         if is_selected {
-            quad_instances.push(QuadInstance::solid(
-                [input_x, y, input_w, row_h],
+            quad_instances.push(QuadInstance::rounded(
                 [
-                    theme.selection.r as f32 / 255.0,
-                    theme.selection.g as f32 / 255.0,
-                    theme.selection.b as f32 / 255.0,
-                    0.4,
+                    input_x - 4.0 * scale_factor,
+                    y + 1.0 * scale_factor,
+                    input_w + 8.0 * scale_factor,
+                    row_h - 2.0 * scale_factor,
                 ],
+                sel_fill,
+                5.0 * scale_factor,
             ));
         }
 
@@ -261,38 +183,41 @@ pub(crate) fn render_project_search(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("");
+        let (ic, ic_color) = file_icon(file_name, theme);
+        let icon_size = 13.0 * scale_factor;
+        ui.icon(
+            ic,
+            input_x + 4.0 * scale_factor,
+            y + (row_h - icon_size) * 0.5,
+            icon_size,
+            ic_color,
+        );
+
         let row_label = format!(
             "{}:{}: {}",
             file_name,
             matched.line_number,
             matched.line.trim()
         );
-
-        let label_color = if is_selected {
-            color(theme.foreground)
+        let ink = if is_selected {
+            super::panel::label_ink(theme, sel_fill)
         } else {
-            color(theme.muted)
+            list_muted
         };
-
-        let row_layout = editor_view
-            .text_layout_mut()
-            .layout_line(&item_style, &row_label, &[]);
-        for cluster in row_layout.clusters() {
-            if cluster.x + 8.0 * scale_factor > input_w {
-                break;
-            }
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size * 0.85,
-                &cluster,
-                input_x + 8.0 * scale_factor,
-                y + (row_h - font_size * 0.85) * 0.5 + row_layout.baseline(),
-                label_color,
-                glyph_instances,
-            );
-        }
+        let text_x = input_x + 4.0 * scale_factor + icon_size + 6.0 * scale_factor;
+        let start = ui.glyphs.len();
+        ui.draw_in_band(
+            &row_label,
+            item_font,
+            text_x,
+            y,
+            row_h,
+            if is_selected { ink } else { list_fg },
+        );
+        super::clip::clip_glyphs(
+            ui.glyphs,
+            start,
+            [text_x, y, (input_x + input_w - text_x).max(0.0), row_h],
+        );
     }
 }

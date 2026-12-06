@@ -1,234 +1,394 @@
-//! Small geometric icons for selector rows. Each one is a few rounded
-//! quads, drawn in the same pass as the panel. No icon font is bundled.
+//! Vector UI and file-type icons rendered from the bundled Microsoft Codicons
+//! font (`assets/codicons/codicon.ttf`, MIT license).
+//!
+//! Every icon rasterizes directly into the shared GPU `GlyphAtlas` through
+//! `swash`, producing crisp, HiDPI-sharp vector glyphs in the same text pass
+//! with zero disk I/O and zero extra pipelines.
 
-use lux_render::QuadInstance;
+use std::sync::OnceLock;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Icon {
-    File,
-    Edit,
-    View,
-    Symbol,
-    Command,
-    Snippet,
-    /// The find bar's in-selection toggle: a block beside two lines.
-    Selection,
-    /// The active choice in a picker, e.g. the current color scheme.
-    Check,
+use lux_render::{GlyphAtlas, GlyphInstance, GlyphKey, TextRenderingMode};
+use swash::FontRef;
+use swash::scale::ScaleContext;
+
+use crate::app::ATLAS_SIDE;
+use crate::render::paint::{color, faded};
+
+static CODICON_BYTES: &[u8] = include_bytes!("../../assets/codicons/codicon.ttf");
+
+/// Returns the process-lifetime `FontRef` for the bundled Codicons font.
+pub(crate) fn codicon_font() -> FontRef<'static> {
+    static FONT: OnceLock<FontRef<'static>> = OnceLock::new();
+    *FONT.get_or_init(|| {
+        FontRef::from_index(CODICON_BYTES, 0).expect("bundled codicon.ttf must parse")
+    })
 }
 
-fn mark(
-    quads: &mut Vec<QuadInstance>,
+/// Semantic UI and file-type icons mapped to verified Codicons codepoints.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)]
+pub(crate) enum Icon {
+    // Files & folders
+    File,
+    FileCode,
+    FileText,
+    FileMedia,
+    FileBinary,
+    FilePdf,
+    FileZip,
+    Markdown,
+    Json,
+    Folder,
+    FolderOpened,
+    Files,
+    Gear,
+    Lock,
+    Database,
+    Globe,
+    // Chevrons, arrows, controls
+    ChevronRight,
+    ChevronDown,
+    ChevronUp,
+    ArrowUp,
+    ArrowDown,
+    Close,
+    Add,
+    Remove,
+    Check,
+    Pin,
+    Pinned,
+    // Search & replace
+    Search,
+    Regex,
+    CaseSensitive,
+    WholeWord,
+    Selection,
+    PreserveCase,
+    Replace,
+    ReplaceAll,
+    // Code & symbols
+    Symbol,
+    SymbolClass,
+    SymbolStruct,
+    SymbolVariable,
+    SymbolProperty,
+    SymbolKeyword,
+    Snippet,
+    Code,
+    Edit,
+    View,
+    Command,
+    Sparkle,
+    // Git & diagnostics
+    GitBranch,
+    GitCommit,
+    GitMerge,
+    SourceControl,
+    Error,
+    Warning,
+    Info,
+    Pass,
+    Discard,
+    // Workspace & settings
+    Terminal,
+    Tools,
+    SettingsGear,
+    Sliders,
+    Paintcan,
+    Keyboard,
+    Layout,
+    Extensions,
+    Play,
+    Record,
+    CircleFilled,
+    Eye,
+    SplitHorizontal,
+    Book,
+}
+
+impl Icon {
+    /// Unicode codepoint in `codicon.ttf` (`@vscode/codicons` 0.0.36).
+    pub(crate) const fn codepoint(self) -> char {
+        match self {
+            Self::File => '\u{EA7B}',
+            Self::FileCode => '\u{EAE9}',
+            Self::FileText => '\u{EA7B}',
+            Self::FileMedia => '\u{EAEA}',
+            Self::FileBinary => '\u{EAE8}',
+            Self::FilePdf => '\u{EAEB}',
+            Self::FileZip => '\u{EAEF}',
+            Self::Markdown => '\u{EB1D}',
+            Self::Json => '\u{EB0F}',
+            Self::Folder => '\u{EA83}',
+            Self::FolderOpened => '\u{EAF7}',
+            Self::Files => '\u{EAF0}',
+            Self::Gear => '\u{EAF8}',
+            Self::Lock => '\u{EA75}',
+            Self::Database => '\u{EACE}',
+            Self::Globe => '\u{EB01}',
+            Self::ChevronRight => '\u{EAB6}',
+            Self::ChevronDown => '\u{EAB4}',
+            Self::ChevronUp => '\u{EAB7}',
+            Self::ArrowUp => '\u{EAA1}',
+            Self::ArrowDown => '\u{EA9A}',
+            Self::Close => '\u{EA76}',
+            Self::Add => '\u{EA60}',
+            Self::Remove => '\u{EB3B}',
+            Self::Check => '\u{EAB2}',
+            Self::Pin => '\u{EB2B}',
+            Self::Pinned => '\u{EBA0}',
+            Self::Search => '\u{EA6D}',
+            Self::Regex => '\u{EB38}',
+            Self::CaseSensitive => '\u{EAB1}',
+            Self::WholeWord => '\u{EB7E}',
+            Self::Selection => '\u{EB85}',
+            Self::PreserveCase => '\u{EB2E}',
+            Self::Replace => '\u{EB3D}',
+            Self::ReplaceAll => '\u{EB3C}',
+            Self::Symbol => '\u{EA8C}',
+            Self::SymbolClass => '\u{EB5B}',
+            Self::SymbolStruct => '\u{EA91}',
+            Self::SymbolVariable => '\u{EA88}',
+            Self::SymbolProperty => '\u{EB65}',
+            Self::SymbolKeyword => '\u{EB62}',
+            Self::Snippet => '\u{EB66}',
+            Self::Code => '\u{EAC4}',
+            Self::Edit => '\u{EA73}',
+            Self::View => '\u{EB56}',
+            Self::Command => '\u{EB63}',
+            Self::Sparkle => '\u{EC10}',
+            Self::GitBranch => '\u{EA68}',
+            Self::GitCommit => '\u{EAFC}',
+            Self::GitMerge => '\u{EAFE}',
+            Self::SourceControl => '\u{EA68}',
+            Self::Error => '\u{EA87}',
+            Self::Warning => '\u{EA6C}',
+            Self::Info => '\u{EA74}',
+            Self::Pass => '\u{EBA4}',
+            Self::Discard => '\u{EAE2}',
+            Self::Terminal => '\u{EA85}',
+            Self::Tools => '\u{EB6D}',
+            Self::SettingsGear => '\u{EB51}',
+            Self::Sliders => '\u{EBEB}',
+            Self::Paintcan => '\u{EB2A}',
+            Self::Keyboard => '\u{EA65}',
+            Self::Layout => '\u{EBEB}',
+            Self::Extensions => '\u{EAE6}',
+            Self::Play => '\u{EB2C}',
+            Self::Record => '\u{EBA7}',
+            Self::CircleFilled => '\u{EA71}',
+            Self::Eye => '\u{EA70}',
+            Self::SplitHorizontal => '\u{EB56}',
+            Self::Book => '\u{EAA4}',
+        }
+    }
+}
+
+/// Rasterizes `icon` at `size` physical pixels and centers it inside the box
+/// `[x, y, size, size]`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_icon_glyph(
+    icon: Icon,
+    atlas: &mut GlyphAtlas,
+    atlas_dirty: &mut bool,
+    scale_cx: &mut ScaleContext,
     x: f32,
     y: f32,
-    w: f32,
-    h: f32,
-    color: [f32; 4],
-    radius: f32,
+    size: f32,
+    ink: [f32; 4],
+    glyphs: &mut Vec<GlyphInstance>,
 ) {
-    quads.push(QuadInstance::rounded(
-        [x, y, w, h],
-        super::paint::faded(color),
-        radius,
+    let font = codicon_font();
+    let glyph_id = font.charmap().map(icon.codepoint());
+    if glyph_id == 0 {
+        return;
+    }
+    let key = GlyphKey::new(
+        font.key.value(),
+        glyph_id,
+        size,
+        0.0,
+        TextRenderingMode::Grayscale,
+    );
+    let was_cached = atlas.is_cached(&key);
+    let Some(entry) = atlas.rasterize(scale_cx, font, key) else {
+        return;
+    };
+    if !was_cached {
+        *atlas_dirty = true;
+    }
+    if entry.width == 0 || entry.height == 0 {
+        return;
+    }
+    let side = ATLAS_SIDE as f32;
+    let uv = [
+        entry.atlas_x as f32 / side,
+        entry.atlas_y as f32 / side,
+        (entry.atlas_x + entry.width) as f32 / side,
+        (entry.atlas_y + entry.height) as f32 / side,
+    ];
+    let gx = (x + (size - entry.width as f32) * 0.5).round();
+    let gy = (y + (size - entry.height as f32) * 0.5).round();
+    glyphs.push(GlyphInstance::new(
+        [gx, gy, entry.width as f32, entry.height as f32],
+        uv,
+        faded(ink),
+        entry.kind,
     ));
 }
 
-pub(crate) fn push_icon(
+/// Centers `icon` of `icon_size` inside an arbitrary rectangle `[rx, ry, rw, rh]`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_icon_centered(
     icon: Icon,
-    quads: &mut Vec<QuadInstance>,
-    x: f32,
-    y: f32,
-    size: f32,
+    atlas: &mut GlyphAtlas,
+    atlas_dirty: &mut bool,
+    scale_cx: &mut ScaleContext,
+    rect: [f32; 4],
+    icon_size: f32,
     ink: [f32; 4],
-    hole: [f32; 4],
+    glyphs: &mut Vec<GlyphInstance>,
 ) {
-    let u = size / 14.0;
-    match icon {
-        Icon::File => mark(quads, x + 3.0 * u, y + u, 8.0 * u, 12.0 * u, ink, 1.5 * u),
-        Icon::Edit => {
-            for i in 0..3 {
-                mark(
-                    quads,
-                    x + 2.0 * u,
-                    y + (3.0 + i as f32 * 3.5) * u,
-                    10.0 * u,
-                    1.6 * u,
-                    ink,
-                    0.8 * u,
-                );
-            }
-        }
-        Icon::View => {
-            mark(quads, x + u, y + 2.0 * u, 12.0 * u, 10.0 * u, ink, 1.5 * u);
-            mark(quads, x + 3.0 * u, y + 4.0 * u, 8.0 * u, 6.0 * u, hole, u);
-        }
-        Icon::Symbol => {
-            mark(quads, x + 6.0 * u, y + 2.0 * u, 2.0 * u, 10.0 * u, ink, u);
-            mark(quads, x + 2.0 * u, y + 6.0 * u, 10.0 * u, 2.0 * u, ink, u);
-        }
-        Icon::Command => {
-            mark(quads, x + 3.0 * u, y + 3.0 * u, 2.0 * u, 8.0 * u, ink, u);
-            mark(quads, x + 5.0 * u, y + 6.0 * u, 6.0 * u, 2.0 * u, ink, u);
-        }
-        Icon::Snippet => {
-            mark(quads, x + 2.0 * u, y + 2.0 * u, 6.0 * u, 10.0 * u, ink, u);
-            mark(
-                quads,
-                x + 9.0 * u,
-                y + 4.0 * u,
-                3.0 * u,
-                2.0 * u,
-                ink,
-                0.6 * u,
-            );
-            mark(
-                quads,
-                x + 9.0 * u,
-                y + 8.0 * u,
-                3.0 * u,
-                2.0 * u,
-                ink,
-                0.6 * u,
-            );
-        }
-        Icon::Selection => {
-            mark(quads, x + 2.0 * u, y + 3.0 * u, 4.0 * u, 4.0 * u, ink, u);
-            mark(
-                quads,
-                x + 8.0 * u,
-                y + 4.0 * u,
-                4.0 * u,
-                1.6 * u,
-                ink,
-                0.8 * u,
-            );
-            mark(
-                quads,
-                x + 8.0 * u,
-                y + 8.0 * u,
-                4.0 * u,
-                1.6 * u,
-                ink,
-                0.8 * u,
-            );
-        }
-        Icon::Check => {
-            // Two strokes of round dots: a short fall, then a long rise.
-            let dot = 2.2 * u;
-            let path: [(f32, f32); 3] = [(2.0, 7.0), (5.5, 10.5), (12.0, 3.5)];
-            for pair in path.windows(2) {
-                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-                let steps = ((x1 - x0).abs().max((y1 - y0).abs()) * 2.0).ceil() as usize;
-                for step in 0..=steps {
-                    let t = step as f32 / steps as f32;
-                    let cx = x0 + (x1 - x0) * t;
-                    let cy = y0 + (y1 - y0) * t;
-                    mark(
-                        quads,
-                        x + cx * u - dot * 0.5,
-                        y + cy * u - dot * 0.5,
-                        dot,
-                        dot,
-                        ink,
-                        dot * 0.5,
-                    );
-                }
-            }
-        }
-    }
+    let x = rect[0] + (rect[2] - icon_size) * 0.5;
+    let y = rect[1] + (rect[3] - icon_size) * 0.5;
+    push_icon_glyph(
+        icon,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        x,
+        y,
+        icon_size,
+        ink,
+        glyphs,
+    );
 }
 
-/// Folder or file mark for a sidebar row. The left slot is the disclosure
-/// on a directory and empty on a file, so names share one column. These
-/// quads are not under the selector fade.
-pub(crate) fn push_tree_icon(
-    quads: &mut Vec<QuadInstance>,
-    x: f32,
-    y: f32,
-    size: f32,
-    ink: [f32; 4],
-    directory: bool,
-    expanded: bool,
-) {
-    let u = size / 22.0;
-    if directory {
-        if expanded {
-            mark_solid(quads, x + u, y + 8.0 * u, 8.0 * u, 1.8 * u, ink, 0.4 * u);
-            mark_solid(
-                quads,
-                x + 2.4 * u,
-                y + 10.2 * u,
-                5.2 * u,
-                1.8 * u,
-                ink,
-                0.4 * u,
-            );
-            mark_solid(
-                quads,
-                x + 3.8 * u,
-                y + 12.4 * u,
-                2.4 * u,
-                1.8 * u,
-                ink,
-                0.4 * u,
-            );
-        } else {
-            mark_solid(
-                quads,
-                x + 2.0 * u,
-                y + 6.0 * u,
-                1.8 * u,
-                8.0 * u,
-                ink,
-                0.4 * u,
-            );
-            mark_solid(
-                quads,
-                x + 4.2 * u,
-                y + 7.4 * u,
-                1.8 * u,
-                5.2 * u,
-                ink,
-                0.4 * u,
-            );
-            mark_solid(
-                quads,
-                x + 6.4 * u,
-                y + 8.8 * u,
-                1.8 * u,
-                2.4 * u,
-                ink,
-                0.4 * u,
-            );
-        }
+/// Maps a filename to a semantic Codicon and a subtle, theme-adapted tint.
+pub(crate) fn file_icon(filename: &str, theme: &lux_ui::Theme) -> (Icon, [f32; 4]) {
+    let lower = filename.to_ascii_lowercase();
+    let is_light = is_light_surface(theme.background);
+    let tint = |dark: [f32; 3], light: [f32; 3]| -> [f32; 4] {
+        let rgb = if is_light { light } else { dark };
+        [rgb[0], rgb[1], rgb[2], 1.0]
+    };
+
+    if lower.ends_with(".lock") || lower == "cargo.lock" || lower == "package-lock.json" {
+        return (Icon::Lock, color(theme.muted));
     }
-    let body_x = x + 10.0 * u;
-    if directory {
-        mark_solid(quads, body_x, y + 6.0 * u, 5.0 * u, 2.2 * u, ink, 0.6 * u);
-        mark_solid(quads, body_x, y + 7.8 * u, 8.0 * u, 6.5 * u, ink, 0.8 * u);
-    } else {
-        mark_solid(
-            quads,
-            body_x + u,
-            y + 4.0 * u,
-            6.5 * u,
-            12.0 * u,
-            ink,
-            0.8 * u,
+    if lower == ".gitignore" || lower == ".gitattributes" || lower == ".gitmodules" {
+        return (
+            Icon::GitCommit,
+            tint([0.93, 0.48, 0.35], [0.76, 0.28, 0.16]),
         );
     }
+    if lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".mdx") {
+        return (Icon::Markdown, tint([0.45, 0.72, 0.96], [0.14, 0.45, 0.78]));
+    }
+    if lower.ends_with(".json")
+        || lower.ends_with(".jsonc")
+        || lower.ends_with(".sublime-color-scheme")
+    {
+        return (Icon::Json, tint([0.93, 0.78, 0.38], [0.68, 0.49, 0.06]));
+    }
+    if lower.ends_with(".toml")
+        || lower.ends_with(".yaml")
+        || lower.ends_with(".yml")
+        || lower.ends_with(".ini")
+        || lower.ends_with(".cfg")
+        || lower.ends_with(".conf")
+        || lower == ".editorconfig"
+    {
+        return (Icon::Gear, tint([0.74, 0.72, 0.86], [0.42, 0.40, 0.56]));
+    }
+    if lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".svg")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".ico")
+        || lower.ends_with(".icns")
+    {
+        return (
+            Icon::FileMedia,
+            tint([0.78, 0.56, 0.92], [0.54, 0.28, 0.72]),
+        );
+    }
+    if lower.ends_with(".pdf") {
+        return (Icon::FilePdf, tint([0.92, 0.42, 0.42], [0.76, 0.18, 0.18]));
+    }
+    if lower.ends_with(".zip")
+        || lower.ends_with(".tar")
+        || lower.ends_with(".gz")
+        || lower.ends_with(".xz")
+    {
+        return (Icon::FileZip, tint([0.85, 0.68, 0.42], [0.62, 0.44, 0.14]));
+    }
+    if lower.ends_with(".sql") || lower.ends_with(".db") || lower.ends_with(".sqlite") {
+        return (Icon::Database, tint([0.44, 0.78, 0.86], [0.12, 0.50, 0.62]));
+    }
+    if lower.ends_with(".sh")
+        || lower.ends_with(".bash")
+        || lower.ends_with(".zsh")
+        || lower.ends_with(".fish")
+        || lower.ends_with(".ps1")
+    {
+        return (Icon::Terminal, tint([0.52, 0.84, 0.52], [0.16, 0.54, 0.22]));
+    }
+    if lower.ends_with(".html") || lower.ends_with(".htm") || lower.ends_with(".xml") {
+        return (Icon::Globe, tint([0.92, 0.54, 0.36], [0.76, 0.32, 0.12]));
+    }
+    if lower.ends_with(".rs") {
+        return (Icon::FileCode, tint([0.92, 0.56, 0.38], [0.74, 0.32, 0.12]));
+    }
+    if lower.ends_with(".ts") || lower.ends_with(".tsx") {
+        return (Icon::FileCode, tint([0.38, 0.68, 0.96], [0.12, 0.44, 0.78]));
+    }
+    if lower.ends_with(".js") || lower.ends_with(".jsx") || lower.ends_with(".mjs") {
+        return (Icon::FileCode, tint([0.94, 0.82, 0.36], [0.66, 0.52, 0.06]));
+    }
+    if lower.ends_with(".py") {
+        return (Icon::FileCode, tint([0.44, 0.76, 0.90], [0.16, 0.48, 0.68]));
+    }
+    if lower.ends_with(".css") || lower.ends_with(".scss") || lower.ends_with(".less") {
+        return (Icon::FileCode, tint([0.64, 0.56, 0.96], [0.40, 0.30, 0.76]));
+    }
+    if lower.ends_with(".go")
+        || lower.ends_with(".c")
+        || lower.ends_with(".h")
+        || lower.ends_with(".cpp")
+        || lower.ends_with(".hpp")
+        || lower.ends_with(".java")
+        || lower.ends_with(".kt")
+        || lower.ends_with(".swift")
+        || lower.ends_with(".rb")
+        || lower.ends_with(".wgsl")
+    {
+        return (Icon::FileCode, tint([0.48, 0.80, 0.76], [0.12, 0.52, 0.48]));
+    }
+    if lower.ends_with(".txt") || lower == "license" || lower == "readme" {
+        return (Icon::FileText, color(theme.muted));
+    }
+    (Icon::File, color(theme.muted))
 }
 
-fn mark_solid(
-    quads: &mut Vec<QuadInstance>,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    color: [f32; 4],
-    radius: f32,
-) {
-    quads.push(QuadInstance::rounded([x, y, w, h], color, radius));
+/// Icon for each Settings sidebar category.
+pub(crate) fn settings_category_icon(category: &str) -> Icon {
+    match category {
+        "All" => Icon::SettingsGear,
+        "Editor" => Icon::Edit,
+        "Appearance" => Icon::Paintcan,
+        "Keys" => Icon::Keyboard,
+        "Files" => Icon::Files,
+        "Git" => Icon::SourceControl,
+        "CLI" => Icon::Terminal,
+        _ => Icon::Sliders,
+    }
+}
+
+fn is_light_surface(bg: lux_ui::Color) -> bool {
+    (bg.r as u32 + bg.g as u32 + bg.b as u32) > 384
 }
 
 #[cfg(test)]
@@ -236,28 +396,100 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_icon_draws() {
-        let ink = [1.0, 0.2, 0.4, 1.0];
-        let hole = [0.1, 0.1, 0.1, 1.0];
-        for icon in [
+    fn every_icon_maps_to_a_real_codicon_glyph_and_rasterizes() {
+        let font = codicon_font();
+        let mut atlas = GlyphAtlas::new(ATLAS_SIDE);
+        let mut dirty = false;
+        let mut scale_cx = ScaleContext::new();
+        let all = [
             Icon::File,
+            Icon::FileCode,
+            Icon::FileText,
+            Icon::FileMedia,
+            Icon::FileBinary,
+            Icon::FilePdf,
+            Icon::FileZip,
+            Icon::Markdown,
+            Icon::Json,
+            Icon::Folder,
+            Icon::FolderOpened,
+            Icon::Files,
+            Icon::Gear,
+            Icon::Lock,
+            Icon::Database,
+            Icon::Globe,
+            Icon::ChevronRight,
+            Icon::ChevronDown,
+            Icon::ChevronUp,
+            Icon::ArrowUp,
+            Icon::ArrowDown,
+            Icon::Close,
+            Icon::Add,
+            Icon::Remove,
+            Icon::Check,
+            Icon::Pin,
+            Icon::Pinned,
+            Icon::Search,
+            Icon::Regex,
+            Icon::CaseSensitive,
+            Icon::WholeWord,
+            Icon::Selection,
+            Icon::PreserveCase,
+            Icon::Replace,
+            Icon::ReplaceAll,
+            Icon::Symbol,
+            Icon::SymbolClass,
+            Icon::SymbolStruct,
+            Icon::SymbolVariable,
+            Icon::SymbolProperty,
+            Icon::SymbolKeyword,
+            Icon::Snippet,
+            Icon::Code,
             Icon::Edit,
             Icon::View,
-            Icon::Symbol,
             Icon::Command,
-            Icon::Snippet,
-            Icon::Selection,
-            Icon::Check,
-        ] {
-            let mut quads = Vec::new();
-            push_icon(icon, &mut quads, 0.0, 0.0, 14.0, ink, hole);
-            assert!(!quads.is_empty(), "{icon:?} drew nothing");
-            assert!(quads.iter().all(|quad| quad.radius >= 0.0));
-            // Every mark stays inside its box.
-            assert!(quads.iter().all(|quad| quad.rect[0] >= 0.0
-                && quad.rect[1] >= 0.0
-                && quad.rect[0] + quad.rect[2] <= 14.0
-                && quad.rect[1] + quad.rect[3] <= 14.0));
+            Icon::Sparkle,
+            Icon::GitBranch,
+            Icon::GitCommit,
+            Icon::GitMerge,
+            Icon::SourceControl,
+            Icon::Error,
+            Icon::Warning,
+            Icon::Info,
+            Icon::Pass,
+            Icon::Discard,
+            Icon::Terminal,
+            Icon::Tools,
+            Icon::SettingsGear,
+            Icon::Sliders,
+            Icon::Paintcan,
+            Icon::Keyboard,
+            Icon::Layout,
+            Icon::Extensions,
+            Icon::Play,
+            Icon::Record,
+            Icon::CircleFilled,
+            Icon::Eye,
+            Icon::SplitHorizontal,
+            Icon::Book,
+        ];
+        for icon in all {
+            let gid = font.charmap().map(icon.codepoint());
+            assert_ne!(gid, 0, "{icon:?} missing from codicon.ttf");
+            let mut glyphs = Vec::new();
+            push_icon_glyph(
+                icon,
+                &mut atlas,
+                &mut dirty,
+                &mut scale_cx,
+                0.0,
+                0.0,
+                16.0,
+                [1.0, 1.0, 1.0, 1.0],
+                &mut glyphs,
+            );
+            assert_eq!(glyphs.len(), 1, "{icon:?} failed to rasterize");
         }
+        assert!(dirty);
     }
 }

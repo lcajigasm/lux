@@ -236,52 +236,91 @@ pub(super) fn paint_row(
             quads,
         );
     } else if let Some(hint) = item.detail {
-        let width = pen.width(hint, size);
-        let hint_ink = Ink {
-            text: detail,
-            hit: detail,
-            hit_bold: false,
-        };
-        pen.line(
-            hint,
-            &[],
-            size,
-            right - width,
-            center_top,
-            width + 1.0,
-            Elide::End,
-            hint_ink,
-        );
-        limit = right - width;
+        if item.keycap {
+            let key_size = (size * 0.88).max(10.0 * scale);
+            let measured: Vec<(&str, f32)> = hint
+                .split_whitespace()
+                .map(|part| (part, pen.width(part, key_size)))
+                .collect();
+            limit = super::super::ui_primitives::paint_keycap_chord(
+                &mut |text, sz, x, y, ink| {
+                    pen.line(
+                        text,
+                        &[],
+                        sz,
+                        x,
+                        y,
+                        f32::MAX,
+                        Elide::End,
+                        Ink {
+                            text: ink,
+                            hit: ink,
+                            hit_bold: false,
+                        },
+                    );
+                },
+                quads,
+                &measured,
+                right,
+                slots.top,
+                frame.row_height,
+                key_size,
+                scale,
+                scale.max(1.0),
+                fill,
+                detail,
+            );
+        } else {
+            let width = pen.width(hint, size);
+            let hint_ink = Ink {
+                text: detail,
+                hit: detail,
+                hit_bold: false,
+            };
+            pen.line(
+                hint,
+                &[],
+                size,
+                right - width,
+                center_top,
+                width + 1.0,
+                Elide::End,
+                hint_ink,
+            );
+            limit = right - width;
+        }
     }
     if item.checked {
-        let mark = 12.0 * scale;
+        let mark = 14.0 * scale;
         limit -= mark + 8.0 * scale;
-        super::super::icons::push_icon(
+        super::super::icons::push_icon_glyph(
             super::super::icons::Icon::Check,
-            quads,
+            pen.atlas,
+            pen.atlas_dirty,
+            pen.scale_cx,
             limit + 4.0 * scale,
             slots.top + (frame.row_height - mark) * 0.5,
             mark,
             hit,
-            fill,
+            pen.glyphs,
         );
     }
     limit -= 12.0 * scale;
 
     let mut x = slots.text_left;
     if let Some(icon) = item.icon {
-        // Only where the icon carries meaning (a completion's kind):
-        // small and muted.
-        let icon_size = 12.0 * scale;
-        super::super::icons::push_icon(
+        let icon_size = 14.0 * scale;
+        let icon_ink = item.icon_color.unwrap_or(detail);
+        super::super::icons::push_icon_glyph(
             icon,
-            quads,
+            pen.atlas,
+            pen.atlas_dirty,
+            pen.scale_cx,
             x,
             slots.top + (frame.row_height - icon_size) * 0.5,
             icon_size,
-            detail,
-            fill,
+            icon_ink,
+            pen.glyphs,
         );
         x += icon_size + 8.0 * scale;
     }

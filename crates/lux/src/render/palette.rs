@@ -46,7 +46,8 @@ pub(crate) fn render_command_palette(
             hits: lux_search::fuzzy::char_spans(&entry.command.title, &entry.indices),
             badge: None,
             detail: palette.shortcuts.get(&entry.command.id).map(String::as_str),
-            icon: None,
+            icon: Some(command_icon(&entry.command.title)),
+            keycap: true,
             swatches: None,
             ..Default::default()
         })
@@ -80,6 +81,29 @@ pub(crate) fn render_command_palette(
         glyph_instances,
     );
     crate::overlay_motion::note_if_animating(&palette.motion, now);
+}
+
+fn command_icon(title: &str) -> super::icons::Icon {
+    use super::icons::Icon;
+    let prefix = title.split(':').next().unwrap_or("").trim();
+    match prefix {
+        "File" => Icon::File,
+        "Edit" => Icon::Edit,
+        "Selection" => Icon::Selection,
+        "Find" | "Search" => Icon::Search,
+        "View" | "Layout" => Icon::View,
+        "Goto" => Icon::Code,
+        "Git" => Icon::GitBranch,
+        "Terminal" => Icon::Terminal,
+        "Build" | "Tools" => Icon::Tools,
+        "Preferences" | "Settings" => Icon::SettingsGear,
+        "Theme" | "UI" => Icon::Paintcan,
+        "Snippet" | "Snippets" => Icon::Snippet,
+        "Project" => Icon::Folder,
+        "LSP" => Icon::Sparkle,
+        "Plugin" | "Plugins" => Icon::Extensions,
+        _ => Icon::Command,
+    }
 }
 
 #[cfg(test)]

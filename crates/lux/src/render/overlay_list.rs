@@ -29,6 +29,10 @@ pub(crate) struct OverlayItem<'a> {
     pub detail: Option<&'a str>,
     /// Only for icons that carry meaning; painted small and muted.
     pub icon: Option<Icon>,
+    /// Optional explicit tint for `icon`; defaults to the row's detail ink.
+    pub icon_color: Option<[f32; 4]>,
+    /// Render `detail` as keyboard shortcut keycap pills.
+    pub keycap: bool,
     pub swatches: Option<[[f32; 4]; 4]>,
     /// The current choice, marked with a check.
     pub checked: bool,
@@ -70,20 +74,34 @@ pub(crate) fn paint_overlay(
     let (font, family) = crate::font::ui_font(font, editor_view.family());
     let pad = 8.0 * scale;
     let field_h = (frame.input_height - 8.0 * scale).max(font_size + 4.0 * scale);
-    super::panel::push_rounded_surface(
-        quads,
-        [
-            frame.left + pad,
-            top + 4.0 * scale,
-            frame.width - 2.0 * pad,
-            field_h,
-        ],
-        3.0 * scale,
-        super::panel::field_fill(theme),
-        super::paint::color(theme.chrome.border),
-        0.0,
-        stroke.max(1.0),
-    );
+    let has_input = frame.input_height > 0.0;
+    if has_input {
+        super::panel::push_rounded_surface(
+            quads,
+            [
+                frame.left + pad,
+                top + 4.0 * scale,
+                frame.width - 2.0 * pad,
+                field_h,
+            ],
+            4.0 * scale,
+            super::panel::field_fill(theme),
+            super::paint::color(theme.chrome.border),
+            0.0,
+            stroke.max(1.0),
+        );
+        // Subtle hairline divider between the search field and the results list.
+        let div = super::paint::color(theme.chrome.border);
+        quads.push(QuadInstance::solid(
+            [
+                frame.left + stroke.max(1.0),
+                top + frame.input_height,
+                (frame.width - 2.0 * stroke.max(1.0)).max(1.0),
+                stroke.max(1.0),
+            ],
+            super::paint::faded([div[0], div[1], div[2], 0.65]),
+        ));
+    }
     let mut pen = row::Pen {
         font,
         family: &family,
@@ -93,39 +111,53 @@ pub(crate) fn paint_overlay(
         scale_cx,
         glyphs,
     };
-    let (display, ink) = if query.is_empty() {
-        (
-            placeholder,
-            super::panel::readable_ink(super::panel::placeholder_ink(theme), colors.card),
-        )
-    } else {
-        (query, colors.text_card)
-    };
-    // The query starts where every row's text starts.
-    let text_x = frame.left + TEXT_INSET_PT * scale;
-    let input_y = top + 8.0 * scale + (field_h - font_size) * 0.5;
-    let plain = row::Ink {
-        text: ink,
-        hit: ink,
-        hit_bold: false,
-    };
-    let room = frame.width - 2.0 * TEXT_INSET_PT * scale;
-    pen.line(
-        display,
-        &[],
-        font_size,
-        text_x,
-        input_y,
-        room,
-        row::Elide::Start,
-        plain,
-    );
-    if !query.is_empty() {
-        let caret_x = text_x + pen.width(query, font_size).min(room);
-        quads.push(QuadInstance::solid(
-            [caret_x + 2.0 * stroke, input_y, 2.0 * stroke, font_size],
-            colors.text_card,
-        ));
+    if has_input {
+        let icon_size = 14.0 * scale;
+        let icon_x = frame.left + TEXT_INSET_PT * scale;
+        let icon_y = top + 4.0 * scale + (field_h - icon_size) * 0.5;
+        let search_ink =
+            super::panel::readable_ink(super::panel::placeholder_ink(theme), colors.card);
+        super::icons::push_icon_glyph(
+            Icon::Search,
+            pen.atlas,
+            pen.atlas_dirty,
+            pen.scale_cx,
+            icon_x,
+            icon_y,
+            icon_size,
+            search_ink,
+            pen.glyphs,
+        );
+        let (display, ink) = if query.is_empty() {
+            (placeholder, search_ink)
+        } else {
+            (query, colors.text_card)
+        };
+        let text_x = icon_x + icon_size + 8.0 * scale;
+        let input_y = top + 4.0 * scale + (field_h - font_size) * 0.5;
+        let plain = row::Ink {
+            text: ink,
+            hit: ink,
+            hit_bold: false,
+        };
+        let room = (frame.left + frame.width - TEXT_INSET_PT * scale - text_x).max(0.0);
+        pen.line(
+            display,
+            &[],
+            font_size,
+            text_x,
+            input_y,
+            room,
+            row::Elide::Start,
+            plain,
+        );
+        if !query.is_empty() {
+            let caret_x = text_x + pen.width(query, font_size).min(room);
+            quads.push(QuadInstance::solid(
+                [caret_x + 2.0 * stroke, input_y, 2.0 * stroke, font_size],
+                super::paint::faded(super::paint::color(theme.accent)),
+            ));
+        }
     }
 
     let rows_top = top + frame.input_height + 2.0 * scale;

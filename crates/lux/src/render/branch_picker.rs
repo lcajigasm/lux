@@ -35,7 +35,7 @@ pub(crate) fn render_branch_picker(
             hits: hits.clone(),
             badge: None,
             detail: None,
-            icon: None,
+            icon: Some(super::icons::Icon::GitBranch),
             swatches: None,
             ..Default::default()
         })
