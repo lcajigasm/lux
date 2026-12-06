@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.7.0 — 2026-12-06
+
+### Changed
+
+- The chrome is redrawn the way macOS draws a window (ADR 0024, #185):
+  - The file tree is a rounded panel that floats on the window, with the
+    window controls in its corner.
+  - The shown tab is a capsule. There is no accent line and no separator
+    between tabs.
+  - The selected row of the focused file tree and the selected settings
+    category are filled with the theme's accent.
+  - Settings are one grouped card, label on the left and control on the
+    right, with capsule controls and a focus ring on the current row.
+  - Picker cards are rounder and the query is typed on the card.
+  - The tab row is 36 pt, a file-tree row 24 pt, the status bar 24 pt.
+- Every theme gets its chrome from one rule over its background and text
+  colors. The bundled color schemes no longer name each surface; a user
+  scheme still can.
+
+### Fixed
+
+- A git change bar on a partly visible line ran over the tab row and the
+  status bar.
+- In Goto Anything, the path of a two-line row was drawn under its icon.
+
 ## 1.6.1 — 2026-12-06
 
 ### Changed
