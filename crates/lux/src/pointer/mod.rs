@@ -427,9 +427,9 @@ mod tests {
         let mut app = app();
         app.open_workspace(dir);
         assert_eq!(at(&mut app, 40.0, 80.0), CursorShape::Arrow);
-        assert_eq!(at(&mut app, 200.0, 120.0), CursorShape::ResizeEastWest);
+        assert_eq!(at(&mut app, 224.0, 120.0), CursorShape::ResizeEastWest);
         assert_eq!(at(&mut app, 320.0, 80.0), CursorShape::Text);
-        app.mouse.position.x = 200.0;
+        app.mouse.position.x = 224.0;
         app.mouse.position.y = 120.0;
         assert!(press(&mut app, MouseButton::Left));
         app.mouse.position.x = 300.0;

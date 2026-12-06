@@ -324,6 +324,8 @@ pub(super) fn paint_row(
         );
         x += icon_size + 8.0 * scale;
     }
+    // Where the row's text starts: both lines share it, clear of the icon.
+    let text_x = x;
     if let Some(badge) = item.badge {
         x = paint_badge(
             pen,
@@ -353,7 +355,7 @@ pub(super) fn paint_row(
             hit,
             hit_bold: false,
         };
-        let left = slots.text_left;
+        let left = text_x;
         pen.line(
             path,
             &item.subtitle_hits,

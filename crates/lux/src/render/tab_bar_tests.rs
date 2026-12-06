@@ -70,8 +70,9 @@ fn a_scrolled_strip_paints_nothing_left_of_its_span() {
         for g in &glyphs {
             assert!(g.rect[0] >= left - 0.01, "glyph at {:?}", g.rect);
         }
-        // And the cut tab still paints its visible half.
-        assert!(quads.iter().any(|q| q.rect[0] == left && q.rect[2] > 0.0));
+        // And the cut tab still paints its visible half: the rest of its
+        // title, inside the first tab's width.
+        assert!(glyphs.iter().any(|g| g.rect[0] < left + tab_width * 0.5));
     }
 }
 
@@ -197,12 +198,21 @@ fn each_group_paints_its_strip_inside_its_own_column() {
         for g in &glyphs {
             assert!(inside(g.rect), "glyph {:?} outside every strip", g.rect);
         }
-        // Only the focused group's shown tab carries the accent bar.
-        let accent = crate::render::paint::color(app.chrome.theme.accent);
-        let bars = quads
-            .iter()
-            .filter(|q| q.color == accent && (q.rect[3] - 2.0 * app.scale_factor).abs() < 0.01)
-            .count();
-        assert_eq!(bars, 1);
+        // Every group's shown tab is a capsule; only the focused group's
+        // is the stronger one.
+        let paint = crate::render::paint::color;
+        let (bar, ink) = (
+            paint(app.chrome.theme.chrome.tab_bar),
+            paint(app.chrome.theme.foreground),
+        );
+        let capsules = |t: f32| {
+            let fill = crate::render::ui_primitives::mix_rgb(bar, ink, t);
+            quads
+                .iter()
+                .filter(|q| q.color == fill && q.radius > 0.0)
+                .count()
+        };
+        assert_eq!(capsules(0.14), 1);
+        assert_eq!(capsules(0.08), strips.len() - 1);
     }
 }

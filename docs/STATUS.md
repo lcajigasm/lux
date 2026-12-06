@@ -40,6 +40,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
 | Theme picker (Lux Dark / Light / HC + 12 more) | ✅ | ❌ | ❌ | `phase-02-tema-lux-dark`; 14 bundled themes |
+| macOS chrome: floating sidebar, capsule tabs, grouped settings, one chrome rule for all themes | ✅ | ❌ | ❌ | ADR 0024; `scripts/theme_pixels.py` on 20 themes |
 | Virtualized editor view | ✅ | ~ | ~ | `phase-02-luxui-vista-editor-scroll-virtualizado` receipt |
 
 ## Syntax & highlighting

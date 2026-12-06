@@ -23,9 +23,9 @@ pub(crate) fn selector_box(viewport_width: f32, tab_bar_height: f32, scale: f32)
         // middle of the code; Sublime and Zed sit on the tab strip.
         top: tab_bar_height + 4.0 * scale,
         width,
-        input_height: 32.0 * scale,
+        input_height: 40.0 * scale,
         row_height: crate::overlay_list::ROW_PT * scale,
-        radius: 4.0 * scale,
+        radius: 12.0 * scale,
     }
 }
 
@@ -38,12 +38,19 @@ pub(crate) fn field_fill(theme: &lux_ui::Theme) -> [f32; 4] {
     color(theme.background)
 }
 
+#[cfg(test)]
 pub(crate) fn selected_fill(theme: &lux_ui::Theme) -> [f32; 4] {
     color(theme.chrome.panel_row)
 }
 
+/// The selected row of a list the keyboard is in: the accent, as macOS
+/// fills a source-list row, moved off `against` until it reads as a shape.
+pub(crate) fn accent_selection(theme: &lux_ui::Theme, against: [f32; 4]) -> [f32; 4] {
+    contrasting_fill(color(theme.accent), against)
+}
+
 pub(crate) fn settings_selection(theme: &lux_ui::Theme) -> [f32; 4] {
-    contrasting_fill(selected_fill(theme), color(theme.chrome.sidebar))
+    accent_selection(theme, color(theme.chrome.sidebar))
 }
 
 fn mix_toward(from: [f32; 4], to: [f32; 4], t: f32) -> [f32; 4] {
@@ -480,8 +487,8 @@ pub(crate) fn push_moving_row(
     if y + row_height <= rows_top || y >= bottom {
         return;
     }
-    let inset = 2.0 * scale;
-    let radius = 2.0 * scale;
+    let inset = 6.0 * scale;
+    let radius = 7.0 * scale;
     quads.push(QuadInstance::rounded(
         [
             left + inset,
@@ -504,8 +511,8 @@ mod tests {
         assert!((box_.width - 460.0).abs() < 0.1);
         assert!(box_.width / 1000.0 >= 0.40 && box_.width / 1000.0 <= 0.50);
         assert!((box_.top - 36.0).abs() < 0.1);
-        assert!((box_.input_height - 32.0).abs() < 0.1);
-        assert!((box_.row_height - 24.0).abs() < 0.1);
+        assert!((box_.input_height - 40.0).abs() < 0.1);
+        assert!((box_.row_height - 28.0).abs() < 0.1);
         let wide = selector_box(2000.0, 64.0, 2.0);
         assert!((wide.width / 2000.0 - 0.46).abs() < 0.001);
         assert!((wide.top - 72.0).abs() < 0.1);

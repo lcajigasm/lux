@@ -18,9 +18,9 @@ pub(crate) mod reads;
 pub(crate) mod watch;
 pub(crate) mod worker;
 
-pub(crate) const DEFAULT_SIDEBAR_WIDTH: f32 = 200.0;
-pub(crate) const SIDEBAR_ROW_HEIGHT: f32 = 20.0;
-pub(crate) const SIDEBAR_HEADER_HEIGHT: f32 = 22.0;
+pub(crate) const DEFAULT_SIDEBAR_WIDTH: f32 = 224.0;
+pub(crate) const SIDEBAR_ROW_HEIGHT: f32 = 24.0;
+pub(crate) const SIDEBAR_HEADER_HEIGHT: f32 = 26.0;
 
 pub(crate) struct SidebarState {
     pub(crate) tree: Option<FileTree>,

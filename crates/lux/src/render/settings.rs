@@ -1,6 +1,8 @@
 //! Settings page. Painted in the overlay pass so editor glyphs stay under it.
-//! The frame is the neutral chrome border. Monokai's accent is the caret
-//! color; it is not the outline of this page.
+//! The settings are the lines of one grouped card, label on the left and
+//! control on the right, as macOS System Settings lays a pane out. The row
+//! the keyboard is on carries a focus ring in the accent; the selected
+//! category is filled with it.
 
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
@@ -49,10 +51,10 @@ pub(crate) fn render_settings_panel(
     let border = color(theme.chrome.border);
     let row_fill = settings_selection(theme);
     let well = super::panel::distinct_fill(color(theme.chrome.panel_input), page_fill);
-    let label_on_page = super::panel::label_ink(theme, page_fill);
-    let hint_on_page = super::panel::hint_ink(theme, page_fill);
+    let card = color(theme.chrome.panel_input);
+    let label_on_page = super::panel::label_ink(theme, card);
+    let hint_on_page = super::panel::hint_ink(theme, card);
     let label_on_row = super::panel::label_ink(theme, row_fill);
-    let hint_on_row = super::panel::hint_ink(theme, row_fill);
     let label_on_well = super::panel::label_ink(theme, well);
     let hint_on_well = super::panel::hint_ink(theme, well);
     let on_track = color(theme.accent);
@@ -82,30 +84,6 @@ pub(crate) fn render_settings_panel(
         label_on_page,
         glyph_instances,
     );
-    draw_line(
-        editor_view,
-        atlas,
-        atlas_dirty,
-        scale_cx,
-        font,
-        &family,
-        13.0 * scale,
-        "Type to search  ·  Esc closes  ·  ← → changes the control",
-        layout.hint_x,
-        layout.hint_y,
-        hint_on_page,
-        glyph_instances,
-    );
-
-    quad_instances.push(QuadInstance::solid(
-        [
-            layout.sidebar.right() - scale.max(1.0),
-            layout.sidebar.y,
-            scale.max(1.0),
-            layout.sidebar.h,
-        ],
-        border,
-    ));
     let names = panel.categories();
     for (index, rect) in layout.categories.iter().enumerate() {
         let pill = index == panel.category && panel.query.is_empty();
@@ -113,7 +91,7 @@ pub(crate) fn render_settings_panel(
             quad_instances.push(QuadInstance::rounded(
                 [rect.x, rect.y, rect.w, rect.h],
                 row_fill,
-                6.0 * scale,
+                7.0 * scale,
             ));
         }
         let name = names.get(index).copied().unwrap_or("");
@@ -151,19 +129,16 @@ pub(crate) fn render_settings_panel(
             glyph_instances,
         );
     }
-    super::ui_primitives::push_bordered_rect(
-        quad_instances,
+    quad_instances.push(QuadInstance::rounded(
         [
             layout.search.x,
             layout.search.y,
             layout.search.w,
             layout.search.h,
         ],
-        6.0 * scale,
         well,
-        border,
-        scale.max(1.0),
-    );
+        layout.search.h * 0.5,
+    ));
     let search_icon_size = 14.0 * scale;
     super::icons::push_icon_glyph(
         super::icons::Icon::Search,
@@ -207,21 +182,54 @@ pub(crate) fn render_settings_panel(
         ));
     }
 
+    // The card behind every row on screen, then a hairline between rows.
+    let body = layout.body;
+    if let (Some(first), Some(last)) = (layout.rows.first(), layout.rows.last()) {
+        let top = first.row.y.max(body.y);
+        let bottom = last.row.bottom().min(body.bottom());
+        if bottom - top > 1.0 {
+            super::ui_primitives::push_bordered_rect(
+                quad_instances,
+                [body.x, top, body.w, bottom - top],
+                10.0 * scale,
+                card,
+                border,
+                scale.max(1.0),
+            );
+        }
+        for row in layout.rows.iter().skip(1) {
+            if row.row.y > body.y && row.row.y < body.bottom() {
+                quad_instances.push(QuadInstance::solid(
+                    [
+                        row.label.x,
+                        row.row.y,
+                        (body.right() - row.label.x).max(1.0),
+                        scale.max(1.0),
+                    ],
+                    border,
+                ));
+            }
+        }
+    }
+
     for row in &layout.rows {
         if row.index == panel.selected_index
             && let Some(selection) = layout.painted_selection(row)
         {
-            quad_instances.push(QuadInstance::rounded(
+            // Keyboard focus: a ring in the accent, the row itself unchanged.
+            super::ui_primitives::push_bordered_rect(
+                quad_instances,
                 [selection.x, selection.y, selection.w, selection.h],
-                row_fill,
                 8.0 * scale,
-            ));
+                card,
+                row_fill,
+                (2.0 * scale).max(2.0),
+            );
         }
         if !layout.row_is_visible(row) {
             continue;
         }
         let item = &panel.items[row.index];
-        let selected = row.index == panel.selected_index;
         draw_line(
             editor_view,
             atlas,
@@ -233,14 +241,10 @@ pub(crate) fn render_settings_panel(
             item.label,
             row.label.x,
             row.label.y,
-            if selected {
-                label_on_row
-            } else {
-                label_on_page
-            },
+            label_on_page,
             glyph_instances,
         );
-        let hint = if selected { hint_on_row } else { hint_on_page };
+        let hint = hint_on_page;
         if item.key == lux_config::font_settings::FONT_FAMILY_KEY {
             font_sample::draw_preview(
                 &editor_face,
@@ -248,7 +252,7 @@ pub(crate) fn render_settings_panel(
                 atlas,
                 atlas_dirty,
                 scale_cx,
-                13.0 * scale,
+                12.0 * scale,
                 item.description,
                 row.description.x,
                 row.description.y,
@@ -263,7 +267,7 @@ pub(crate) fn render_settings_panel(
                 scale_cx,
                 font,
                 &family,
-                13.0 * scale,
+                12.0 * scale,
                 item.description,
                 row.description.x,
                 row.description.y,
@@ -286,8 +290,8 @@ pub(crate) fn render_settings_panel(
             well,
             border,
             on_track,
-            page_fill,
-            if selected { Some(row_fill) } else { None },
+            card,
+            None,
             theme,
             quad_instances,
             glyph_instances,
@@ -348,7 +352,10 @@ fn paint_control(
     match (kind, geom) {
         (SettingKind::Boolean { value }, ControlGeom::Toggle { track, knob }) => {
             let fill = super::panel::toggle_track(if *value { on_track } else { border }, page);
-            let knob_fill = super::panel::toggle_knob(foreground, fill);
+            // A white knob, as macOS draws it, unless the track is too
+            // light for white to show.
+            let _ = foreground;
+            let knob_fill = super::panel::toggle_knob([1.0, 1.0, 1.0, 1.0], fill);
             quads.push(QuadInstance::rounded(
                 [track.x, track.y, track.w, track.h],
                 fill,
@@ -490,7 +497,8 @@ pub(super) fn paint_button(
     scale: f32,
     quads: &mut Vec<QuadInstance>,
 ) {
-    let radius = 6.0 * scale;
+    // A capsule, as macOS draws push and pop-up buttons.
+    let radius = rect.h.min(rect.w) * 0.5;
     quads.push(QuadInstance::rounded(
         [rect.x, rect.y, rect.w, rect.h],
         border,

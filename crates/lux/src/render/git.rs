@@ -104,16 +104,21 @@ pub(crate) fn render_gutter_markers(
     for marker in markers {
         let line_0 = marker.line.saturating_sub(1);
         let y = editor_top + line_0 as f32 * line_height - scroll_y;
-        if y + line_height < editor_top || y > editor_top + viewport_height {
+        // The gutter pass paints over the chrome, so a line that is only
+        // partly in the editor is cut at the editor's edges: its bar used
+        // to run over the tab row and the status bar.
+        let top = y.max(editor_top);
+        let height = (y + line_height).min(editor_top + viewport_height) - top;
+        if height <= 0.0 {
             continue;
         }
         match marker.kind {
             HunkKind::Added => quad_instances.push(QuadInstance::solid(
-                [marker_x, y, marker_w, line_height],
+                [marker_x, top, marker_w, height],
                 paint(GutterKind::Added),
             )),
             HunkKind::Modified => quad_instances.push(QuadInstance::solid(
-                [marker_x, y, marker_w, line_height],
+                [marker_x, top, marker_w, height],
                 paint(GutterKind::Modified),
             )),
             HunkKind::Removed => push_removed_triangle(

@@ -6,15 +6,6 @@
     "accent": "#7aa2f7",
     "selection": "#2e3c64",
     "muted": "#565f89",
-    "sidebar": "#16161e",
-    "tab_bar": "#13141c",
-    "tab_inactive": "#1b1d2a",
-    "status_bar": "#16161e",
-    "panel": "#16161e",
-    "panel_input": "#222536",
-    "panel_row": "#292e42",
-    "border": "#2f354c",
-    "gutter": "#1a1b26",
     "line_highlight": "#1f2230"
   },
   "rules": [

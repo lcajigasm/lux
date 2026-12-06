@@ -47,8 +47,8 @@ fn paint(
         app.font,
         width,
         height,
-        28.0 * scale,
-        22.0 * scale,
+        crate::app::TAB_BAR_HEIGHT * scale,
+        crate::status_bar::STATUS_BAR_HEIGHT * scale,
         scale,
         &lux_ui::Theme::MONOKAI,
         lux_ui::SystemScheme::Dark,
@@ -61,8 +61,8 @@ fn same_rgb(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 fn page_rect(scale: f32) -> [f32; 4] {
-    let tab = 28.0 * scale;
-    let status = 22.0 * scale;
+    let tab = crate::app::TAB_BAR_HEIGHT * scale;
+    let status = crate::status_bar::STATUS_BAR_HEIGHT * scale;
     [0.0, tab, 1000.0 * scale, 700.0 * scale - tab - status]
 }
 
@@ -100,9 +100,11 @@ fn settings_panel_has_no_debug_magenta_border() {
                 && y >= page_y + 8.0 * scale
                 && x + w <= page_right - 8.0 * scale
                 && y + h <= page_bottom - 8.0 * scale;
+            // A toggle, the selected category, or the focus ring of a row:
+            // each sits inside the page. A frame around the page does not.
             assert!(
-                inside && w <= 48.0 * scale + 0.5 && h <= 26.0 * scale + 0.5,
-                "accent quad {x},{y} {w}x{h} is a debug border, not a toggle"
+                inside,
+                "accent quad {x},{y} {w}x{h} is a debug border around the page"
             );
         }
         assert!(

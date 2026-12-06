@@ -67,84 +67,45 @@ pub struct ChromeColors {
     pub line_highlight: Color,
 }
 
-const fn shift_channel(v: u8, delta: i16) -> u8 {
-    let n = v as i16 + delta;
-    if n < 0 {
-        0
-    } else if n > 255 {
-        255
-    } else {
-        n as u8
+/// `a` moved toward `b` by `permille` thousandths, channel by channel.
+pub const fn mix(a: Color, b: Color, permille: u16) -> Color {
+    const fn channel(a: u8, b: u8, permille: u16) -> u8 {
+        let (a, b, t) = (a as i32, b as i32, permille as i32);
+        (a + ((b - a) * t + 500) / 1000) as u8
     }
-}
-
-/// Moves every channel of `c` by `delta`, clamped to `0..=255`.
-pub const fn shift(c: Color, delta: i16) -> Color {
     Color {
-        r: shift_channel(c.r, delta),
-        g: shift_channel(c.g, delta),
-        b: shift_channel(c.b, delta),
-        a: c.a,
+        r: channel(a.r, b.r, permille),
+        g: channel(a.g, b.g, permille),
+        b: channel(a.b, b.b, permille),
+        a: a.a,
     }
 }
 
-/// Chrome derived from an editor background, for themes that do not name
-/// each surface. Dark backgrounds get deeper wells and lifted inputs; light
-/// backgrounds step darker so borders, inputs, and rows never clamp to white.
-pub const fn derived_chrome(bg: Color) -> ChromeColors {
-    let is_light = (bg.r as u16 + bg.g as u16 + bg.b as u16) > 384;
-    if is_light {
-        ChromeColors {
-            sidebar: shift(bg, -10),
-            tab_bar: shift(bg, -14),
-            tab_inactive: shift(bg, -18),
-            status_bar: shift(bg, -12),
-            panel: shift(bg, -6),
-            panel_input: shift(bg, -14),
-            panel_row: shift(bg, -24),
-            border: shift(bg, -32),
-            gutter: bg,
-            line_highlight: shift(bg, -10),
-        }
-    } else {
-        ChromeColors {
-            sidebar: shift(bg, -14),
-            tab_bar: shift(bg, -16),
-            tab_inactive: shift(bg, -8),
-            status_bar: shift(bg, -16),
-            panel: shift(bg, -12),
-            panel_input: shift(bg, 18),
-            panel_row: shift(bg, 32),
-            border: shift(bg, 24),
-            gutter: shift(bg, -6),
-            line_highlight: shift(bg, 12),
-        }
-    }
+/// True when `bg` is a light page: dark text goes on it.
+pub const fn is_light(bg: Color) -> bool {
+    (bg.r as u16 + bg.g as u16 + bg.b as u16) > 384
 }
 
-/// Classic Monokai wells. Hex values are the ones the MIT VS Code
-/// `theme-monokai` file documents as the original Monokai surfaces
-/// (`#1E1F1C` tab well, `#272822` editor, `#414339` status/input,
-/// `#3E3D32` border, `#49483E` selection). The current line is `#2C2D27`,
-/// a step above the editor, so a comment on that line stays readable.
-pub const MONOKAI_CHROME: ChromeColors = ChromeColors {
-    sidebar: Color::rgb(0x1E, 0x1F, 0x1C),
-    tab_bar: Color::rgb(0x1E, 0x1F, 0x1C),
-    tab_inactive: Color::rgb(0x34, 0x35, 0x2F),
-    status_bar: Color::rgb(0x41, 0x43, 0x39),
-    panel: Color::rgb(0x1E, 0x1F, 0x1C),
-    panel_input: Color::rgb(0x41, 0x43, 0x39),
-    panel_row: Color::rgb(0x49, 0x48, 0x3E),
-    border: Color::rgb(0x3E, 0x3D, 0x32),
-    gutter: Color::rgb(0x27, 0x28, 0x22),
-    line_highlight: Color::rgb(0x2C, 0x2D, 0x27),
-};
-
-mod palettes;
-use palettes::{
-    BREAKERS_CHROME, CELESTE_CHROME, LUX_DARK_CHROME, LUX_HC_CHROME, LUX_LIGHT_CHROME,
-    MARIANA_CHROME,
-};
+/// The chrome of every theme, from its three colors. The window is the
+/// editor page, edge to edge, as macOS draws content under its bars. The
+/// sidebar and the cards float on it, one step toward the text color.
+/// Separators are the text color at a tenth. A color scheme may still name
+/// a surface itself; a bundled one does not.
+pub const fn derived_chrome(bg: Color, fg: Color) -> ChromeColors {
+    let light = is_light(bg);
+    ChromeColors {
+        sidebar: mix(bg, fg, if light { 35 } else { 70 }),
+        tab_bar: bg,
+        tab_inactive: bg,
+        status_bar: bg,
+        panel: mix(bg, fg, if light { 25 } else { 60 }),
+        panel_input: mix(bg, fg, if light { 60 } else { 100 }),
+        panel_row: mix(bg, fg, if light { 100 } else { 140 }),
+        border: mix(bg, fg, 110),
+        gutter: bg,
+        line_highlight: mix(bg, fg, 40),
+    }
+}
 
 /// Editor palette plus the chrome surfaces painted around it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -175,7 +136,11 @@ impl Theme {
         accent: Color::rgb(0xF0, 0xB4, 0x42),
         selection: Color::rgba(0xF0, 0xB4, 0x42, 0x33),
         muted: Color::rgb(0x6E, 0x6E, 0x82),
-        chrome: LUX_DARK_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0x19, 0x19, 0x26),
+            ..derived_chrome(Color::rgb(0x12, 0x12, 0x1B), Color::rgb(0xE6, 0xE6, 0xEB))
+        },
     };
 
     /// High-contrast dark: near-black / near-white, WCAG AA for body text.
@@ -186,7 +151,11 @@ impl Theme {
         accent: Color::rgb(0xFF, 0xD0, 0x00),
         selection: Color::rgba(0xFF, 0xD0, 0x00, 0x66),
         muted: Color::rgb(0xC0, 0xC0, 0xC0),
-        chrome: LUX_HC_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0x14, 0x14, 0x14),
+            ..derived_chrome(Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xFF, 0xFF, 0xFF))
+        },
     };
 
     /// Lux Light theme variant.
@@ -197,7 +166,11 @@ impl Theme {
         accent: Color::rgb(0xD9, 0x77, 0x06),
         selection: Color::rgba(0xD9, 0x77, 0x06, 0x33),
         muted: Color::rgb(0x64, 0x64, 0x72),
-        chrome: LUX_LIGHT_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0xF1, 0xF1, 0xF7),
+            ..derived_chrome(Color::rgb(0xFA, 0xFA, 0xFD), Color::rgb(0x1E, 0x1E, 0x24))
+        },
     };
 
     /// Sublime Text 3 classic dark theme (ST15).
@@ -208,7 +181,11 @@ impl Theme {
         accent: Color::rgb(0xF9, 0x26, 0x72),
         selection: Color::rgb(0x49, 0x48, 0x3E),
         muted: Color::rgb(0x75, 0x71, 0x5E),
-        chrome: MONOKAI_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0x2C, 0x2D, 0x27),
+            ..derived_chrome(Color::rgb(0x27, 0x28, 0x22), Color::rgb(0xF8, 0xF8, 0xF2))
+        },
     };
 
     /// Sublime Text 3.1+ default slate blue theme (ST15).
@@ -219,7 +196,11 @@ impl Theme {
         accent: Color::rgb(0x5F, 0xB3, 0xB3),
         selection: Color::rgba(0x4F, 0x5B, 0x66, 0x88),
         muted: Color::rgb(0x99, 0xA3, 0xB0),
-        chrome: MARIANA_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0x32, 0x3A, 0x43),
+            ..derived_chrome(Color::rgb(0x30, 0x38, 0x41), Color::rgb(0xD8, 0xDE, 0xE9))
+        },
     };
 
     /// Sublime Text high-contrast ocean theme (ST15).
@@ -230,7 +211,11 @@ impl Theme {
         accent: Color::rgb(0x00, 0xD0, 0xD0),
         selection: Color::rgba(0x1B, 0x25, 0x2E, 0xAA),
         muted: Color::rgb(0x6E, 0x82, 0x94),
-        chrome: BREAKERS_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0x12, 0x18, 0x20),
+            ..derived_chrome(Color::rgb(0x0C, 0x10, 0x14), Color::rgb(0xFF, 0xFF, 0xFF))
+        },
     };
 
     /// Sublime Text light theme (ST15).
@@ -241,7 +226,11 @@ impl Theme {
         accent: Color::rgb(0x00, 0x7A, 0xCC),
         selection: Color::rgba(0xD0, 0xE1, 0xF9, 0x88),
         muted: Color::rgb(0x64, 0x6E, 0x78),
-        chrome: CELESTE_CHROME,
+        chrome: ChromeColors {
+            // Fitted under this theme's selection by hand.
+            line_highlight: Color::rgb(0xEF, 0xF2, 0xF5),
+            ..derived_chrome(Color::rgb(0xF8, 0xF9, 0xFA), Color::rgb(0x21, 0x25, 0x29))
+        },
     };
 
     pub const fn lux_dark() -> Self {
@@ -519,25 +508,38 @@ mod tests {
         assert_eq!(Theme::by_name("non-existent"), None);
     }
 
+    /// One rule draws every theme's chrome: the bars are the page, the
+    /// sidebar and the cards are a step off it, and text reads on each.
     #[test]
-    fn monokai_chrome_uses_the_classic_wells() {
-        let t = Theme::MONOKAI;
-        assert_eq!(t.background, Color::from_hex("#272822").unwrap());
-        assert_eq!(t.foreground, Color::from_hex("#F8F8F2").unwrap());
-        assert_eq!(t.chrome.sidebar, Color::from_hex("#1E1F1C").unwrap());
-        assert_eq!(t.chrome.tab_bar, Color::from_hex("#1E1F1C").unwrap());
-        assert_eq!(t.chrome.status_bar, Color::from_hex("#414339").unwrap());
-        assert_eq!(t.chrome.panel, Color::from_hex("#1E1F1C").unwrap());
-        assert_eq!(t.chrome.panel_input, Color::from_hex("#414339").unwrap());
-        assert_eq!(t.chrome.panel_row, Color::from_hex("#49483E").unwrap());
-        assert_eq!(t.chrome.line_highlight, Color::from_hex("#2C2D27").unwrap());
-        assert_eq!(t.chrome.gutter, t.background);
-        assert_eq!(t.chrome.border, Color::from_hex("#3E3D32").unwrap());
-        assert_eq!(t.chrome.gutter, t.background);
-        assert!(
-            contrast_ratio(t.foreground, t.chrome.tab_inactive) >= 4.5,
-            "inactive tab titles must stay readable"
-        );
-        assert!(contrast_ratio(t.foreground, t.chrome.sidebar) >= 4.5);
+    fn every_built_in_theme_gets_its_chrome_from_the_rule() {
+        for t in ALL_THEMES {
+            let c = t.chrome;
+            assert_eq!(c.tab_bar, t.background, "{}", t.name);
+            assert_eq!(c.status_bar, t.background, "{}", t.name);
+            assert_eq!(c.gutter, t.background, "{}", t.name);
+            assert_ne!(c.sidebar, t.background, "{} sidebar floats", t.name);
+            assert_ne!(c.border, t.background, "{} separators show", t.name);
+            for (surface, what) in [
+                (c.sidebar, "sidebar"),
+                (c.panel, "panel"),
+                (c.panel_input, "input"),
+                (c.panel_row, "row"),
+            ] {
+                assert!(
+                    contrast_ratio(t.foreground, surface) >= 4.5,
+                    "{} text on {what}",
+                    t.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mix_moves_each_channel_by_thousandths() {
+        let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(255, 255, 255));
+        assert_eq!(mix(black, white, 0), black);
+        assert_eq!(mix(black, white, 1000), white);
+        assert_eq!(mix(black, white, 500), Color::rgb(128, 128, 128));
+        assert_eq!(mix(white, black, 100), Color::rgb(230, 230, 230));
     }
 }

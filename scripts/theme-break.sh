@@ -113,7 +113,7 @@ while IFS=$'\t' read -r name bg tab status panel row input; do
     snap "$palette" --palette --query theme --snapshot "$palette"
     python3 "$root/scripts/theme_pixels.py" palette "$palette" "$row" | tee -a "$report"
     snap "$page" --settings --snapshot "$page"
-    python3 "$root/scripts/theme_pixels.py" settings "$page" "$panel" | tee -a "$report"
+    python3 "$root/scripts/theme_pixels.py" settings "$page" "$input" | tee -a "$report"
   fi
   pass "theme $name"
 done < <(python3 "$root/scripts/theme_pixels.py" list "$root/themes")

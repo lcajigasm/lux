@@ -17,7 +17,7 @@ pub(crate) type Hits = Vec<std::ops::Range<usize>>;
 
 pub(crate) const HEIGHT_FRACTION: f32 = 0.60;
 /// A one-line row: Sublime's picker density, 13 pt text in 24 pt.
-pub(crate) const ROW_PT: f32 = 24.0;
+pub(crate) const ROW_PT: f32 = 28.0;
 /// A two-line row: 13 pt title over an 11 pt path.
 pub(crate) const TWO_LINE_ROW_PT: f32 = 38.0;
 pub(crate) const TITLE_PT: f32 = 13.0;

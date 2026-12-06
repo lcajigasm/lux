@@ -195,7 +195,7 @@ pub(crate) fn parse_scheme(text: &str) -> Result<LoadedScheme, String> {
     let selection = optional_color(&globals, "selection")
         .unwrap_or(Color::rgba(accent.r, accent.g, accent.b, 0x55));
     let muted = optional_color(&globals, "muted").unwrap_or(foreground);
-    let derived = lux_ui::theme::derived_chrome(background);
+    let derived = lux_ui::theme::derived_chrome(background, foreground);
     let chrome = ChromeColors {
         sidebar: optional_color(&globals, "sidebar").unwrap_or(derived.sidebar),
         tab_bar: optional_color(&globals, "tab_bar").unwrap_or(derived.tab_bar),
