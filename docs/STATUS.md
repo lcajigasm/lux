@@ -86,7 +86,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | `.editorconfig` / `.gitattributes` | ✅ | ❌ | ❌ | `lux-config` editorconfig/gitattributes modules |
 | Settings importers (VS Code / Sublime) | ✅ | ❌ | ❌ | VSCode / Sublime import flows |
 | Font settings + overrides | ✅ | ❌ | ❌ | Font family selection in UI |
-| Bundled developer fonts (5 families) | ✅ | ~ | ~ | macOS bundled; Windows falls back to Consolas |
+| Bundled developer fonts (8 families) | ✅ | ~ | ~ | ADR 0020, ADR 0026 (`JetBrains Mono`, `Fira Code`, `Geist Mono`, `Monaspace Neon`, `IBM Plex Mono`, `Source Code Pro`, `Cascadia Code`, `Intel One Mono`); Windows falls back to Consolas |
 | Schema-aware settings-file completion | ✅ | ❌ | ❌ | `lux-config::completion` tests |
 
 ## Git integration
