@@ -166,7 +166,8 @@ pub(super) fn render_preview(
     let family = editor_view.family().to_string();
     let foreground = color(theme.foreground);
     let accent = color(theme.accent);
-    let mut y = editor_top + line_height * 0.25;
+    let border = color(theme.chrome.border);
+    let mut y = editor_top + font_size;
     let bottom = editor_top + viewport_height;
 
     for block in blocks {
@@ -259,10 +260,8 @@ pub(super) fn render_preview(
                 y += line_height;
             }
             PreviewBlock::Quote { text } => {
-                quad_instances.push(QuadInstance::solid(
-                    [text_left, y, 3.0, line_height],
-                    accent,
-                ));
+                let bar = [text_left, y, (font_size * 0.22).max(2.0), line_height];
+                quad_instances.push(QuadInstance::solid(bar, accent));
                 draw_line(
                     editor_view,
                     atlas_state,
@@ -278,10 +277,13 @@ pub(super) fn render_preview(
                 y += line_height;
             }
             PreviewBlock::Rule => {
-                quad_instances.push(QuadInstance::solid(
-                    [text_left, y + line_height * 0.4, 240.0, 1.0],
-                    foreground,
-                ));
+                let rule = [
+                    text_left,
+                    y + line_height * 0.4,
+                    pane_width.max(1.0),
+                    (font_size * 0.08).max(1.0),
+                ];
+                quad_instances.push(QuadInstance::solid(rule, border));
                 y += line_height;
             }
         }
@@ -463,7 +465,7 @@ mod tests {
             .flatten()
             .find(|run| run.text == "fn")
             .expect("fn token");
-        assert_eq!(keyword.rgb, (0xF9, 0x26, 0x72));
+        assert_eq!(keyword.rgb, (0xF6, 0x7B, 0x97));
         assert!(fence_runs("fn main() {}\n", "", syntax).is_none());
     }
 

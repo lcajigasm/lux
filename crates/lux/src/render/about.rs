@@ -131,7 +131,7 @@ pub(crate) fn render_about_dialog(
     push_bordered_rect(
         quad_instances,
         about.close_btn_rect,
-        6.0 * scale_factor,
+        btn_h * 0.5,
         btn_bg,
         border,
         stroke,

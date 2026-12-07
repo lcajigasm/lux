@@ -4,7 +4,7 @@ use super::*;
 fn resolves_an_exact_scope_match() {
     assert_eq!(
         LUX_DARK.color_for_scope("comment"),
-        Color::rgb(0x6E, 0x6E, 0x82)
+        Color::rgb(0x72, 0x7A, 0x91)
     );
 }
 
@@ -52,9 +52,48 @@ fn from_hex_parses_and_rejects_malformed_input() {
 }
 
 #[test]
-fn lux_dark_matches_lux_uis_v0_identity_verbatim() {
-    assert_eq!(LUX_DARK.background, Color::from_hex("#12121B").unwrap());
-    assert_eq!(LUX_DARK.default, Color::from_hex("#E6E6EB").unwrap());
+fn lux_dark_and_light_match_flagship_identities() {
+    assert_eq!(LUX_DARK.background, Color::from_hex("#14161D").unwrap());
+    assert_eq!(LUX_DARK.default, Color::from_hex("#E4E7F0").unwrap());
+    assert_eq!(LUX_LIGHT.background, Color::from_hex("#F7F6F2").unwrap());
+    assert_eq!(LUX_LIGHT.default, Color::from_hex("#1D2028").unwrap());
+}
+
+#[test]
+fn every_builtin_syntax_theme_meets_wcag_aa_on_core_tokens() {
+    const CORE: &[&str] = &[
+        "keyword",
+        "string",
+        "escape",
+        "number",
+        "type",
+        "function",
+        "parameter",
+        "property",
+        "attribute",
+        "tag",
+        "operator",
+    ];
+    for theme in ALL {
+        assert!(
+            contrast_ratio(theme.background, theme.default) >= 9.5,
+            "{}: default body contrast",
+            theme.name
+        );
+        assert!(
+            contrast_ratio(theme.background, theme.color_for_scope("comment")) >= 3.8,
+            "{}: comment contrast",
+            theme.name
+        );
+        for scope in CORE {
+            let ratio = contrast_ratio(theme.background, theme.color_for_scope(scope));
+            assert!(
+                ratio >= 4.5,
+                "{}: scope {scope:?} contrast {ratio:.2} < 4.5",
+                theme.name
+            );
+        }
+    }
 }
 
 #[test]

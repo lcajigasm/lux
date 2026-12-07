@@ -41,7 +41,7 @@ pub(crate) const DEFAULT_SETTINGS_JSON: &str = r#"{
   "editor.insertFinalNewline": false,
   "editor.wordWrap": false,
   "editor.distractionFreeColumnWidth": 80,
-  "workbench.colorTheme": "monokai",
+  "workbench.colorTheme": "lux-dark",
   "workbench.keymap": "sublime",
   "workbench.icon": "corner",
   "experimental.plugins": false

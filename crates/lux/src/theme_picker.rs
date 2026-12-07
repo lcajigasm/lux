@@ -16,13 +16,13 @@ pub(crate) struct ThemePickerState {
 
 pub(crate) fn all_theme_names() -> Vec<&'static str> {
     vec![
+        "Lux Dark",
+        "Lux Light",
+        "Lux High Contrast",
         "Monokai",
         "Mariana",
         "Breakers",
         "Celeste",
-        "Lux Dark",
-        "Lux Light",
-        "Lux High Contrast",
     ]
 }
 
@@ -254,18 +254,18 @@ mod tests {
     }
 
     #[test]
-    fn default_is_monokai_until_the_user_asks_to_follow_the_os() {
+    fn default_is_lux_dark_until_the_user_asks_to_follow_the_os() {
         let mut app = app();
         app.apply_user_settings();
-        assert_eq!(app.chrome.theme, Theme::MONOKAI);
+        assert_eq!(app.chrome.theme, Theme::LUX_DARK);
         assert!(!app.chrome.theme_follows_system);
         app.apply_system_scheme(ColorScheme::Light);
-        assert_eq!(app.chrome.theme.name, Theme::MONOKAI.name);
+        assert_eq!(app.chrome.theme.name, Theme::LUX_DARK.name);
         app.apply_color_theme_setting("system");
         assert!(app.chrome.theme_follows_system);
         assert_eq!(app.chrome.theme.name, Theme::LUX_LIGHT.name);
-        app.apply_color_theme_setting("monokai");
+        app.apply_color_theme_setting("lux-dark");
         assert!(!app.chrome.theme_follows_system);
-        assert_eq!(app.chrome.theme, Theme::MONOKAI);
+        assert_eq!(app.chrome.theme, Theme::LUX_DARK);
     }
 }

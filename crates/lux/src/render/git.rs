@@ -175,8 +175,8 @@ pub(crate) fn render_hunk_popup(
     scroll_y: f32,
     scale_factor: f32,
 ) {
-    let card_w = 276.0 * scale_factor;
-    let card_h = 64.0 * scale_factor;
+    let card_w = 236.0 * scale_factor;
+    let card_h = 68.0 * scale_factor;
     let card_x = sidebar_width + super::text::gutter_total_width(gutter_width, scale_factor);
     let card_y = (editor_top + popup.line_index.saturating_sub(1) as f32 * line_height - scroll_y)
         .max(editor_top + 4.0);
@@ -192,7 +192,7 @@ pub(crate) fn render_hunk_popup(
     push_elevated_menu(
         quad_instances,
         popup.rect,
-        8.0 * scale_factor,
+        10.0 * scale_factor,
         &theme,
         scale_factor,
         stroke,
@@ -214,7 +214,7 @@ pub(crate) fn render_hunk_popup(
     ui.icon(
         super::icons::Icon::GitCommit,
         card_x + 10.0 * scale_factor,
-        card_y + 8.0 * scale_factor,
+        card_y + 10.0 * scale_factor,
         13.0 * scale_factor,
         color(theme.accent),
     );
@@ -222,12 +222,13 @@ pub(crate) fn render_hunk_popup(
         &title,
         font_size,
         card_x + 28.0 * scale_factor,
-        card_y + 8.0 * scale_factor,
+        card_y + 10.0 * scale_factor,
         fg,
     );
 
-    let btn_y = card_y + 32.0 * scale_factor;
-    let btn_h = 22.0 * scale_factor;
+    let btn_y = card_y + 34.0 * scale_factor;
+    let btn_h = 24.0 * scale_factor;
+    let pill = btn_h * 0.5;
 
     let stage_w = 82.0 * scale_factor;
     let stage_x = card_x + 10.0 * scale_factor;
@@ -235,7 +236,7 @@ pub(crate) fn render_hunk_popup(
     push_bordered_rect(
         quad_instances,
         popup.stage_btn,
-        5.0 * scale_factor,
+        pill,
         sem.success,
         sem.success,
         stroke,
@@ -253,7 +254,7 @@ pub(crate) fn render_hunk_popup(
     push_bordered_rect(
         quad_instances,
         popup.revert_btn,
-        5.0 * scale_factor,
+        pill,
         sem.danger,
         sem.danger,
         stroke,
@@ -265,14 +266,14 @@ pub(crate) fn render_hunk_popup(
         super::panel::label_ink(&theme, sem.danger),
     );
 
-    let close_w = 56.0 * scale_factor;
+    let close_w = 58.0 * scale_factor;
     let close_x = rev_x + rev_w + 6.0 * scale_factor;
     popup.close_btn = [close_x, btn_y, close_w, btn_h];
     let neutral = color(theme.chrome.panel_row);
     push_bordered_rect(
         quad_instances,
         popup.close_btn,
-        5.0 * scale_factor,
+        pill,
         neutral,
         border,
         stroke,

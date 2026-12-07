@@ -5,7 +5,7 @@ use swash::scale::ScaleContext;
 
 use crate::overlay_list::centered_frame;
 use crate::render::overlay_list::{OverlayItem, paint_overlay};
-use crate::render::paint::color;
+use crate::render::paint::{color, syntax_color};
 use crate::theme_picker::ThemePickerState;
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
@@ -40,11 +40,13 @@ pub(crate) fn render_theme_picker(
         .iter()
         .map(|name| {
             let target = crate::color_scheme::theme_for(schemes, name);
+            let keyword =
+                crate::color_scheme::syntax_theme(schemes, name).color_for_scope("keyword");
             [
                 color(target.background),
                 color(target.foreground),
                 color(target.accent),
-                color(target.selection),
+                syntax_color(keyword),
             ]
         })
         .collect();

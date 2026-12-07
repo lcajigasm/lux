@@ -37,7 +37,7 @@ pub(super) fn paint(
     ));
     let glyph_start = glyph_instances.len();
     let text_left = pane_x + pad;
-    let inner = (pane_width - pad).max(1.0);
+    let inner = (pane_width - 2.0 * pad).max(1.0);
     let source = buffer.text();
     let mut doc = lux_syntax::Document::new(lux_syntax::LanguageId::Html);
     doc.set_text(&source);
@@ -45,7 +45,7 @@ pub(super) fn paint(
     let family = editor_view.family().to_string();
     let foreground = color(theme.foreground);
     let accent = color(theme.accent);
-    let mut y = editor_top + line_height * 0.25;
+    let mut y = editor_top + pad;
     let bottom = editor_top + viewport_height;
     for block in blocks {
         if y > bottom {

@@ -50,7 +50,7 @@ fn a_scheme_without_a_background_is_refused() {
 }
 
 #[test]
-fn bundled_schemes_keep_the_published_backgrounds() {
+fn bundled_schemes_keep_distinct_redesigned_backgrounds() {
     let schemes = bundled_schemes();
     let mut seen = std::collections::HashSet::new();
     for scheme in schemes {
@@ -62,15 +62,16 @@ fn bundled_schemes_keep_the_published_backgrounds() {
         );
     }
     let bg = |name| scheme_named(schemes, name).unwrap().theme.background;
-    assert_eq!(bg("One Dark"), Color::rgb(0x28, 0x2C, 0x34));
-    assert_eq!(bg("Dracula"), Color::rgb(0x28, 0x2A, 0x36));
-    assert_eq!(bg("Solarized Light"), Color::rgb(0xFD, 0xF6, 0xE3));
-    assert_eq!(bg("Nord"), Color::rgb(0x2E, 0x34, 0x40));
-    assert_eq!(bg("Catppuccin"), Color::rgb(0x1E, 0x1E, 0x2E));
-    assert_eq!(bg("GitHub Light"), Color::rgb(0xFF, 0xFF, 0xFF));
-    assert_eq!(bg("Ayu"), Color::rgb(0x0B, 0x0E, 0x14));
-    assert_eq!(bg("Rose Pine"), Color::rgb(0x19, 0x17, 0x24));
+    assert_eq!(bg("One Dark"), Color::rgb(0x21, 0x25, 0x2C));
+    assert_eq!(bg("Dracula"), Color::rgb(0x22, 0x24, 0x30));
+    assert_eq!(bg("Solarized Light"), Color::rgb(0xFB, 0xF5, 0xE6));
+    assert_eq!(bg("Nord"), Color::rgb(0x26, 0x2C, 0x37));
+    assert_eq!(bg("Catppuccin"), Color::rgb(0x1C, 0x1D, 0x2B));
+    assert_eq!(bg("GitHub Light"), Color::rgb(0xFA, 0xFB, 0xFD));
+    assert_eq!(bg("Ayu"), Color::rgb(0x0D, 0x11, 0x19));
+    assert_eq!(bg("Rose Pine"), Color::rgb(0x1A, 0x18, 0x26));
     assert!(theme_setting_options().contains(&"One Dark"));
+    assert!(theme_setting_options().contains(&"lux-dark"));
     assert!(theme_setting_options().contains(&"monokai"));
     assert_eq!(theme_for(schemes, "Rose Pine").background, bg("Rose Pine"));
     assert_eq!(theme_for(schemes, "Nord").background, bg("Nord"));
@@ -78,7 +79,7 @@ fn bundled_schemes_keep_the_published_backgrounds() {
 }
 
 #[test]
-fn bundled_monokai_uses_the_official_palette() {
+fn bundled_monokai_uses_the_redesigned_palette() {
     let loaded = bundled_monokai();
     assert_eq!(
         (
@@ -87,7 +88,7 @@ fn bundled_monokai_uses_the_official_palette() {
             loaded.theme.background.b,
             loaded.theme.background.a
         ),
-        (0x27, 0x28, 0x22, 0xFF)
+        (0x22, 0x23, 0x1E, 0xFF)
     );
     assert_eq!(
         (
@@ -96,25 +97,75 @@ fn bundled_monokai_uses_the_official_palette() {
             loaded.theme.foreground.b,
             loaded.theme.foreground.a
         ),
-        (0xF8, 0xF8, 0xF2, 0xFF)
+        (0xF4, 0xF3, 0xEC, 0xFF)
     );
     let scope = |name: &str| {
         let color = loaded.syntax.color_for_scope(name);
         (color.r, color.g, color.b)
     };
-    assert_eq!(scope("keyword"), (0xF9, 0x26, 0x72));
-    assert_eq!(scope("function"), (0xA6, 0xE2, 0x2E));
-    assert_eq!(scope("type"), (0x66, 0xD9, 0xEF));
-    assert_eq!(scope("string"), (0xE6, 0xDB, 0x74));
-    assert_eq!(scope("constant"), (0xAE, 0x81, 0xFF));
-    assert_eq!(scope("parameter"), (0xFD, 0x97, 0x1F));
-    assert_eq!(scope("comment"), (0x75, 0x71, 0x5E));
+    assert_eq!(scope("keyword"), (0xF6, 0x7B, 0x97));
+    assert_eq!(scope("function"), (0xA6, 0xDC, 0x4E));
+    assert_eq!(scope("type"), (0x70, 0xD6, 0xE8));
+    assert_eq!(scope("string"), (0xE0, 0xD5, 0x78));
+    assert_eq!(scope("constant"), (0xC2, 0xA0, 0xFA));
+    assert_eq!(scope("parameter"), (0xF2, 0xA4, 0x52));
+    assert_eq!(scope("comment"), (0x82, 0x7E, 0x6C));
+}
+
+#[test]
+fn every_bundled_scheme_passes_wcag_aa_on_body_accent_and_core_tokens() {
+    const CORE: &[&str] = &[
+        "keyword",
+        "string",
+        "escape",
+        "number",
+        "type",
+        "function",
+        "parameter",
+        "property",
+        "attribute",
+        "tag",
+        "operator",
+    ];
+    for scheme in bundled_schemes() {
+        let bg = scheme.theme.background;
+        assert!(
+            lux_ui::contrast_ratio(scheme.theme.foreground, bg) >= 9.5,
+            "{} body contrast",
+            scheme.name
+        );
+        assert!(
+            lux_ui::contrast_ratio(scheme.theme.accent, bg) >= 4.5,
+            "{} accent contrast",
+            scheme.name
+        );
+        assert!(
+            lux_ui::contrast_ratio(scheme.theme.muted, bg) >= 4.0,
+            "{} muted contrast",
+            scheme.name
+        );
+        let sbg = scheme.syntax.background;
+        assert!(
+            lux_syntax::theme::contrast_ratio(sbg, scheme.syntax.color_for_scope("comment")) >= 3.8,
+            "{} comment contrast",
+            scheme.name
+        );
+        for scope in CORE {
+            let ratio =
+                lux_syntax::theme::contrast_ratio(sbg, scheme.syntax.color_for_scope(scope));
+            assert!(
+                ratio >= 4.5,
+                "{} {scope} contrast {ratio:.2} < 4.5",
+                scheme.name
+            );
+        }
+    }
 }
 
 /// Selection is the color painted over the editor, after straight-alpha
-/// compositing. The floor is [`lux_ui::SELECTION_CONTRAST_MIN`] (1.30).
-/// Sublime Monokai `#49483E` on `#272822` is 1.61. `#49483E88` paints
-/// 1.28 and fails. VS Code Monokai `#878b9180` paints about 2.13.
+/// compositing. Every redesigned bundled theme clears both 1.45:1 on the
+/// editor canvas and [`lux_ui::SELECTION_CONTRAST_MIN`] (1.30) on its
+/// current-line highlight.
 #[test]
 fn bundled_selections_clear_the_editor() {
     let schemes = bundled_schemes();
@@ -128,13 +179,13 @@ fn bundled_selections_clear_the_editor() {
         let painted = lux_ui::composite(scheme.theme.selection, scheme.theme.background);
         let ratio = lux_ui::contrast_ratio(painted, scheme.theme.background);
         assert!(
-            ratio >= floor,
-            "{} selection paints {ratio:.3}:1, below {floor}",
+            ratio >= 1.45,
+            "{} selection paints {ratio:.3}:1, below 1.45",
             scheme.name
         );
     }
     let monokai = scheme_named(schemes, "Monokai").unwrap().theme;
-    assert_eq!(monokai.selection, Color::from_hex("#49483E").unwrap());
+    assert_eq!(monokai.selection, Color::from_hex("#44453B").unwrap());
     let bg = Color::rgb(0x27, 0x28, 0x22);
     let faded = lux_ui::composite(Color::rgba(0x49, 0x48, 0x3E, 0x88), bg);
     assert!(
@@ -218,11 +269,11 @@ fn a_user_scheme_without_a_line_highlight_gets_a_fitted_one() {
     assert_eq!(theme.chrome.line_highlight, fitted);
 }
 
-/// Bundled schemes are fitted once at load: the stored color is what is
-/// painted, and fitting it again changes nothing.
+/// Every redesigned bundled scheme ships a current-line highlight that
+/// already clears the selection floor, so `fit_line_highlight` leaves it
+/// intact without fading it on load.
 #[test]
 fn bundled_line_highlights_are_fitted_when_they_load() {
-    let mut faded = 0;
     for scheme in bundled_schemes() {
         let theme = scheme.theme;
         let line = theme.chrome.line_highlight;
@@ -233,9 +284,12 @@ fn bundled_line_highlights_are_fitted_when_they_load() {
             scheme.name
         );
         let raw = parse_scheme_raw_line(scheme.name);
-        faded += usize::from(raw != line);
+        assert_eq!(
+            raw, line,
+            "{} highlight should already clear the floor",
+            scheme.name
+        );
     }
-    assert!(faded > 0, "at least one bundled highlight needed the fade");
 }
 
 fn parse_scheme_raw_line(name: &str) -> Color {

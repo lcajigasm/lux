@@ -33,7 +33,7 @@ impl Default for Chrome {
             focus: FocusRing::new(),
             locale: Locale::En,
             motion: Motion::default(),
-            theme: Theme::MONOKAI,
+            theme: Theme::LUX_DARK,
             system_scheme: SystemScheme::Dark,
             theme_follows_system: false,
             ui_scale: 1.0,
@@ -93,6 +93,6 @@ mod tests {
         let chrome = Chrome::default();
         assert!(!chrome.theme_follows_system);
         assert_eq!(chrome.system_scheme, SystemScheme::Dark);
-        assert_eq!(chrome.theme, Theme::MONOKAI);
+        assert_eq!(chrome.theme, Theme::LUX_DARK);
     }
 }

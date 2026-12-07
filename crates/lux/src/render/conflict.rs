@@ -59,25 +59,6 @@ pub(crate) fn render_conflict_bar(
         scale_cx,
         glyph_instances,
     );
-    let font_size = 12.0 * scale_factor;
-    let icon_size = 15.0 * scale_factor;
-    let icon_x = bar_x + 12.0 * scale_factor;
-    ui.icon(
-        Icon::Warning,
-        icon_x,
-        bar_y + (bar_h - icon_size) * 0.5,
-        icon_size,
-        sem.warning,
-    );
-    ui.draw_in_band(
-        &prompt.message,
-        font_size,
-        icon_x + icon_size + 8.0 * scale_factor,
-        bar_y,
-        bar_h,
-        bar_ink,
-    );
-
     let btn_h = 24.0 * scale_factor;
     let btn_y = bar_y + (bar_h - btn_h) * 0.5;
     let neutral = color(theme.chrome.panel_input);
@@ -122,7 +103,7 @@ pub(crate) fn render_conflict_bar(
         push_bordered_rect(
             quad_instances,
             rect,
-            5.0 * scale_factor,
+            btn_h * 0.5,
             btn_fill,
             btn_edge,
             scale_factor.max(1.0),
@@ -136,4 +117,20 @@ pub(crate) fn render_conflict_bar(
         });
         cur_x -= 8.0 * scale_factor;
     }
+
+    let font_size = 12.0 * scale_factor;
+    let icon_size = 15.0 * scale_factor;
+    let icon_x = bar_x + 12.0 * scale_factor;
+    let msg_x = icon_x + icon_size + 8.0 * scale_factor;
+    let msg_w = (cur_x - msg_x - 4.0 * scale_factor).max(0.0);
+    ui.icon(
+        Icon::Warning,
+        icon_x,
+        bar_y + (bar_h - icon_size) * 0.5,
+        icon_size,
+        sem.warning,
+    );
+    let msg_start = ui.glyphs.len();
+    ui.draw_in_band(&prompt.message, font_size, msg_x, bar_y, bar_h, bar_ink);
+    super::clip::clip_glyphs(ui.glyphs, msg_start, [msg_x, bar_y, msg_w, bar_h]);
 }

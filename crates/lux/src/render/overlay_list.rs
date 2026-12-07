@@ -146,7 +146,7 @@ pub(crate) fn paint_overlay(
         }
     }
 
-    let rows_top = top + frame.input_height + 2.0 * scale;
+    let rows_top = top + frame.input_height + 4.0 * scale;
     if frame.visible > 0 && !items.is_empty() {
         super::panel::push_moving_row(
             quads,
@@ -195,7 +195,7 @@ fn paint_scrollbar(
     if total <= frame.visible || frame.visible == 0 {
         return;
     }
-    let rows_top = top + frame.input_height + 2.0 * scale;
+    let rows_top = top + frame.input_height + 4.0 * scale;
     let track_h = (frame.visible as f32 * frame.row_height - 8.0 * scale).max(1.0);
     let thumb_h = (track_h * frame.visible as f32 / total as f32).max(18.0 * scale);
     let travel = (track_h - thumb_h).max(0.0);

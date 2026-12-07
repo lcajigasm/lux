@@ -120,7 +120,7 @@ for _ in $(seq 1 40); do
   sleep 0.3
 done
 [[ "$opened" == 1 ]] || fail "probe file never became active"
-[[ "$(drive_field theme)" == "Monokai" ]] || fail "opened on $(drive_field theme)"
+[[ "$(drive_field theme)" == "Lux Dark" ]] || fail "opened on $(drive_field theme)"
 
 open_palette ""
 capture "$out/palette-monokai.png"
@@ -154,7 +154,7 @@ scroll_to_end theme
 drive_key tap 53 ""
 sleep 0.3
 drive_dump
-[[ "$(drive_field theme)" == "Monokai" ]] || fail "Esc applied $(drive_field theme)"
+[[ "$(drive_field theme)" == "Lux Dark" ]] || fail "Esc applied $(drive_field theme)"
 
 open_palette "go to line"
 drive_key tap 36 ""

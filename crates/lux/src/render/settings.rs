@@ -129,16 +129,19 @@ pub(crate) fn render_settings_panel(
             glyph_instances,
         );
     }
-    quad_instances.push(QuadInstance::rounded(
+    super::ui_primitives::push_bordered_rect(
+        quad_instances,
         [
             layout.search.x,
             layout.search.y,
             layout.search.w,
             layout.search.h,
         ],
-        well,
         layout.search.h * 0.5,
-    ));
+        well,
+        border,
+        scale.max(1.0),
+    );
     let search_icon_size = 14.0 * scale;
     super::icons::push_icon_glyph(
         super::icons::Icon::Search,
@@ -151,10 +154,10 @@ pub(crate) fn render_settings_panel(
         hint_on_well,
         glyph_instances,
     );
-    let search_text = if panel.query.is_empty() {
-        "Search settings"
+    let (search_text, search_ink) = if panel.query.is_empty() {
+        ("Search settings", hint_on_well)
     } else {
-        panel.query.as_str()
+        (panel.query.as_str(), label_on_well)
     };
     draw_line(
         editor_view,
@@ -167,17 +170,14 @@ pub(crate) fn render_settings_panel(
         search_text,
         layout.search.x + 10.0 * scale + search_icon_size + 8.0 * scale,
         layout.search.y + (layout.search.h - 13.0 * scale) * 0.5,
-        if panel.query.is_empty() {
-            hint_on_well
-        } else {
-            label_on_well
-        },
+        search_ink,
         glyph_instances,
     );
     if let Some(bar) = layout.scrollbar {
+        let thumb = [hint_on_page[0], hint_on_page[1], hint_on_page[2], 0.55];
         quad_instances.push(QuadInstance::rounded(
             [bar.x, bar.y, bar.w, bar.h],
-            hint_on_page,
+            thumb,
             bar.w * 0.5,
         ));
     }
@@ -230,6 +230,8 @@ pub(crate) fn render_settings_panel(
             continue;
         }
         let item = &panel.items[row.index];
+        let text_clip = [row.label.x, row.row.y, row.label.w, row.row.h];
+        let start = glyph_instances.len();
         draw_line(
             editor_view,
             atlas,
@@ -275,6 +277,7 @@ pub(crate) fn render_settings_panel(
                 glyph_instances,
             );
         }
+        super::clip::clip_glyphs(glyph_instances, start, text_clip);
         paint_control(
             &item.kind,
             &row.kind,

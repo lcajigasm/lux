@@ -30,15 +30,24 @@ def mix(a, b, permille):
 
 
 def derived(background, foreground):
-    """The chrome `lux_ui::theme::derived_chrome` gives these two colors."""
+    """The chrome `lux_ui::theme::derived_chrome` gives these two colors (ADR 0025)."""
     light = sum(background) > 384
+    if light:
+        return {
+            "bg": background,
+            "tab": background,
+            "status": background,
+            "panel": mix(background, foreground, 52),
+            "row": mix(background, foreground, 95),
+            "input": mix(background, (255, 255, 255), 850),
+        }
     return {
         "bg": background,
         "tab": background,
         "status": background,
-        "panel": mix(background, foreground, 25 if light else 60),
-        "row": mix(background, foreground, 100 if light else 140),
-        "input": mix(background, foreground, 60 if light else 100),
+        "panel": mix(background, foreground, 40),
+        "row": mix(background, foreground, 155),
+        "input": mix(background, foreground, 100),
     }
 
 
@@ -50,13 +59,13 @@ def optional(globals_, key, fallback):
 
 
 BUILTINS = {
-    "monokai": derived(parse_hex("272822"), parse_hex("F8F8F2")),
-    "mariana": derived(parse_hex("303841"), parse_hex("D8DEE9")),
-    "breakers": derived(parse_hex("0C1014"), parse_hex("FFFFFF")),
-    "celeste": derived(parse_hex("F8F9FA"), parse_hex("212529")),
-    "lux-dark": derived(parse_hex("12121B"), parse_hex("E6E6EB")),
-    "lux-light": derived(parse_hex("FAFAFD"), parse_hex("1E1E24")),
+    "lux-dark": derived(parse_hex("14161D"), parse_hex("E4E7F0")),
+    "lux-light": derived(parse_hex("F7F6F2"), parse_hex("1D2028")),
     "high-contrast": derived(parse_hex("000000"), parse_hex("FFFFFF")),
+    "monokai": derived(parse_hex("22231E"), parse_hex("F4F3EC")),
+    "mariana": derived(parse_hex("262E37"), parse_hex("DCE3EC")),
+    "breakers": derived(parse_hex("0F141B"), parse_hex("EAF0F7")),
+    "celeste": derived(parse_hex("F5F7FA"), parse_hex("1F242B")),
 }
 
 
@@ -301,10 +310,10 @@ def check_palette(path, row_fill):
     card_w = width * 0.46
     left = (width - card_w) * 0.5
     # Captures are scale 2. top = (tab bar 36pt + 4pt) * 2 = 80.
-    # rows_top = top + input 40pt * 2 + 2 * scale = 80 + 80 + 4 = 164.
+    # rows_top = top + input 40pt * 2 + 4 * scale = 80 + 80 + 8 = 168.
     # A row is 28pt = 56px; the selected one is the first.
     top = 80
-    row_y = top + 80 + 4
+    row_y = top + 80 + 8
     row = mode(
         image,
         int(left + 70),

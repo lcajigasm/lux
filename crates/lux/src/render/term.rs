@@ -62,159 +62,129 @@ pub(crate) fn render_term(
         color(active_theme().chrome.border),
     ));
 
-    let font_size = 12.0 * scale_factor;
-    let family = editor_view.family().to_string();
-    let style = lux_render::LineStyle {
-        family: &family,
-        font_size,
-        ligatures: false,
+    // 3. Header tabs (UI sans-serif typography, Codicons, and macOS capsules)
+    let theme = active_theme();
+    let header_bg = color(theme.chrome.tab_bar);
+    let border = color(theme.chrome.border);
+    let active_color = if super::ui_primitives::is_light_theme(&theme) {
+        color(theme.chrome.panel_input)
+    } else {
+        super::ui_primitives::mix_rgb(header_bg, color(theme.foreground), 0.12)
     };
-
-    // 3. Header tabs
+    let text_fg = super::panel::label_ink(&theme, active_color);
+    let muted_fg = super::panel::hint_ink(&theme, header_bg);
+    let ui_font_size = 11.5 * scale_factor;
+    let icon_size = 12.0 * scale_factor;
+    let pad_y = 3.0 * scale_factor;
+    let pill_h = (header_h - 2.0 * pad_y - stroke).max(1.0);
+    let pill_y = dock_y + pad_y;
+    let pill_r = pill_h * 0.5;
     let mut tab_x = dock_x + 8.0 * scale_factor;
     let tab_w = 90.0 * scale_factor;
-    let active_color = color(active_theme().chrome.panel_row);
-    let inactive_color = color(active_theme().chrome.tab_inactive);
-    let text_fg = [0.85, 0.85, 0.90, 1.0];
-    let muted_fg = [0.55, 0.55, 0.60, 1.0];
 
-    for (i, name) in term.session_names.iter().enumerate() {
-        let is_active = !term.show_tasks && term.active_tab == i;
-        let tab_bg = if is_active {
-            active_color
-        } else {
-            inactive_color
-        };
-
-        quad_instances.push(QuadInstance::solid(
-            [tab_x, dock_y + stroke, tab_w, header_h - stroke],
-            tab_bg,
-        ));
-
-        if is_active {
-            quad_instances.push(QuadInstance::solid(
-                [tab_x, dock_y, tab_w, 2.0 * stroke],
-                color(active_theme().accent),
-            ));
-        }
-
-        // Title text
-        let title_line = editor_view.text_layout_mut().layout_line(&style, name, &[]);
-        let title_base = title_line.baseline();
-        for cluster in title_line.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size,
-                &cluster,
+    {
+        let mut ui = super::ui_primitives::UiPainter::new(
+            font,
+            editor_view,
+            atlas,
+            atlas_dirty,
+            scale_cx,
+            glyph_instances,
+        );
+        for (i, name) in term.session_names.iter().enumerate() {
+            let is_active = !term.show_tasks && term.active_tab == i;
+            if is_active {
+                super::ui_primitives::push_bordered_rect(
+                    quad_instances,
+                    [tab_x, pill_y, tab_w, pill_h],
+                    pill_r,
+                    active_color,
+                    border,
+                    stroke,
+                );
+            }
+            let ink = if is_active { text_fg } else { muted_fg };
+            ui.icon(
+                super::icons::Icon::Terminal,
                 tab_x + 8.0 * scale_factor,
-                dock_y + (header_h - font_size) * 0.5 + title_base,
-                if is_active { text_fg } else { muted_fg },
-                glyph_instances,
+                dock_y + (header_h - icon_size) * 0.5,
+                icon_size,
+                if is_active {
+                    color(theme.accent)
+                } else {
+                    muted_fg
+                },
             );
-        }
-
-        // Close '×' button
-        let x_line = editor_view.text_layout_mut().layout_line(&style, "×", &[]);
-        let x_base = x_line.baseline();
-        for cluster in x_line.clusters() {
-            push_glyph(
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                font_size,
-                &cluster,
-                tab_x + tab_w - 14.0 * scale_factor,
-                dock_y + (header_h - font_size) * 0.5 + x_base,
+            let title_x = tab_x + 8.0 * scale_factor + icon_size + 5.0 * scale_factor;
+            let title_w = (tab_w - (title_x - tab_x) - 20.0 * scale_factor).max(1.0);
+            let start = ui.glyphs.len();
+            ui.draw_in_band(name, ui_font_size, title_x, dock_y, header_h, ink);
+            clip_glyphs(ui.glyphs, start, [title_x, dock_y, title_w, header_h]);
+            ui.icon_centered(
+                super::icons::Icon::Close,
+                [
+                    tab_x + tab_w - 20.0 * scale_factor,
+                    dock_y,
+                    18.0 * scale_factor,
+                    header_h,
+                ],
+                11.0 * scale_factor,
                 muted_fg,
-                glyph_instances,
             );
+            tab_x += tab_w + 4.0 * scale_factor;
         }
 
-        tab_x += tab_w + 4.0 * scale_factor;
-    }
-
-    // '+' New tab button
-    quad_instances.push(QuadInstance::solid(
-        [
-            tab_x,
-            dock_y + 2.0 * stroke,
-            24.0 * scale_factor,
-            header_h - 4.0 * stroke,
-        ],
-        color(active_theme().chrome.panel_input),
-    ));
-    let plus_line = editor_view.text_layout_mut().layout_line(&style, "+", &[]);
-    let plus_base = plus_line.baseline();
-    for cluster in plus_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            tab_x + 8.0 * scale_factor,
-            dock_y + (header_h - font_size) * 0.5 + plus_base,
-            text_fg,
-            glyph_instances,
+        // '+' New tab button (matches `term::input` 24 pt width + 4 pt gap)
+        let add_w = 24.0 * scale_factor;
+        let add_rect = [tab_x, pill_y, add_w, pill_h];
+        super::ui_primitives::push_bordered_rect(
+            quad_instances,
+            add_rect,
+            pill_r,
+            color(theme.chrome.panel),
+            border,
+            stroke,
         );
-    }
-    tab_x += 28.0 * scale_factor;
-
-    // 'Tasks' button
-    let tasks_bg = if term.show_tasks {
-        active_color
-    } else {
-        inactive_color
-    };
-    quad_instances.push(QuadInstance::solid(
-        [
-            tab_x,
-            dock_y + stroke,
-            55.0 * scale_factor,
-            header_h - stroke,
-        ],
-        tasks_bg,
-    ));
-    let tasks_line = editor_view
-        .text_layout_mut()
-        .layout_line(&style, "Tasks", &[]);
-    let tasks_base = tasks_line.baseline();
-    for cluster in tasks_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            tab_x + 8.0 * scale_factor,
-            dock_y + (header_h - font_size) * 0.5 + tasks_base,
-            if term.show_tasks { text_fg } else { muted_fg },
-            glyph_instances,
-        );
-    }
-
-    // Close panel button on far right
-    let close_x = dock_x + window_width - 24.0 * scale_factor;
-    let close_line = editor_view.text_layout_mut().layout_line(&style, "✕", &[]);
-    let close_base = close_line.baseline();
-    for cluster in close_line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            close_x,
-            dock_y + (header_h - font_size) * 0.5 + close_base,
+        ui.icon_centered(
+            super::icons::Icon::Add,
+            add_rect,
+            12.0 * scale_factor,
             muted_fg,
-            glyph_instances,
+        );
+        tab_x += 28.0 * scale_factor;
+
+        // 'Tasks' button (matches `term::input` 55 pt width)
+        let tasks_w = 55.0 * scale_factor;
+        let tasks_rect = [tab_x, pill_y, tasks_w, pill_h];
+        if term.show_tasks {
+            super::ui_primitives::push_bordered_rect(
+                quad_instances,
+                tasks_rect,
+                pill_r,
+                active_color,
+                border,
+                stroke,
+            );
+        }
+        ui.draw_centered(
+            "Tasks",
+            ui_font_size,
+            tasks_rect,
+            if term.show_tasks { text_fg } else { muted_fg },
+        );
+
+        // Close panel button on far right
+        let close_rect = [
+            dock_x + window_width - 28.0 * scale_factor,
+            dock_y,
+            24.0 * scale_factor,
+            header_h,
+        ];
+        ui.icon_centered(
+            super::icons::Icon::Close,
+            close_rect,
+            13.0 * scale_factor,
+            muted_fg,
         );
     }
 
@@ -369,19 +339,20 @@ fn render_pty_grid(
         let base = line.baseline();
         let marked_ink = marks.and_then(|marks| marks.ink(trimmed_text, &active_theme()));
 
+        let default_fg = color(active_theme().foreground);
         for cluster in line.clusters() {
             let col_idx = (cluster.x / char_w).floor() as usize;
             let (fg_color, bg_color) = if let Some(cell) = row_cells.get(col_idx) {
                 let fg = cell
                     .fg
                     .map(|[r, g, b]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0])
-                    .unwrap_or([0.88, 0.88, 0.92, 1.0]);
+                    .unwrap_or(default_fg);
                 let bg = cell
                     .bg
                     .map(|[r, g, b]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
                 (fg, bg)
             } else {
-                ([0.88, 0.88, 0.92, 1.0], None)
+                (default_fg, None)
             };
             let fg_color = marked_ink.unwrap_or(fg_color);
 
@@ -434,9 +405,10 @@ fn render_pty_grid(
                 let link_x = start_x + col_start as f32 * char_w;
                 let link_w = fname.len() as f32 * char_w;
                 let link_y = start_y + (r + 1) as f32 * row_h - stroke;
+                let acc = color(active_theme().accent);
                 quad_instances.push(QuadInstance::solid(
                     [link_x, link_y, link_w, stroke * 1.5],
-                    [0.95, 0.70, 0.25, 0.85],
+                    [acc[0], acc[1], acc[2], 0.85],
                 ));
             }
         }

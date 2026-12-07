@@ -39,8 +39,8 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | GPU text rendering (glyph atlas, subpixel AA) | ✅ | ~ | ~ | `phase-02-atlas-glifos`, `phase-02-loop-render` receipts |
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
-| Theme picker (Lux Dark / Light / HC + 12 more) | ✅ | ❌ | ❌ | `phase-02-tema-lux-dark`; 14 bundled themes |
-| macOS chrome: floating sidebar, capsule tabs, grouped settings, one chrome rule for all themes | ✅ | ❌ | ❌ | ADR 0024; `scripts/theme_pixels.py` on 20 themes |
+| Theme picker (Lux Dark default, Lux Light, HC + 17 more) | ✅ | ❌ | ❌ | ADR 0025; 7 built-in + 14 bundled schemes (20 themes), WCAG AA verified |
+| macOS chrome: floating sidebar, capsule tabs, grouped settings, polarity-aware elevation | ✅ | ❌ | ❌ | ADR 0024, ADR 0025; `scripts/theme_pixels.py` on 20 themes |
 | Virtualized editor view | ✅ | ~ | ~ | `phase-02-luxui-vista-editor-scroll-virtualizado` receipt |
 
 ## Syntax & highlighting

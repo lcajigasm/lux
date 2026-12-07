@@ -76,7 +76,7 @@ pub(crate) fn set_hidpi_grayscale(scale_factor: f32) {
 }
 
 thread_local! {
-    static ACTIVE_THEME: Cell<lux_ui::Theme> = const { Cell::new(lux_ui::Theme::MONOKAI) };
+    static ACTIVE_THEME: Cell<lux_ui::Theme> = const { Cell::new(lux_ui::Theme::LUX_DARK) };
 }
 
 /// Panels drawn outside the editor pass (terminal, LSP, git) read this.

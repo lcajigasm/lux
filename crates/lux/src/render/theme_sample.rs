@@ -107,8 +107,20 @@ pub(super) fn paint_menu(
         return;
     };
     let scale = layout.scale;
-    super::settings::paint_button(menu.panel, well, border, scale, quads);
+    let menu_rect = [menu.panel.x, menu.panel.y, menu.panel.w, menu.panel.h];
+    super::ui_primitives::push_elevated_menu(
+        quads,
+        menu_rect,
+        10.0 * scale,
+        theme,
+        scale,
+        scale.max(1.0),
+    );
+    let _ = (well, border);
+    let menu_ink = super::panel::label_ink(theme, super::panel::card_fill(theme));
+    let _ = foreground;
     let highlight = panel.menu.map(|state| state.highlight);
+    let chips_reserve = (4.0 * 10.0 + 3.0 * 3.0 + 16.0) * scale.max(1.0);
     for (offset, rect) in menu.options.iter().enumerate() {
         let index = menu.first + offset;
         let Some(option) = options.get(index) else {
@@ -123,10 +135,11 @@ pub(super) fn paint_menu(
                     (rect.h - 2.0 * scale).max(1.0),
                 ],
                 settings_selection(theme),
-                5.0 * scale,
+                6.0 * scale,
             ));
         }
         paint_bundled(option, system, *rect, scale, quads);
+        let start = glyphs.len();
         super::settings::draw_line(
             editor_view,
             atlas,
@@ -141,9 +154,15 @@ pub(super) fn paint_menu(
             if highlight == Some(index) {
                 super::panel::label_ink(theme, settings_selection(theme))
             } else {
-                foreground
+                menu_ink
             },
             glyphs,
+        );
+        let clip_w = (rect.w - chips_reserve - 8.0 * scale).max(1.0);
+        super::clip::clip_glyphs(
+            glyphs,
+            start,
+            [rect.x + 8.0 * scale, rect.y, clip_w, rect.h],
         );
     }
 }
@@ -180,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn monokai_menu_chips_use_the_official_background_and_keyword() {
+    fn monokai_menu_chips_use_the_redesigned_background_and_keyword() {
         let schemes = crate::color_scheme::bundled_schemes();
         let scheme = scheme_named(schemes, "Monokai").expect("bundled Monokai");
         assert_eq!(
@@ -189,10 +208,10 @@ mod tests {
                 scheme.theme.background.g,
                 scheme.theme.background.b
             ),
-            (0x27, 0x28, 0x22)
+            (0x22, 0x23, 0x1E)
         );
         let keyword = scheme.syntax.color_for_scope("keyword");
-        assert_eq!((keyword.r, keyword.g, keyword.b), (0xF9, 0x26, 0x72));
+        assert_eq!((keyword.r, keyword.g, keyword.b), (0xF6, 0x7B, 0x97));
         let mut quads = Vec::new();
         paint(
             schemes,
@@ -203,7 +222,7 @@ mod tests {
             &mut quads,
         );
         assert_eq!(quads.len(), 4);
-        assert_eq!(quads[3].color[0], channel(0xF9));
+        assert_eq!(quads[3].color[0], channel(0xF6));
         paint(
             schemes,
             "not a theme",
@@ -218,12 +237,12 @@ mod tests {
     #[test]
     fn historical_rows_and_system_use_the_palette_they_resolve_to() {
         let cases = [
-            ("mariana", (0x30, 0x38, 0x41), (0xC5, 0x94, 0xC5)),
-            ("breakers", (0x0C, 0x10, 0x14), (0xFF, 0x6B, 0x8B)),
-            ("celeste", (0xF8, 0xF9, 0xFA), (0xA6, 0x26, 0xA4)),
-            ("lux-dark", (0x12, 0x12, 0x1B), (0x9D, 0x7C, 0xD8)),
-            ("lux-light", (0xFA, 0xFA, 0xFD), (0x7C, 0x3F, 0xC4)),
-            ("high-contrast", (0x00, 0x00, 0x00), (0xFF, 0x6E, 0xC7)),
+            ("mariana", (0x26, 0x2E, 0x37), (0xC9, 0x98, 0xCE)),
+            ("breakers", (0x0F, 0x14, 0x1B), (0xF2, 0x79, 0x96)),
+            ("celeste", (0xF5, 0xF7, 0xFA), (0x8F, 0x2E, 0x98)),
+            ("lux-dark", (0x14, 0x16, 0x1D), (0xC8, 0x9B, 0xF0)),
+            ("lux-light", (0xF7, 0xF6, 0xF2), (0x77, 0x3E, 0xC0)),
+            ("high-contrast", (0x00, 0x00, 0x00), (0xF6, 0x96, 0xEA)),
         ];
         for (name, background, keyword) in cases {
             let mut quads = Vec::new();
@@ -243,7 +262,7 @@ mod tests {
             assert_eq!(quads[3].color[1], channel(keyword.1), "{name}");
             assert_eq!(quads[3].color[2], channel(keyword.2), "{name}");
         }
-        assert_eq!(first_chip("system", SystemScheme::Dark)[0], channel(0x12));
-        assert_eq!(first_chip("system", SystemScheme::Light)[0], channel(0xFA));
+        assert_eq!(first_chip("system", SystemScheme::Dark)[0], channel(0x14));
+        assert_eq!(first_chip("system", SystemScheme::Light)[0], channel(0xF7));
     }
 }
