@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+### Added
+
+- Complete macOS-award × IDE theme system (ADR 0025, #188):
+  - Promoted redesigned **Lux Dark** (`#14161D` obsidian slate, `#E4E7F0` ink,
+    `#E8AF48` warm amber-gold accent) as the flagship default theme, paired
+    with **Lux Light** (`#F7F6F2` alabaster paper) and **Lux High Contrast**.
+  - Re-authored all 7 built-in presets and all 14 bundled
+    `.sublime-color-scheme` files (20 themes total) under strict
+    OKLCH/APCA/WCAG perceptual contrast gates.
+  - Added polarity-aware macOS elevation in `lux_ui::theme::derived_chrome`
+    with luminous elevated paper pills for light-mode tabs and grouped inputs.
+- Expanded bundled OFL 1.1 developer fonts from 5 to 8 families (ADR 0026,
+  #189): added **Geist Mono 1.9.2**, **Monaspace Neon 1.400** (`calt` texture
+  healing), and **Intel One Mono 1.5.0** alongside JetBrains Mono, Fira Code,
+  IBM Plex Mono, Source Code Pro, and Cascadia Code.
+
+### Changed
+
+- Top-to-bottom UI layout, margin, padding, clipping, and hit-test polish
+  (#188):
+  - Settings dropdown menus now render as rounded elevated menus with subtle
+    shadows; header titles align with category icons; row labels and
+    descriptions clip cleanly; Search capsule gains a hairline border.
+  - Spotlight pickers (`overlay_list`) use symmetric 4 pt top/bottom padding
+    and 24 pt right detail inset so color swatches and shortcut keycaps sit
+    cleanly inside selection pills.
+  - Integrated Terminal header uses theme-aware UI sans-serif typography,
+    Codicons, and capsule tabs matching `term/input.rs` hit-test geometry.
+  - Project Search modal aligns hit-testing with rendered geometry, unifies
+    12 pt Spotlight radius, and clips input text inside fields.
+  - Theme-adapted LSP diagnostic squiggles and bracket underlines,
+    viewport-clamped hover popups, symmetric Git hunk popups, clipped
+    Conflict/Problems/Plugin text, and balanced Markdown/HTML previews.
+
+### Fixed
+
+- Accumulated `pen_x += glyph.advance` across multi-glyph OpenType clusters
+  in `lux-render`, fixing glyph stacking in fonts with contextual multi-glyph
+  substitutions such as Monaspace Neon (`///`, `//!`, `!=`) (#191).
+
+### Security
+
+- Updated `serde_json` from `1.0.151` to `1.0.157` in `Cargo.lock` to resolve
+  `RUSTSEC-2026-0649` (#189).
+
 ## 1.7.0 — 2026-12-06
 
 ### Changed
