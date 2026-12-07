@@ -11,6 +11,8 @@ impl App {
 
     pub(crate) fn toggle_minimap(&mut self) {
         self.ui.minimap.toggle();
+        let enabled = self.ui.minimap.is_enabled();
+        crate::settings::set_setting(self, "editor.minimap", serde_json::Value::Bool(enabled));
         self.update_viewport_dimensions();
         self.scheduler.invalidate_all();
     }

@@ -16,6 +16,11 @@ fn open_settings(app: &mut crate::app::App, ctx: &Context) {
 fn closing_settings_json_leaves_plain_text_without_its_view() {
     let dir = tempfile::tempdir().unwrap();
     let settings_path = dir.path().join("settings.json");
+    std::fs::write(
+        &settings_path,
+        r#"{ "editor.fontSize": 13, "unknown.testSetting": true }"#,
+    )
+    .unwrap();
     let ctx = Context::new(None, None, SaveDecision::Discard);
     let mut app = app();
     app.insert_at_cursor("asdf");
@@ -80,7 +85,13 @@ fn switching_languages_keeps_each_buffers_view() {
 
     let ctx = Context::new(None, None, SaveDecision::Discard);
     let mut app = app();
-    app.ui.settings = crate::settings::SettingsState::new(dir.path().join("settings.json"));
+    let settings_path = dir.path().join("settings.json");
+    std::fs::write(
+        &settings_path,
+        r#"{ "editor.fontSize": 13, "unknown.testSetting": true }"#,
+    )
+    .unwrap();
+    app.ui.settings = crate::settings::SettingsState::new(settings_path);
     app.insert_at_cursor("asdf");
     let plain_tab = app.documents.active_tab.expect("untitled");
 

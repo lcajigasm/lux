@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Packages Lux as a native macOS Application Bundle (.app) and Disk Image (.dmg).
-# With MACOS_SIGN_IDENTITY set (the release workflows set it) the bundle is
-# signed with that Developer ID and the disk image is notarized, which also
-# needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID.
+# With MACOS_SIGN_IDENTITY set (the release workflows set it) both Lux.app
+# and the disk image are signed with that Developer ID, notarized with Apple,
+# and stapled (needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID).
 # Without it the bundle is ad-hoc signed, for local runs.
 set -euo pipefail
 
@@ -114,6 +114,26 @@ cp "$classic_file" "$app_path/Contents/Resources/lux-classic.icns"
 ./scripts/install-fonts.sh "$app_path/Contents/Resources/fonts"
 echo -n "APPLlux " > "$app_path/Contents/PkgInfo"
 
+staging_dir=""
+raw_path=""
+mounted=""
+app_zip=""
+cleanup_dmg() {
+  if [[ -n "${mounted:-}" ]]; then
+    hdiutil detach "$mounted" -force >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${staging_dir:-}" ]]; then
+    rm -rf "$staging_dir"
+  fi
+  if [[ -n "${raw_path:-}" ]]; then
+    rm -f "$raw_path"
+  fi
+  if [[ -n "${app_zip:-}" ]]; then
+    rm -f "$app_zip"
+  fi
+}
+trap cleanup_dmg EXIT
+
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   echo "--> Signing with $MACOS_SIGN_IDENTITY (hardened runtime)..."
   sign=(codesign --force --options runtime --timestamp
@@ -123,6 +143,26 @@ if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   "${sign[@]}" "$app_path/Contents/SharedSupport/bin/lux"
   "${sign[@]}" "$app_path"
   codesign --verify --strict --deep "$app_path"
+
+  # Notarize and staple Lux.app itself BEFORE building the DMG. When users
+  # drag Lux.app out of the DMG or install via Homebrew Cask, the DMG is
+  # discarded; without a ticket stapled directly onto Lux.app, macOS
+  # Gatekeeper / syspolicy_check flags "Notary Ticket Missing" (fatal).
+  app_zip="$dist_dir/.lux-app-notarize.zip"
+  rm -f "$app_zip"
+  echo "--> Zipping $app_path for Apple notarization..."
+  ditto -c -k --keepParent "$app_path" "$app_zip"
+  echo "--> Notarizing $app_path..."
+  xcrun notarytool submit "$app_zip" --wait \
+    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+  rm -f "$app_zip"
+  app_zip=""
+  echo "--> Stapling and verifying $app_path..."
+  xcrun stapler staple "$app_path"
+  xcrun stapler validate "$app_path"
+  if command -v syspolicy_check >/dev/null 2>&1; then
+    syspolicy_check distribution "$app_path"
+  fi
 else
   # Local builds. Gatekeeper warns about this one.
   echo "--> Applying ad-hoc codesign (no Developer ID)..."
@@ -136,18 +176,6 @@ fi
 # size taken from the staged tree, then converted to UDZO.
 echo "--> Creating DMG staging..."
 staging_dir="$(mktemp -d)"
-raw_path=""
-mounted=""
-cleanup_dmg() {
-  if [[ -n "${mounted:-}" ]]; then
-    hdiutil detach "$mounted" -force >/dev/null 2>&1 || true
-  fi
-  rm -rf "$staging_dir"
-  if [[ -n "${raw_path:-}" ]]; then
-    rm -f "$raw_path"
-  fi
-}
-trap cleanup_dmg EXIT
 
 detach_volume() {
   local name="$1"
@@ -224,6 +252,7 @@ if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   xcrun notarytool submit "$dmg_path" --wait \
     --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
   xcrun stapler staple "$dmg_path"
+  xcrun stapler validate "$dmg_path"
 fi
 
 # 5. Verify DMG mountability and contents
@@ -245,6 +274,15 @@ fi
 if [[ ! -L "$mounted/Applications" ]]; then
   echo "Error: /Applications symlink missing inside mounted DMG!" >&2
   exit 1
+fi
+
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  echo "--> Verifying signature and notarization ticket inside mounted DMG..."
+  codesign --verify --strict --deep "$mounted/$app_name"
+  xcrun stapler validate "$mounted/$app_name"
+  if command -v syspolicy_check >/dev/null 2>&1; then
+    syspolicy_check distribution "$mounted/$app_name"
+  fi
 fi
 
 echo "--> Verifying mounted binary execution..."

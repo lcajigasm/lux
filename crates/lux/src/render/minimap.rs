@@ -155,7 +155,11 @@ pub(crate) fn paint_focused(
         folds,
     };
     let marks = Marks {
-        git: &ui.git.markers,
+        git: if ui.git.settings.gutter_indicators {
+            &ui.git.markers
+        } else {
+            &[]
+        },
         search: ui.search_bar.as_ref(),
     };
     render_minimap(

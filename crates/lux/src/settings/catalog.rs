@@ -32,6 +32,7 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
     let df_col = resolved["editor.distractionFreeColumnWidth"]
         .as_f64()
         .unwrap_or(80.0);
+    let minimap = resolved["editor.minimap"].as_bool().unwrap_or(true);
     let theme = resolved["workbench.colorTheme"]
         .as_str()
         .unwrap_or("lux-dark")
@@ -41,6 +42,9 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
         .unwrap_or("sublime")
         .to_string();
     let icon = crate::app_icon::canonical(resolved["workbench.icon"].as_str()).to_string();
+    let git_gutter = resolved["git.gutterIndicators"].as_bool().unwrap_or(true);
+    let git_badges = resolved["git.fileTreeBadges"].as_bool().unwrap_or(true);
+    let git_branch = resolved["git.statusBarBranch"].as_bool().unwrap_or(true);
 
     vec![
         enumeration(
@@ -121,6 +125,21 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
             icon,
             &["corner", "classic"],
         ),
+        boolean(
+            "Appearance",
+            "editor.minimap",
+            "Show Minimap",
+            "Display the code overview rail on the right edge of the editor",
+            minimap,
+        ),
+        action(
+            "Appearance",
+            "Color Theme Picker",
+            "Preview and compare all 20 bundled themes live over your code",
+            "Open Picker",
+            "preferences.color_theme",
+            true,
+        ),
         enumeration(
             "Keys",
             "workbench.keymap",
@@ -128,6 +147,14 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
             "Keyboard shortcut mapping profile",
             keymap,
             &["sublime", "vscode", "jetbrains"],
+        ),
+        action(
+            "Keys",
+            "Command Palette & Shortcuts",
+            "Search every command and inspect its active keyboard shortcut",
+            "Browse Commands",
+            "palette.open",
+            true,
         ),
         boolean(
             "Files",
@@ -150,15 +177,114 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
             "Ensure file ends with a trailing newline",
             final_nl,
         ),
-        info(
-            "Git",
-            "Git",
-            "Gutter, status, diff, stage, commit, blame, and history are palette commands",
+        action(
+            "Files",
+            "User Settings File",
+            "Edit ~/.config/lux/settings.json directly with schema completion",
+            "Open JSON",
+            "preferences.open_settings_json",
+            true,
         ),
-        info(
+        action(
+            "Files",
+            "Import from VS Code",
+            "Copy compatible font, indentation, and save settings from VS Code",
+            "Import",
+            "preferences.import_vscode",
+            false,
+        ),
+        action(
+            "Files",
+            "Import from Sublime Text",
+            "Copy compatible font, indentation, and save settings from Sublime Text",
+            "Import",
+            "preferences.import_sublime",
+            false,
+        ),
+        boolean(
+            "Git",
+            "git.gutterIndicators",
+            "Gutter Change Indicators",
+            "Show added, modified, and removed line bars in the gutter and minimap",
+            git_gutter,
+        ),
+        boolean(
+            "Git",
+            "git.fileTreeBadges",
+            "File Tree Status Badges",
+            "Show Git status letters (M, A, U, D, C) and dim ignored paths in sidebar",
+            git_badges,
+        ),
+        boolean(
+            "Git",
+            "git.statusBarBranch",
+            "Status Bar Branch Indicator",
+            "Show the active Git branch name and switcher in the status bar",
+            git_branch,
+        ),
+        action(
+            "Git",
+            "Refresh Repository Status",
+            "Re-scan working tree status, gutter diffs, and sidebar badges",
+            "Refresh",
+            "git.status",
+            false,
+        ),
+        action(
+            "Git",
+            "Switch Branch",
+            "Open the branch picker to checkout another branch",
+            "Switch Branch",
+            "git.switch_branch",
+            true,
+        ),
+        action(
+            "Git",
+            "Commit Staged Changes",
+            "Open the commit prompt for currently staged repository changes",
+            "Commit",
+            "git.commit_staged",
+            true,
+        ),
+        action(
+            "Git",
+            "View Current File Diff",
+            "Open a unified diff tab comparing the active file against HEAD",
+            "View Diff",
+            "git.view_diff",
+            true,
+        ),
+        action(
+            "Git",
+            "Git Blame",
+            "Inspect line-by-line commit authorship for the active file",
+            "Show Blame",
+            "git.blame",
+            true,
+        ),
+        action(
+            "Git",
+            "File History",
+            "Open recent Git commit history for the active file in a new tab",
+            "Show History",
+            "git.history",
+            true,
+        ),
+        action(
             "CLI",
-            "lux command",
-            "Install or remove the lux command from the palette. It is this app's binary",
+            "Install 'lux' Command in PATH",
+            "Link Lux.app/Contents/SharedSupport/bin/lux into /usr/local/bin or ~/.local/bin",
+            "Install",
+            "cli.install",
+            false,
+        ),
+        action(
+            "CLI",
+            "Remove 'lux' Command from PATH",
+            "Remove the installed lux command symlink from PATH",
+            "Remove",
+            "cli.uninstall",
+            false,
         ),
     ]
 }
@@ -196,13 +322,24 @@ fn boolean(
     }
 }
 
-fn info(category: &'static str, label: &'static str, description: &'static str) -> SettingItem {
+fn action(
+    category: &'static str,
+    label: &'static str,
+    description: &'static str,
+    button: &'static str,
+    command: &'static str,
+    close_panel: bool,
+) -> SettingItem {
     SettingItem {
         category,
-        key: "",
+        key: command,
         label,
         description,
-        kind: SettingKind::Info,
+        kind: SettingKind::Action {
+            button,
+            command,
+            close_panel,
+        },
     }
 }
 

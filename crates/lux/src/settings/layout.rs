@@ -98,6 +98,9 @@ pub(crate) enum ControlGeom {
     Menu {
         button: Rect,
     },
+    Action {
+        button: Rect,
+    },
     None,
 }
 
@@ -159,6 +162,7 @@ pub(crate) enum SettingsHit {
     StepPlus(usize),
     MenuButton(usize),
     MenuOption { item: usize, option: usize },
+    Action(usize),
     Category(usize),
     Search,
 }
@@ -328,6 +332,7 @@ fn control_geom(kind: &SettingKind, row: Rect, body: Rect, scale: f32) -> (Rect,
         SettingKind::Boolean { .. } => s(38.0),
         SettingKind::Number { .. } => s(112.0),
         SettingKind::Enum { .. } => s(196.0),
+        SettingKind::Action { .. } => s(136.0),
         SettingKind::Info => 0.0,
     };
     let control = Rect {
@@ -381,6 +386,7 @@ fn control_geom(kind: &SettingKind, row: Rect, body: Rect, scale: f32) -> (Rect,
             }
         }
         SettingKind::Enum { .. } => ControlGeom::Menu { button: control },
+        SettingKind::Action { .. } => ControlGeom::Action { button: control },
         SettingKind::Info => ControlGeom::None,
     };
     (control, geom)
@@ -489,6 +495,9 @@ impl SettingsLayout {
                 }
                 ControlGeom::Menu { button } if button.contains(x, y) => {
                     return SettingsHit::MenuButton(row.index);
+                }
+                ControlGeom::Action { button } if button.contains(x, y) => {
+                    return SettingsHit::Action(row.index);
                 }
                 _ => {}
             }

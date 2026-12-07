@@ -394,12 +394,22 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
             app.ui.announcement = Some(format!("Failed to save project to {}", path.display()));
         }
         Done::Open(path) => crate::document::open_queue::enqueue(app, ctx, path),
-        Done::SettingsSaved => app.apply_user_settings(),
+        Done::SettingsSaved => {
+            app.apply_user_settings();
+            app.ui.settings.refresh_open_panel();
+        }
         Done::SettingsFailed(error) => {
             app.documents.message = Some(format!("Settings not saved: {error}"));
+            if let Some(panel) = app.ui.settings.panel.as_mut() {
+                panel.status = Some(format!("Settings not saved: {error}"));
+            }
         }
         Done::Imported(report) => {
             app.apply_user_settings();
+            app.ui.settings.refresh_open_panel();
+            if let Some(panel) = app.ui.settings.panel.as_mut() {
+                panel.status = Some(report.clone());
+            }
             app.ui.announcement = Some(report);
         }
         Done::MacroSaved { path, saved } => {
@@ -427,7 +437,11 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
         Done::BuildDetected(detected) => crate::build::request::finish(app, ctx, *detected),
         Done::Recovery(first) => crate::app::startup::note_recovery(app, first),
         Done::InstallCommand(result) => {
-            app.ui.announcement = Some(result.unwrap_or_else(|e| e));
+            let message = result.unwrap_or_else(|e| e);
+            if let Some(panel) = app.ui.settings.panel.as_mut() {
+                panel.status = Some(message.clone());
+            }
+            app.ui.announcement = Some(message);
         }
         Done::Preview(loaded) => crate::goto::preview::apply(app, *loaded),
     }

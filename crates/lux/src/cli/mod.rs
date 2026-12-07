@@ -158,6 +158,22 @@ pub(crate) fn open_requested_surface(app: &mut App, session: &Session) {
         app.open_theme_picker_query(&session.query);
     } else if session.settings && app.ui.settings.panel.is_none() {
         app.ui.settings.open_settings_ui();
+        if !session.query.is_empty()
+            && let Some(panel) = app.ui.settings.panel.as_mut()
+        {
+            if let Some(idx) = panel
+                .categories()
+                .iter()
+                .position(|cat| cat.eq_ignore_ascii_case(&session.query))
+            {
+                panel.category = idx;
+            } else {
+                panel.query = session.query.clone();
+            }
+            if let Some(first) = panel.visible_indices().first().copied() {
+                panel.selected_index = first;
+            }
+        }
     }
 }
 

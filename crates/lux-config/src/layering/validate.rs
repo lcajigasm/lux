@@ -70,6 +70,9 @@ pub fn validate(text: &str) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for prop in &object.properties {
         let key = prop.name.as_str();
+        if key == "$schema" {
+            continue;
+        }
         let Some(schema) = schema::find(key) else {
             let (line, column) = line_and_column(text, name_range(&prop.name).start);
             diagnostics.push(Diagnostic {

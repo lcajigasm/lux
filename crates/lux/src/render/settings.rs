@@ -11,9 +11,11 @@ use swash::scale::ScaleContext;
 
 use crate::render::paint::{color, overlay_text, push_glyph};
 use crate::render::panel::settings_selection;
-use crate::settings::layout::{ControlGeom, SettingsBounds, format_number, layout_settings};
-use crate::settings::{SettingKind, SettingsPanelState};
+use crate::settings::SettingsPanelState;
+use crate::settings::layout::{SettingsBounds, layout_settings};
 
+#[path = "settings_controls.rs"]
+mod controls;
 #[path = "font_sample.rs"]
 mod font_sample;
 
@@ -84,6 +86,32 @@ pub(crate) fn render_settings_panel(
         label_on_page,
         glyph_instances,
     );
+    if let Some(status) = panel.status.as_deref()
+        && !status.is_empty()
+    {
+        let status_clip = [
+            layout.search.x,
+            layout.page.y,
+            layout.search.w,
+            layout.search.y - layout.page.y,
+        ];
+        let start = glyph_instances.len();
+        draw_line(
+            editor_view,
+            atlas,
+            atlas_dirty,
+            scale_cx,
+            font,
+            &family,
+            12.0 * scale,
+            status,
+            layout.search.x,
+            layout.title_y + 3.0 * scale,
+            hint_on_page,
+            glyph_instances,
+        );
+        super::clip::clip_glyphs(glyph_instances, start, status_clip);
+    }
     let names = panel.categories();
     for (index, rect) in layout.categories.iter().enumerate() {
         let pill = index == panel.category && panel.query.is_empty();
@@ -278,7 +306,7 @@ pub(crate) fn render_settings_panel(
             );
         }
         super::clip::clip_glyphs(glyph_instances, start, text_clip);
-        paint_control(
+        controls::paint_control(
             &item.kind,
             &row.kind,
             editor_view,
@@ -330,197 +358,6 @@ pub(crate) fn render_settings_panel(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_control(
-    kind: &SettingKind,
-    geom: &ControlGeom,
-    editor_view: &mut EditorView,
-    atlas: &mut GlyphAtlas,
-    atlas_dirty: &mut bool,
-    scale_cx: &mut ScaleContext,
-    font: FontRef<'static>,
-    family: &str,
-    scale: f32,
-    foreground: [f32; 4],
-    muted: [f32; 4],
-    well: [f32; 4],
-    border: [f32; 4],
-    on_track: [f32; 4],
-    page: [f32; 4],
-    on_selection: Option<[f32; 4]>,
-    theme: &lux_ui::Theme,
-    quads: &mut Vec<QuadInstance>,
-    glyphs: &mut Vec<GlyphInstance>,
-) {
-    let paint = selected_control_colors(theme, on_selection, foreground, muted, well, border);
-    match (kind, geom) {
-        (SettingKind::Boolean { value }, ControlGeom::Toggle { track, knob }) => {
-            let fill = super::panel::toggle_track(if *value { on_track } else { border }, page);
-            // A white knob, as macOS draws it, unless the track is too
-            // light for white to show.
-            let _ = foreground;
-            let knob_fill = super::panel::toggle_knob([1.0, 1.0, 1.0, 1.0], fill);
-            quads.push(QuadInstance::rounded(
-                [track.x, track.y, track.w, track.h],
-                fill,
-                track.h * 0.5,
-            ));
-            quads.push(QuadInstance::rounded(
-                [knob.x, knob.y, knob.w, knob.h],
-                knob_fill,
-                knob.h * 0.5,
-            ));
-        }
-        (
-            SettingKind::Number { value, .. },
-            ControlGeom::Stepper {
-                minus,
-                value: well_rect,
-                plus,
-            },
-        ) => {
-            paint_button(*minus, paint.chip, paint.edge, scale, quads);
-            paint_button(*plus, paint.chip, paint.edge, scale, quads);
-            centered(
-                editor_view,
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                family,
-                13.0 * scale,
-                &format_number(*value),
-                *well_rect,
-                paint.value,
-                glyphs,
-            );
-            super::icons::push_icon_centered(
-                super::icons::Icon::Remove,
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                [minus.x, minus.y, minus.w, minus.h],
-                14.0 * scale,
-                paint.mark,
-                glyphs,
-            );
-            super::icons::push_icon_centered(
-                super::icons::Icon::Add,
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                [plus.x, plus.y, plus.w, plus.h],
-                14.0 * scale,
-                paint.mark,
-                glyphs,
-            );
-        }
-        (SettingKind::Enum { value, .. }, ControlGeom::Menu { button }) => {
-            paint_button(*button, paint.chip, paint.edge, scale, quads);
-            draw_line(
-                editor_view,
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                font,
-                family,
-                13.0 * scale,
-                value,
-                button.x + 12.0 * scale,
-                button.y + (button.h - 13.0 * scale) * 0.5,
-                if on_selection.is_some() {
-                    paint.mark
-                } else {
-                    paint.value
-                },
-                glyphs,
-            );
-            super::icons::push_icon_centered(
-                super::icons::Icon::ChevronDown,
-                atlas,
-                atlas_dirty,
-                scale_cx,
-                [
-                    button.right() - 24.0 * scale,
-                    button.y,
-                    18.0 * scale,
-                    button.h,
-                ],
-                13.0 * scale,
-                paint.caret,
-                glyphs,
-            );
-        }
-        _ => {}
-    }
-}
-
-struct ControlPaint {
-    value: [f32; 4],
-    chip: [f32; 4],
-    edge: [f32; 4],
-    mark: [f32; 4],
-    caret: [f32; 4],
-}
-
-/// Value ink sits on the selection. The chip fill and its − / + marks
-/// sit on each other. An unselected row keeps the page well.
-fn selected_control_colors(
-    theme: &lux_ui::Theme,
-    on_selection: Option<[f32; 4]>,
-    foreground: [f32; 4],
-    muted: [f32; 4],
-    well: [f32; 4],
-    border: [f32; 4],
-) -> ControlPaint {
-    let Some(selection) = on_selection else {
-        return ControlPaint {
-            value: foreground,
-            chip: well,
-            edge: border,
-            mark: foreground,
-            caret: muted,
-        };
-    };
-    let value = super::panel::label_ink(theme, selection);
-    let chip = super::panel::selection_chip(selection, value);
-    let mark = super::panel::label_ink(theme, chip);
-    ControlPaint {
-        value,
-        chip,
-        edge: value,
-        mark,
-        caret: mark,
-    }
-}
-
-pub(super) fn paint_button(
-    rect: crate::settings::layout::Rect,
-    fill: [f32; 4],
-    border: [f32; 4],
-    scale: f32,
-    quads: &mut Vec<QuadInstance>,
-) {
-    // A capsule, as macOS draws push and pop-up buttons.
-    let radius = rect.h.min(rect.w) * 0.5;
-    quads.push(QuadInstance::rounded(
-        [rect.x, rect.y, rect.w, rect.h],
-        border,
-        radius,
-    ));
-    let inset = scale.max(1.0);
-    quads.push(QuadInstance::rounded(
-        [
-            rect.x + inset,
-            rect.y + inset,
-            (rect.w - inset * 2.0).max(1.0),
-            (rect.h - inset * 2.0).max(1.0),
-        ],
-        fill,
-        (radius - inset).max(0.0),
-    ));
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_line(
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -541,45 +378,6 @@ pub(super) fn draw_line(
         ligatures: false,
     };
     let line = editor_view.text_layout_mut().layout_line(&style, text, &[]);
-    let origin_y = top + line.baseline();
-    for cluster in line.clusters() {
-        push_glyph(
-            atlas,
-            atlas_dirty,
-            scale_cx,
-            font,
-            font_size,
-            &cluster,
-            x,
-            origin_y,
-            ink,
-            glyphs,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn centered(
-    editor_view: &mut EditorView,
-    atlas: &mut GlyphAtlas,
-    atlas_dirty: &mut bool,
-    scale_cx: &mut ScaleContext,
-    font: FontRef<'static>,
-    family: &str,
-    font_size: f32,
-    text: &str,
-    rect: crate::settings::layout::Rect,
-    ink: [f32; 4],
-    glyphs: &mut Vec<GlyphInstance>,
-) {
-    let style = lux_render::LineStyle {
-        family,
-        font_size,
-        ligatures: false,
-    };
-    let line = editor_view.text_layout_mut().layout_line(&style, text, &[]);
-    let x = rect.x + (rect.w - line.width()).max(0.0) * 0.5;
-    let top = rect.y + (rect.h - font_size).max(0.0) * 0.5;
     let origin_y = top + line.baseline();
     for cluster in line.clusters() {
         push_glyph(

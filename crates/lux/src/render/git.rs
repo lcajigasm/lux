@@ -34,17 +34,19 @@ pub(crate) fn render_git(
     scale_factor: f32,
     gutter_quads: &mut Vec<QuadInstance>,
 ) {
-    render_gutter_markers(
-        &git.markers,
-        sidebar_width,
-        gutter_width,
-        editor_top,
-        line_height,
-        scroll_y,
-        scale_factor,
-        viewport_height,
-        gutter_quads,
-    );
+    if git.settings.gutter_indicators {
+        render_gutter_markers(
+            &git.markers,
+            sidebar_width,
+            gutter_width,
+            editor_top,
+            line_height,
+            scroll_y,
+            scale_factor,
+            viewport_height,
+            gutter_quads,
+        );
+    }
     render_conflict_decorations(
         &mut git.conflict_blocks,
         quad_instances,
