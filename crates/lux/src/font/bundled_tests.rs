@@ -183,6 +183,30 @@ fn every_packager_installs_the_fonts() {
 }
 
 #[test]
+fn multi_glyph_clusters_advance_pen_x_across_extra_glyphs() {
+    let font = bundled("Monaspace Neon").expect("Monaspace Neon is bundled");
+    let bytes = repo_bytes(font);
+    let mut cx = lux_render::TextLayoutContext::new();
+    let family = cx.register_font(&bytes).expect("registers");
+    let style = lux_render::LineStyle {
+        family: &family,
+        font_size: 16.0,
+        ligatures: true,
+    };
+    let layout = cx.layout_line(&style, "/// comment != 0", &[]);
+    let multi = layout
+        .clusters()
+        .into_iter()
+        .find(|c| !c.extra_glyphs.is_empty())
+        .expect("Monaspace Neon produces a multi-glyph cluster for `///` or `!=`");
+    assert!(
+        multi.extra_glyphs.iter().all(|&(_, dx, _)| dx > 0.0),
+        "extra glyphs must advance past the first glyph instead of stacking at cluster origin: {:?}",
+        multi.extra_glyphs
+    );
+}
+
+#[test]
 fn the_deb_and_dist_layout_is_found_from_bin() {
     let dirs = font_dirs(Some(Path::new("/usr/bin/lux")));
     assert!(dirs.contains(&PathBuf::from("/usr/bin/../share/lux/fonts")));

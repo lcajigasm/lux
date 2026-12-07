@@ -63,8 +63,9 @@ pub struct ClusterGeometry {
     /// Offset of the first glyph from the cluster origin. `y` grows up.
     pub glyph_dx: f32,
     pub glyph_dy: f32,
-    /// Further glyphs in the same cluster (a combining mark), each
-    /// `(glyph id, dx from the cluster origin, dy with y growing up)`.
+    /// Further glyphs in the same cluster (combining marks or multi-glyph
+    /// OpenType substitutions), each `(glyph id, dx from the cluster origin,
+    /// dy with y growing up)`.
     pub extra_glyphs: Vec<(u32, f32, f32)>,
     /// `Blob` id of the font that shaped this cluster. A fallback font
     /// (CJK, emoji) has a different id from the primary monospace face.
@@ -138,7 +139,14 @@ impl LineLayout {
                     let advance = cluster.advance();
                     let mut glyphs = cluster.glyphs();
                     let first = glyphs.next();
-                    let extra_glyphs = glyphs.map(|glyph| (glyph.id, glyph.x, glyph.y)).collect();
+                    let mut pen_x = first.map(|glyph| glyph.advance).unwrap_or(0.0);
+                    let extra_glyphs = glyphs
+                        .map(|glyph| {
+                            let dx = pen_x + glyph.x;
+                            pen_x += glyph.advance;
+                            (glyph.id, dx, glyph.y)
+                        })
+                        .collect();
                     line_clusters.push((
                         ClusterGeometry {
                             byte_range: cluster.text_range(),
