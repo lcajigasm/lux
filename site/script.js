@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const shortcutData = [
     { name: "Goto Anything", mac: ["Cmd", "P"], win: ["Ctrl", "P"] },
     { name: "Command Palette", mac: ["Cmd", "Shift", "P"], win: ["Ctrl", "Shift", "P"] },
+    { name: "Settings", mac: ["Cmd", ","], win: ["Ctrl", ","] },
     { name: "Add Next Occurrence", mac: ["Cmd", "D"], win: ["Ctrl", "D"] },
     { name: "Skip Occurrence", mac: ["Cmd", "K", "Cmd", "D"], win: ["Ctrl", "K", "Ctrl", "D"] },
     { name: "Select All Occurrences", mac: ["Ctrl", "Cmd", "G"], win: ["Alt", "F3"] },
@@ -12,7 +13,6 @@ document.addEventListener('DOMContentLoaded', () => {
     { name: "Column Selection", mac: ["Option", "Drag"], win: ["Alt", "Drag"] },
     { name: "Layout 1 / 2 / 3 / 4 / Grid", mac: ["Cmd", "Option", "1..5"], win: ["Alt", "Shift", "1..5"] },
     { name: "Focus Pane Group", mac: ["Ctrl", "1..4"], win: ["Ctrl", "1..4"] },
-    { name: "Move Tab to Group", mac: ["Ctrl", "Shift", "1..4"], win: ["Ctrl", "Shift", "1..4"] },
     { name: "Fold / Unfold Code", mac: ["Cmd", "Option", "[ / ]"], win: ["Ctrl", "Shift", "[ / ]"] },
     { name: "Toggle Terminal PTY", mac: ["Cmd", "`"], win: ["Ctrl", "`"] }
   ];
@@ -59,7 +59,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   renderShortcuts(currentOS);
 
-  // 5. Copy Build Command
+  // Copy Build Command
   const copyBtn = document.getElementById('copy-btn');
   const copyText = document.getElementById('copy-text');
   if (copyBtn) {
@@ -67,7 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const cmd = "git clone https://github.com/lcajigasm/lux.git\ncd lux && cargo build --release";
       navigator.clipboard.writeText(cmd).then(() => {
         copyText.textContent = "Copied!";
-        copyBtn.style.background = "rgba(86, 182, 194, 0.2)";
+        copyBtn.style.background = "rgba(232, 175, 72, 0.2)";
         setTimeout(() => {
           copyText.textContent = "Copy";
           copyBtn.style.background = "";

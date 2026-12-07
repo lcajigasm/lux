@@ -1,25 +1,25 @@
 /* Lux Theme Variables & Reset */
 :root {
-  --bg-dark: #0b0e14;
-  --bg-card: #131721;
-  --bg-card-hover: #171d2b;
-  --bg-editor: #10141d;
+  --bg-dark: #14161d;
+  --bg-card: #1b1e28;
+  --bg-card-hover: #222634;
+  --bg-editor: #14161d;
   --bg-gutter: #0d1017;
   --bg-tab-inactive: #0e1219;
   --bg-tab-active: #151b26;
   
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-focus: rgba(255, 158, 59, 0.4);
+  --border-focus: rgba(232, 175, 72, 0.45);
   
-  --accent-amber: #ff9e3b;
-  --accent-amber-glow: rgba(255, 158, 59, 0.25);
+  --accent-amber: #e8af48;
+  --accent-amber-glow: rgba(232, 175, 72, 0.25);
   --accent-cyan: #56b6c2;
   --accent-coral: #f97583;
   --accent-green: #98c379;
   --accent-blue: #61afef;
   --accent-purple: #c678dd;
 
-  --text-main: #f0f4fc;
+  --text-main: #e4e7f0;
   --text-muted: #8b9bb4;
   --text-dim: #5c687e;
 
@@ -1208,12 +1208,13 @@ kbd {
 
 .editor-shot figcaption {
   margin-top: 8px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-size: 0.85rem;
 }
 
 @media (min-width: 900px) {
   .shot-row { grid-template-columns: 1fr 1fr; }
+  .editor-shot.shot-wide { grid-column: 1 / -1; }
 }
 
 /* Responsive adjustments */
