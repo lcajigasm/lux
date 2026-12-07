@@ -12,8 +12,8 @@ import zlib
 from pathlib import Path
 
 FLOOR = 1.30
-MONOKAI_SELECTION = (0x49, 0x48, 0x3E)
-MONOKAI_BACKGROUND = (0x27, 0x28, 0x22)
+MONOKAI_SELECTION = (0x44, 0x45, 0x3B)
+MONOKAI_BACKGROUND = (0x22, 0x23, 0x1E)
 
 
 def lin(channel):
@@ -263,7 +263,7 @@ def self_test():
         path.unlink(missing_ok=True)
     if measured["selection"] != MONOKAI_SELECTION:
         raise SystemExit(
-            f"self-test measured {hex_of(measured['selection'])}, want #49483E"
+            f"self-test measured {hex_of(measured['selection'])}, want {hex_of(MONOKAI_SELECTION)}"
         )
     if measured["ratio"] < FLOOR:
         raise SystemExit(f"self-test contrast {measured['ratio']:.3f} is below {FLOOR}")
@@ -292,11 +292,11 @@ def main():
             )
         if chebyshev(sample["selection"], MONOKAI_SELECTION) > 4:
             raise SystemExit(
-                f"{label} selection {hex_of(sample['selection'])} is not Monokai #49483E"
+                f"{label} selection {hex_of(sample['selection'])} is not Monokai {hex_of(MONOKAI_SELECTION)}"
             )
         if chebyshev(sample["background"], MONOKAI_BACKGROUND) > 4:
             raise SystemExit(
-                f"{label} background {hex_of(sample['background'])} is not Monokai #272822"
+                f"{label} background {hex_of(sample['background'])} is not Monokai {hex_of(MONOKAI_BACKGROUND)}"
             )
         lines.append(
             f"{label} selection {hex_of(sample['selection'])} "

@@ -34,7 +34,7 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
         .unwrap_or(80.0);
     let theme = resolved["workbench.colorTheme"]
         .as_str()
-        .unwrap_or("monokai")
+        .unwrap_or("lux-dark")
         .to_string();
     let keymap = resolved["workbench.keymap"]
         .as_str()

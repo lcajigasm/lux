@@ -114,7 +114,7 @@ for _ in $(seq 1 40); do
   sleep 0.3
 done
 [[ "$opened" == 1 ]] || fail "sample.rs never became active"
-[[ "$(drive_field theme)" == "Monokai" ]] || fail "opened on $(drive_field theme)"
+[[ "$(drive_field theme)" == "Lux Dark" ]] || fail "opened on $(drive_field theme)"
 
 drive_dump
 before_sel="$(drive_field sel)"
