@@ -9,6 +9,9 @@ use super::*;
 /// Families whose `calt` turns `->`, `!=`, `=>` into ligature glyphs.
 const WITH_LIGATURES: &[&str] = &["JetBrains Mono", "Fira Code", "Cascadia Code"];
 
+/// Families whose `calt` performs contextual texture healing (e.g. `!=`).
+const WITH_TEXTURE_HEALING: &[&str] = &["Monaspace Neon"];
+
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -76,6 +79,13 @@ fn ligature_families_change_shape_with_the_setting_and_the_others_do_not() {
             assert!(on.iter().chain(&off).all(|id| *id != 0));
             if WITH_LIGATURES.contains(&font.family) {
                 assert_ne!(on, off, "{family} {sequence}: ligatures on must differ");
+            } else if WITH_TEXTURE_HEALING.contains(&font.family) {
+                if sequence == "!=" {
+                    assert_ne!(
+                        on, off,
+                        "{family} {sequence}: calt texture healing must differ"
+                    );
+                }
             } else {
                 assert_eq!(on, off, "{family} {sequence}: no ligature expected");
             }

@@ -83,6 +83,9 @@ are tracked here instead.
 | IBM Plex Mono Regular | 2.5.0 (2.005) | SIL OFL 1.1, RFN "Plex" | `fonts/IBMPlexMono/` | ADR 0020. |
 | Source Code Pro Regular | 2.042 | SIL OFL 1.1, RFN "Source" | `fonts/SourceCodePro/` | ADR 0020. |
 | Cascadia Code Regular | 2407.24 | SIL OFL 1.1, RFN "Cascadia Code" | `fonts/CascadiaCode/` | ADR 0020. Ligatures via `calt`. |
+| Geist Mono Regular | 1.9.2 | SIL OFL 1.1 | `fonts/GeistMono/` | ADR 0026. Swiss neo-grotesque monospace. |
+| Monaspace Neon Regular | 1.400 | SIL OFL 1.1, RFN "Monaspace" / "Neon" | `fonts/MonaspaceNeon/` | ADR 0026. Texture healing (`calt`) and `liga`. |
+| Intel One Mono Regular | 1.5.0 | SIL OFL 1.1, RFN "Intel" | `fonts/IntelOneMono/` | ADR 0026. Engineered for legibility and low-vision ergonomics. |
 | Color schemes | — | MIT | `themes/` | `themes/NOTICE.md`, `docs/THEMES.md`. |
 
 Sources, archive checksums, and copyright lines: `fonts/NOTICE.md`.
