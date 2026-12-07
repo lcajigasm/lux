@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.8.1 — 2026-12-07
+
+### Fixed
+
+- Notarize, staple, and Gatekeeper-validate (`xcrun stapler validate` and
+  `syspolicy_check distribution`) `Lux.app` directly before DMG assembly in
+  `scripts/package-macos.sh`, and verify the mounted `Lux.app` inside the
+  final DMG (#193). Eliminates the macOS Gatekeeper warning when installed
+  via Homebrew Cask or dragged out of the DMG.
+- Skip `$schema` during JSONC settings validation and register
+  `workbench.colorTheme`, `workbench.keymap`, `editor.minimap`, and
+  `git.*` keys in `lux_config::schema` so `DEFAULT_SETTINGS_JSON` passes
+  validation with zero diagnostics (#193).
+
+### Added
+
+- Complete, real Settings controls and interactive push-button actions across
+  every category (#193):
+  - **Git**: live toggles for `git.gutterIndicators`, `git.fileTreeBadges`,
+    and `git.statusBarBranch`, plus real action buttons for Refresh Repository
+    Status, Switch Branch, Commit Staged Changes, View Current File Diff, Git
+    Blame, and File History.
+  - **CLI**: Install and Remove `'lux'` command in PATH actions running on a
+    background worker with inline Settings header feedback.
+  - **Files**: Open `settings.json`, Import from VS Code, and Import from
+    Sublime Text actions alongside save-whitespace toggles.
+  - **Appearance**: persistent `editor.minimap` toggle (also persisted by
+    `View: Toggle Minimap`) and Color Theme Picker launcher.
+  - **Keys**: Command Palette & Shortcuts browser alongside Keymap Preset.
+  - `--settings --query <category|text>` opens Settings directly to a
+    category or search filter.
+
 ## 1.8.0 — 2026-12-07
 
 ### Added
