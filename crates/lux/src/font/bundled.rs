@@ -37,6 +37,18 @@ pub(crate) const BUNDLED_FONTS: &[BundledFont] = &[
         family: "Cascadia Code",
         file: "CascadiaCode/CascadiaCode-Regular.ttf",
     },
+    BundledFont {
+        family: "Geist Mono",
+        file: "GeistMono/GeistMono-Regular.ttf",
+    },
+    BundledFont {
+        family: "Monaspace Neon",
+        file: "MonaspaceNeon/MonaspaceNeon-Regular.otf",
+    },
+    BundledFont {
+        family: "Intel One Mono",
+        file: "IntelOneMono/IntelOneMono-Regular.ttf",
+    },
 ];
 
 /// System families the loader already knew before fonts were bundled,
@@ -67,18 +79,24 @@ pub(crate) const FAMILY_OPTIONS: &[&str] = &[
     "Menlo",
     "JetBrains Mono",
     "Fira Code",
+    "Geist Mono",
+    "Monaspace Neon",
     "IBM Plex Mono",
     "Source Code Pro",
     "Cascadia Code",
+    "Intel One Mono",
 ];
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) const FAMILY_OPTIONS: &[&str] = &[
     SYSTEM,
     "JetBrains Mono",
     "Fira Code",
+    "Geist Mono",
+    "Monaspace Neon",
     "IBM Plex Mono",
     "Source Code Pro",
     "Cascadia Code",
+    "Intel One Mono",
 ];
 #[cfg(windows)]
 pub(crate) const FAMILY_OPTIONS: &[&str] = &[SYSTEM];

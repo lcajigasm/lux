@@ -44,8 +44,9 @@ pub const PROPERTIES: &[PropertySchema] = &[
         key: "editor.fontFamily",
         kind: PropertyKind::String,
         description: "Typeface used for editing: \"system\" or a bundled family \
-                      (JetBrains Mono, Fira Code, IBM Plex Mono, Source Code Pro, \
-                      Cascadia Code). On macOS also \"SF Mono\" or \"Menlo\".",
+                      (JetBrains Mono, Fira Code, Geist Mono, Monaspace Neon, \
+                      IBM Plex Mono, Source Code Pro, Cascadia Code, Intel One Mono). \
+                      On macOS also \"SF Mono\" or \"Menlo\".",
     },
     PropertySchema {
         key: "editor.fontSize",
