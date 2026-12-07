@@ -20,7 +20,14 @@ pub(crate) enum SettingKind {
         value: String,
         options: &'static [&'static str],
     },
+    /// An interactive button that executes a real command.
+    Action {
+        button: &'static str,
+        command: &'static str,
+        close_panel: bool,
+    },
     /// A true statement. It is not a control and it is not written to disk.
+    #[allow(dead_code)]
     Info,
 }
 
@@ -50,6 +57,8 @@ pub(crate) struct SettingsPanelState {
     pub(crate) query: String,
     /// Index into [`SettingsPanelState::categories`]. 0 is All.
     pub(crate) category: usize,
+    /// Feedback message shown in the Settings header after an in-place action.
+    pub(crate) status: Option<String>,
 }
 
 impl SettingsPanelState {
@@ -107,7 +116,20 @@ impl SettingsState {
             menu: None,
             query: String::new(),
             category: 0,
+            status: None,
         });
+    }
+
+    /// Refreshes displayed setting values from the resolved config without
+    /// losing the user's active category, search query, or scroll offset.
+    pub(crate) fn refresh_open_panel(&mut self) {
+        let Some(panel) = self.panel.as_mut() else {
+            return;
+        };
+        let config = self.config.lock().unwrap();
+        let items = super::catalog::page_items(config.resolved());
+        drop(config);
+        panel.items = items;
     }
 
     pub(in crate::settings) fn scroll_by(&mut self, delta: ScrollDelta, scale: f32) -> bool {

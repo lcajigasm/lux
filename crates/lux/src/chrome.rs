@@ -22,7 +22,7 @@ pub(crate) fn handle_mouse_click_on_chrome(
 
     if button == MouseButton::Left
         && app.ui.settings.panel.is_some()
-        && crate::settings::handle_click(app, mouse_x, mouse_y)
+        && crate::settings::handle_click(app, ctx, mouse_x, mouse_y)
     {
         return true;
     }

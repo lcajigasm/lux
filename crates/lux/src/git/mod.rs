@@ -52,9 +52,27 @@ pub(crate) struct ConflictMarkerBlock {
     pub(crate) accept_both_rect: [f32; 4],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GitSettings {
+    pub(crate) gutter_indicators: bool,
+    pub(crate) file_tree_badges: bool,
+    pub(crate) status_bar_branch: bool,
+}
+
+impl Default for GitSettings {
+    fn default() -> Self {
+        Self {
+            gutter_indicators: true,
+            file_tree_badges: true,
+            status_bar_branch: true,
+        }
+    }
+}
+
 #[derive(Default)]
 #[allow(dead_code)]
 pub(crate) struct GitState {
+    pub(crate) settings: GitSettings,
     pub(crate) repo_root: Option<PathBuf>,
     pub(crate) branch_name: Option<String>,
     pub(crate) hunks: Vec<Hunk>,

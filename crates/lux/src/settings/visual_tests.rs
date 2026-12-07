@@ -360,7 +360,54 @@ fn reveal(app: &mut App, index: usize) {
 }
 
 fn click(app: &mut App, x: f32, y: f32) {
-    super::handle_click(app, x, y);
+    super::handle_click(app, &Ctx, x, y);
+}
+
+#[test]
+fn clicking_settings_action_button_runs_real_command() {
+    let mut app = app();
+    app.ui.settings.open_settings_ui();
+    let palette_idx = item_index(&app, "palette.open");
+    reveal(&mut app, palette_idx);
+    let frame = bounds(&app);
+    let button = {
+        let layout = layout_settings(app.ui.settings.panel.as_ref().unwrap(), frame);
+        match layout
+            .rows
+            .iter()
+            .find(|row| row.index == palette_idx)
+            .expect("palette action row")
+            .kind
+        {
+            layout::ControlGeom::Action { button } => button,
+            _ => panic!("palette.open is an action button"),
+        }
+    };
+    let (quads, _) = paint(
+        &mut app,
+        frame.window_width,
+        frame.window_height,
+        frame.scale,
+    );
+    assert!(
+        quads.iter().any(|quad| {
+            let [x, y, w, h] = quad.rect;
+            (x - button.x).abs() < 0.6
+                && (y - button.y).abs() < 0.6
+                && (w - button.w).abs() < 0.6
+                && (h - button.h).abs() < 0.6
+        }),
+        "action button quad is painted"
+    );
+    click(&mut app, button.x + button.w * 0.5, button.center_y());
+    assert!(
+        app.ui.settings.panel.is_none(),
+        "Settings closes when opening the Command Palette"
+    );
+    assert!(
+        app.ui.command_palette.is_some(),
+        "Command Palette opened from Settings action"
+    );
 }
 
 #[test]

@@ -320,12 +320,20 @@ pub(crate) fn poll(app: &mut App) {
             Event::Status { epoch, shot }
                 if epoch == app.ui.git.folder_epoch && status_root_open(app, &shot.root) =>
             {
+                let count = shot.files.len();
+                let branch = shot.branch.clone();
                 app.ui.git.repo_root = Some(shot.root);
                 app.ui.git.branch_name = shot.branch;
                 app.ui.git.changed_files = shot.files;
                 app.ui.git.untracked_dirs = shot.untracked_dirs;
                 app.ui.git.ignored = shot.ignored;
                 super::publish_git_marks(app);
+                if let Some(panel) = app.ui.settings.panel.as_mut() {
+                    panel.status = Some(match branch {
+                        Some(name) => format!("Git status refreshed ({name}, {count} changed)"),
+                        None => format!("Git status refreshed ({count} changed)"),
+                    });
+                }
                 app.scheduler.invalidate_all();
             }
             Event::Status { .. } => {}
@@ -350,7 +358,11 @@ pub(crate) fn poll(app: &mut App) {
                 super::live::refresh_status(app);
             }
             Event::Failed(message) => {
+                if let Some(panel) = app.ui.settings.panel.as_mut() {
+                    panel.status = Some(message.clone());
+                }
                 app.ui.announcement = Some(message);
+                app.scheduler.invalidate_all();
             }
             Event::File { .. } => {}
         }

@@ -133,6 +133,12 @@ pub(crate) fn git_marks_label(files: &[ChangedFile], ignored: &[PathBuf]) -> Str
 }
 
 pub(crate) fn publish_git_marks(app: &mut App) {
+    if !app.ui.git.settings.file_tree_badges {
+        if let Some(sidebar) = app.ui.sidebar.as_mut() {
+            sidebar.git_marks = TreeMarks::default();
+        }
+        return;
+    }
     let Some(root) = app.ui.git.repo_root.clone() else {
         return;
     };

@@ -7,13 +7,13 @@
 //! on a worker and the editor applies the value when it lands.
 
 use lux_platform::event::{ElementState, KeyEvent};
-use lux_platform::{Key, NamedKey};
+use lux_platform::{Key, NamedKey, PlatformContext};
 
 use super::layout::{SettingsHit, layout_settings};
 use super::panel::{Edit, SettingItem, SettingKind, bounds_for};
 use crate::app::App;
 
-pub(crate) fn handle_key(app: &mut App, event: &KeyEvent) -> bool {
+pub(crate) fn handle_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
     if event.state != ElementState::Pressed || app.ui.settings.panel.is_none() {
         return false;
     }
@@ -47,7 +47,7 @@ pub(crate) fn handle_key(app: &mut App, event: &KeyEvent) -> bool {
             true
         }
         Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Space) => {
-            activate_selected(app);
+            activate_selected(app, ctx);
             true
         }
         Key::Named(NamedKey::Backspace) => {
@@ -86,7 +86,12 @@ fn edit_query(app: &mut App, insert: Option<String>) {
     app.scheduler.invalidate_all();
 }
 
-pub(crate) fn handle_click(app: &mut App, mouse_x: f32, mouse_y: f32) -> bool {
+pub(crate) fn handle_click(
+    app: &mut App,
+    ctx: &dyn PlatformContext,
+    mouse_x: f32,
+    mouse_y: f32,
+) -> bool {
     let bounds = bounds_for(app);
     let Some(panel) = app.ui.settings.panel.as_mut() else {
         return false;
@@ -129,11 +134,17 @@ pub(crate) fn handle_click(app: &mut App, mouse_x: f32, mouse_y: f32) -> bool {
             }
             return true;
         }
+        SettingsHit::Action(index) => {
+            app.ui.settings.select(index);
+            run_action(app, ctx, index);
+            return true;
+        }
         SettingsHit::Category(index) => {
             panel.category = index;
             panel.scroll = 0.0;
             panel.menu = None;
             panel.query.clear();
+            panel.status = None;
             if let Some(first) = panel.visible_indices().first().copied() {
                 panel.selected_index = first;
             }
@@ -159,7 +170,7 @@ fn nudge_selected(app: &mut App, forward: bool) {
     edit(app, index, kind);
 }
 
-fn activate_selected(app: &mut App) {
+fn activate_selected(app: &mut App, ctx: &dyn PlatformContext) {
     let bounds = bounds_for(app);
     let Some(panel) = app.ui.settings.panel.as_mut() else {
         return;
@@ -179,8 +190,62 @@ fn activate_selected(app: &mut App) {
         }
         Some(SettingKind::Enum { .. }) => app.ui.settings.toggle_menu(index, bounds),
         Some(SettingKind::Number { .. }) => edit(app, index, Edit::Step(true)),
+        Some(SettingKind::Action { .. }) => run_action(app, ctx, index),
         Some(SettingKind::Info) | None => {}
     }
+}
+
+fn run_action(app: &mut App, ctx: &dyn PlatformContext, index: usize) {
+    let Some((command, close_panel)) = app.ui.settings.panel.as_ref().and_then(|panel| match panel
+        .items
+        .get(index)?
+        .kind
+    {
+        SettingKind::Action {
+            command,
+            close_panel,
+            ..
+        } => Some((command, close_panel)),
+        _ => None,
+    }) else {
+        return;
+    };
+    if close_panel {
+        app.ui.settings.panel = None;
+        crate::focus::focus_editor(app);
+    } else if let Some(panel) = app.ui.settings.panel.as_mut() {
+        panel.status = None;
+    }
+    app.ui.announcement = None;
+    match command {
+        "cli.install" => {
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::install_command(),
+                ))
+            });
+        }
+        "cli.uninstall" => {
+            crate::ui_io::spawn(app, Some(ctx), move || {
+                Some(crate::ui_io::Done::InstallCommand(
+                    crate::cli::uninstall_command(),
+                ))
+            });
+        }
+        "palette.open" => {
+            app.open_command_palette("");
+        }
+        _ => {
+            crate::palette::execute_command(app, ctx, command);
+        }
+    }
+    if !close_panel
+        && let Some(message) = app.ui.announcement.clone()
+        && let Some(panel) = app.ui.settings.panel.as_mut()
+    {
+        panel.status = Some(message);
+    }
+    app.scheduler.invalidate_all();
 }
 
 fn scroll_page(app: &mut App, pages: f32) -> bool {

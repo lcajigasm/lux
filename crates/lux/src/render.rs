@@ -177,7 +177,11 @@ impl App {
             let minimap = split::SplitMinimap {
                 state: &mut ui.minimap,
                 marks: minimap::Marks {
-                    git: &ui.git.markers,
+                    git: if ui.git.settings.gutter_indicators {
+                        &ui.git.markers
+                    } else {
+                        &[]
+                    },
                     search: ui.search_bar.as_ref(),
                 },
             };
@@ -316,7 +320,11 @@ impl App {
                 cursors.primary(),
                 language_id,
                 ui.macros.is_recording,
-                ui.git.branch_name.as_deref(),
+                ui.git
+                    .settings
+                    .status_bar_branch
+                    .then_some(())
+                    .and(ui.git.branch_name.as_deref()),
                 &mut quad_instances,
                 &mut glyph_instances,
             );

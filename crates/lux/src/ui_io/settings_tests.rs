@@ -42,10 +42,10 @@ fn page_keys_clicks_and_wheel_never_rebuild_the_settings_state() {
     let built = BUILT.with(|built| built.get());
 
     for named in [NamedKey::ArrowDown, NamedKey::ArrowUp, NamedKey::PageDown] {
-        assert!(crate::settings::handle_key(&mut app, &key(named)));
+        assert!(crate::settings::handle_key(&mut app, &ctx, &key(named)));
     }
     crate::settings::scroll_settings(&mut app, ScrollDelta::Lines { x: 0.0, y: -1.0 });
-    crate::settings::handle_click(&mut app, 1.0, 1.0);
+    crate::settings::handle_click(&mut app, &ctx, 1.0, 1.0);
     let settings = app.ui.settings.settings_path.clone();
     crate::settings::SettingsState::validate_buffer(
         &mut app,
@@ -78,7 +78,7 @@ fn a_page_edit_shows_at_once_and_writes_on_a_worker() {
     let before = std::fs::read_to_string(&path).unwrap();
 
     let hold = app.ui.dialogs.jobs.hold();
-    crate::settings::handle_key(&mut app, &key(NamedKey::Enter));
+    crate::settings::handle_key(&mut app, &ctx, &key(NamedKey::Enter));
     assert!(matches!(
         app.ui.settings.panel.as_ref().unwrap().items[ligatures].kind,
         SettingKind::Boolean { value: false }

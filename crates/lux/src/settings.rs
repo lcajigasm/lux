@@ -41,9 +41,13 @@ pub(crate) const DEFAULT_SETTINGS_JSON: &str = r#"{
   "editor.insertFinalNewline": false,
   "editor.wordWrap": false,
   "editor.distractionFreeColumnWidth": 80,
+  "editor.minimap": true,
   "workbench.colorTheme": "lux-dark",
   "workbench.keymap": "sublime",
   "workbench.icon": "corner",
+  "git.gutterIndicators": true,
+  "git.fileTreeBadges": true,
+  "git.statusBarBranch": true,
   "experimental.plugins": false
 }"#;
 
@@ -193,6 +197,23 @@ impl SettingsState {
                 .filter_map(|r| r.as_u64().map(|n| n as usize))
                 .collect();
         }
+        if let Some(minimap) = resolved["editor.minimap"].as_bool()
+            && app.ui.minimap.inner.enabled != minimap
+        {
+            app.ui.minimap.inner.enabled = minimap;
+            app.update_viewport_dimensions();
+        }
+        if let Some(gutter) = resolved["git.gutterIndicators"].as_bool() {
+            app.ui.git.settings.gutter_indicators = gutter;
+        }
+        if let Some(branch) = resolved["git.statusBarBranch"].as_bool() {
+            app.ui.git.settings.status_bar_branch = branch;
+        }
+        let prev_badges = app.ui.git.settings.file_tree_badges;
+        if let Some(badges) = resolved["git.fileTreeBadges"].as_bool() {
+            app.ui.git.settings.file_tree_badges = badges;
+        }
+        let badges_changed = prev_badges != app.ui.git.settings.file_tree_badges;
 
         if let Some(theme_name) = resolved["workbench.colorTheme"]
             .as_str()
@@ -213,6 +234,11 @@ impl SettingsState {
         }
 
         crate::app_icon::apply(resolved["workbench.icon"].as_str());
+        drop(config);
+
+        if badges_changed {
+            crate::git::publish_git_marks(app);
+        }
 
         app.scheduler.invalidate_all();
         if let Some(gpu) = &app.gpu_window {

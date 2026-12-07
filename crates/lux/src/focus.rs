@@ -110,7 +110,7 @@ pub(crate) fn handle_focus_key(app: &mut App, ctx: &dyn PlatformContext, event: 
     }
 
     // 0. Settings UI panel routing
-    if app.ui.settings.panel.is_some() && crate::settings::handle_key(app, event) {
+    if app.ui.settings.panel.is_some() && crate::settings::handle_key(app, ctx, event) {
         return true;
     }
 

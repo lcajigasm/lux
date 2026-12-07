@@ -40,7 +40,6 @@ fn settings_importers_and_panel_options() {
 
     {
         let panel = state.panel.as_ref().unwrap();
-        assert_eq!(panel.items.len(), 16);
         assert_eq!(panel.items[0].key, "editor.fontFamily");
         assert_eq!(panel.items[1].key, "editor.fontSize");
         assert_eq!(panel.items[2].key, "editor.lineHeight");
@@ -48,19 +47,68 @@ fn settings_importers_and_panel_options() {
             panel.categories(),
             vec!["All", "Editor", "Appearance", "Keys", "Files", "Git", "CLI"]
         );
+        // Every category must expose real interactive controls or actions (no empty stubs).
+        for category in ["Editor", "Appearance", "Keys", "Files", "Git", "CLI"] {
+            let count = panel
+                .items
+                .iter()
+                .filter(|item| item.category == category && !matches!(item.kind, SettingKind::Info))
+                .count();
+            assert!(
+                count >= 2,
+                "category {category} has only {count} interactive rows"
+            );
+        }
         assert!(
             panel
                 .items
                 .iter()
-                .any(|item| { item.category == "Git" && matches!(item.kind, SettingKind::Info) })
+                .any(|item| item.key == "git.gutterIndicators"),
+            "Git category must expose real settings"
         );
-        assert!(panel.items.iter().any(|item| item.category == "CLI"));
+        assert!(
+            panel.items.iter().any(|item| item.key == "cli.install"),
+            "CLI category must expose install action"
+        );
     }
     let panel = state.panel.as_mut().unwrap();
     panel.query = "history".into();
     let visible = panel.visible_indices();
-    assert_eq!(visible.len(), 1);
-    assert_eq!(panel.items[visible[0]].category, "Git");
+    assert!(!visible.is_empty());
+    assert!(
+        visible
+            .iter()
+            .all(|&idx| panel.items[idx].category == "Git")
+    );
+}
+
+#[test]
+fn default_settings_json_passes_schema_validation() {
+    let diags = lux_config::validate(DEFAULT_SETTINGS_JSON);
+    assert!(diags.is_empty(), "default settings diagnostics: {diags:?}");
+}
+
+#[test]
+fn git_and_minimap_settings_apply_to_app_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "editor.minimap": false,
+            "git.gutterIndicators": false,
+            "git.fileTreeBadges": false,
+            "git.statusBarBranch": false
+        }"#,
+    )
+    .unwrap();
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    let settings = SettingsState::new(path);
+    settings.apply_to_app(&mut app);
+    assert!(!app.ui.minimap.is_enabled());
+    assert!(!app.ui.git.settings.gutter_indicators);
+    assert!(!app.ui.git.settings.file_tree_badges);
+    assert!(!app.ui.git.settings.status_bar_branch);
 }
 
 #[test]

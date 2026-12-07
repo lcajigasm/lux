@@ -104,9 +104,39 @@ pub const PROPERTIES: &[PropertySchema] = &[
         description: "Column width in characters for distraction free mode.",
     },
     PropertySchema {
+        key: "editor.minimap",
+        kind: PropertyKind::Boolean,
+        description: "Show the code minimap on the right side of the editor.",
+    },
+    PropertySchema {
+        key: "workbench.colorTheme",
+        kind: PropertyKind::String,
+        description: "Visual color theme name, or \"system\" to follow the OS appearance.",
+    },
+    PropertySchema {
+        key: "workbench.keymap",
+        kind: PropertyKind::Enum(&["sublime", "vscode", "jetbrains"]),
+        description: "Keyboard shortcut preset.",
+    },
+    PropertySchema {
         key: "workbench.icon",
         kind: PropertyKind::Enum(&["corner", "classic"]),
         description: "Dock icon. corner is the default. classic is the previous icon.",
+    },
+    PropertySchema {
+        key: "git.gutterIndicators",
+        kind: PropertyKind::Boolean,
+        description: "Show added, modified, and removed Git change indicators in the gutter and minimap.",
+    },
+    PropertySchema {
+        key: "git.fileTreeBadges",
+        kind: PropertyKind::Boolean,
+        description: "Show Git status badges and ignored-file dimming in the file tree sidebar.",
+    },
+    PropertySchema {
+        key: "git.statusBarBranch",
+        kind: PropertyKind::Boolean,
+        description: "Show the active Git branch indicator in the status bar.",
     },
     PropertySchema {
         key: "experimental.plugins",
