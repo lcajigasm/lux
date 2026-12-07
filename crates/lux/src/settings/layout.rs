@@ -299,7 +299,7 @@ pub(crate) fn layout_settings(
         scrollbar,
         scroll,
         scale,
-        title_x: page.x + s(PAD),
+        title_x: page.x + s(22.0),
         title_y: page.y + s(18.0),
         rows,
         menu,

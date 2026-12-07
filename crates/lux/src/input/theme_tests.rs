@@ -94,39 +94,39 @@ fn test_sublime_themes_switch_ui_and_syntax() {
     assert_eq!(app.chrome.theme.name, "Monokai");
     assert_eq!(
         app.chrome.theme.background,
-        lux_ui::Color::rgb(0x27, 0x28, 0x22)
+        lux_ui::Color::rgb(0x22, 0x23, 0x1E)
     );
     assert_eq!(
         app.chrome.theme.foreground,
-        lux_ui::Color::rgb(0xF8, 0xF8, 0xF2)
+        lux_ui::Color::rgb(0xF4, 0xF3, 0xEC)
     );
     assert_eq!(
         app.chrome.theme.accent,
-        lux_ui::Color::rgb(0xF9, 0x26, 0x72)
+        lux_ui::Color::rgb(0xE8, 0x9B, 0x4C)
     );
-    assert_eq!(app.chrome.theme.muted, lux_ui::Color::rgb(0x75, 0x71, 0x5E));
+    assert_eq!(app.chrome.theme.muted, lux_ui::Color::rgb(0x86, 0x82, 0x70));
 
     let syn = app.syntax.as_ref().unwrap();
     assert_eq!(syn.theme.name, "Monokai");
     assert_eq!(
         syn.theme.color_for_scope("keyword"),
-        lux_syntax::theme::Color::rgb(0xF9, 0x26, 0x72)
+        lux_syntax::theme::Color::rgb(0xF6, 0x7B, 0x97)
     );
     assert_eq!(
         syn.theme.color_for_scope("string"),
-        lux_syntax::theme::Color::rgb(0xE6, 0xDB, 0x74)
+        lux_syntax::theme::Color::rgb(0xE0, 0xD5, 0x78)
     );
     assert_eq!(
         syn.theme.color_for_scope("function"),
-        lux_syntax::theme::Color::rgb(0xA6, 0xE2, 0x2E)
+        lux_syntax::theme::Color::rgb(0xA6, 0xDC, 0x4E)
     );
     assert_eq!(
         syn.theme.color_for_scope("number"),
-        lux_syntax::theme::Color::rgb(0xAE, 0x81, 0xFF)
+        lux_syntax::theme::Color::rgb(0xC2, 0xA0, 0xFA)
     );
     assert_eq!(
         syn.theme.color_for_scope("comment"),
-        lux_syntax::theme::Color::rgb(0x75, 0x71, 0x5E)
+        lux_syntax::theme::Color::rgb(0x82, 0x7E, 0x6C)
     );
 
     // 2. Mariana
@@ -134,30 +134,30 @@ fn test_sublime_themes_switch_ui_and_syntax() {
     assert_eq!(app.chrome.theme.name, "Mariana");
     assert_eq!(
         app.chrome.theme.background,
-        lux_ui::Color::rgb(0x30, 0x38, 0x41)
+        lux_ui::Color::rgb(0x26, 0x2E, 0x37)
     );
     assert_eq!(
         app.chrome.theme.foreground,
-        lux_ui::Color::rgb(0xD8, 0xDE, 0xE9)
+        lux_ui::Color::rgb(0xDC, 0xE3, 0xEC)
     );
     assert_eq!(
         app.chrome.theme.accent,
-        lux_ui::Color::rgb(0x5F, 0xB3, 0xB3)
+        lux_ui::Color::rgb(0x64, 0xBD, 0xBD)
     );
 
     let syn = app.syntax.as_ref().unwrap();
     assert_eq!(syn.theme.name, "Mariana");
     assert_eq!(
         syn.theme.color_for_scope("keyword"),
-        lux_syntax::theme::Color::rgb(0xC5, 0x94, 0xC5)
+        lux_syntax::theme::Color::rgb(0xC9, 0x98, 0xCE)
     );
     assert_eq!(
         syn.theme.color_for_scope("string"),
-        lux_syntax::theme::Color::rgb(0x99, 0xC7, 0x94)
+        lux_syntax::theme::Color::rgb(0x9A, 0xC8, 0x95)
     );
     assert_eq!(
         syn.theme.color_for_scope("function"),
-        lux_syntax::theme::Color::rgb(0x66, 0x99, 0xCC)
+        lux_syntax::theme::Color::rgb(0x72, 0xA8, 0xDC)
     );
 
     // 3. Breakers
@@ -165,26 +165,26 @@ fn test_sublime_themes_switch_ui_and_syntax() {
     assert_eq!(app.chrome.theme.name, "Breakers");
     assert_eq!(
         app.chrome.theme.background,
-        lux_ui::Color::rgb(0x0C, 0x10, 0x14)
+        lux_ui::Color::rgb(0x0F, 0x14, 0x1B)
     );
     assert_eq!(
         app.chrome.theme.foreground,
-        lux_ui::Color::rgb(0xFF, 0xFF, 0xFF)
+        lux_ui::Color::rgb(0xEA, 0xF0, 0xF7)
     );
     assert_eq!(
         app.chrome.theme.accent,
-        lux_ui::Color::rgb(0x00, 0xD0, 0xD0)
+        lux_ui::Color::rgb(0x38, 0xC8, 0xD4)
     );
 
     let syn = app.syntax.as_ref().unwrap();
     assert_eq!(syn.theme.name, "Breakers");
     assert_eq!(
         syn.theme.color_for_scope("keyword"),
-        lux_syntax::theme::Color::rgb(0xFF, 0x6B, 0x8B)
+        lux_syntax::theme::Color::rgb(0xF2, 0x79, 0x96)
     );
     assert_eq!(
         syn.theme.color_for_scope("string"),
-        lux_syntax::theme::Color::rgb(0x5A, 0xF7, 0x8E)
+        lux_syntax::theme::Color::rgb(0x6E, 0xE2, 0x9B)
     );
 
     // 4. Celeste
@@ -192,22 +192,22 @@ fn test_sublime_themes_switch_ui_and_syntax() {
     assert_eq!(app.chrome.theme.name, "Celeste");
     assert_eq!(
         app.chrome.theme.background,
-        lux_ui::Color::rgb(0xF8, 0xF9, 0xFA)
+        lux_ui::Color::rgb(0xF5, 0xF7, 0xFA)
     );
     assert_eq!(
         app.chrome.theme.foreground,
-        lux_ui::Color::rgb(0x21, 0x25, 0x29)
+        lux_ui::Color::rgb(0x1F, 0x24, 0x2B)
     );
     assert_eq!(
         app.chrome.theme.accent,
-        lux_ui::Color::rgb(0x00, 0x7A, 0xCC)
+        lux_ui::Color::rgb(0x16, 0x68, 0xC4)
     );
 
     let syn = app.syntax.as_ref().unwrap();
     assert_eq!(syn.theme.name, "Celeste");
     assert_eq!(
         syn.theme.color_for_scope("function"),
-        lux_syntax::theme::Color::rgb(0x40, 0x78, 0xF2)
+        lux_syntax::theme::Color::rgb(0x25, 0x62, 0xD4)
     );
 }
 
@@ -300,6 +300,6 @@ fn test_set_language_mode_preserves_active_theme() {
     assert_eq!(syn.theme.name, "Mariana");
     assert_eq!(
         syn.theme.color_for_scope("keyword"),
-        lux_syntax::theme::Color::rgb(0xC5, 0x94, 0xC5)
+        lux_syntax::theme::Color::rgb(0xC9, 0x98, 0xCE)
     );
 }

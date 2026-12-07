@@ -132,6 +132,10 @@ pub(crate) fn render_text_lines(
         );
     }
 
+    let bracket_accent = {
+        let a = color(theme.accent);
+        [a[0], a[1], a[2], 0.85]
+    };
     for b_rect in &frame.matching_brackets {
         let y = editor_top + b_rect.y - viewport.scroll_y;
         let width = (b_rect.x_end - b_rect.x_start).max(1.0);
@@ -139,7 +143,7 @@ pub(crate) fn render_text_lines(
         push_quad(
             quad_instances,
             [x, y + line_height - 2.0 * stroke, width, 2.0 * stroke],
-            [0.95, 0.75, 0.20, 0.85],
+            bracket_accent,
             text_bounds,
         );
     }

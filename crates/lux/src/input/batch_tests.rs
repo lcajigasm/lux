@@ -139,7 +139,7 @@ fn a2_arrows_and_enter_fire_once_per_press() {
     );
 
     let mut app = super::app();
-    app.ui.theme_picker = Some(crate::theme_picker::ThemePickerState::new("Monokai"));
+    app.ui.theme_picker = Some(crate::theme_picker::ThemePickerState::new("Lux Dark"));
     arrow(&mut app);
     assert_eq!(app.ui.theme_picker.as_ref().unwrap().selected_index, 1);
 

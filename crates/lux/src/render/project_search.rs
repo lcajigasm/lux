@@ -28,10 +28,10 @@ pub(crate) fn render_project_search(
 ) {
     let modal_width = (640.0 * scale_factor).min(window_width - 32.0 * scale_factor);
     let modal_x = (window_width - modal_width) * 0.5;
-    let modal_y = tab_bar_height + 16.0 * scale_factor;
+    let modal_y = tab_bar_height + 4.0 * scale_factor;
 
-    let row_h = 26.0 * scale_factor;
-    let input_h = 28.0 * scale_factor;
+    let row_h = 28.0 * scale_factor;
+    let input_h = 30.0 * scale_factor;
     let gap = 6.0 * scale_factor;
     let fields = if state.is_replace { 3 } else { 2 };
     let header_h = 12.0 * scale_factor + fields as f32 * (input_h + gap) + 4.0 * scale_factor;
@@ -42,7 +42,7 @@ pub(crate) fn render_project_search(
     push_elevated_menu(
         quad_instances,
         [modal_x, modal_y, modal_width, modal_h],
-        10.0 * scale_factor,
+        12.0 * scale_factor,
         theme,
         scale_factor,
         stroke,
@@ -93,7 +93,10 @@ pub(crate) fn render_project_search(
                 format!("{label}: {value}")
             };
             let ink = if value.is_empty() { muted } else { fg };
+            let text_w = (input_x + input_w - text_x - 8.0 * scale_factor).max(0.0);
+            let start = ui.glyphs.len();
             let w = ui.draw_in_band(&text, input_font, text_x, y, input_h, ink);
+            super::clip::clip_glyphs(ui.glyphs, start, [text_x, y, text_w, input_h]);
             if focused {
                 let caret_x = (text_x + w + stroke).min(input_x + input_w - 6.0 * scale_factor);
                 quad_instances.push(QuadInstance::solid(

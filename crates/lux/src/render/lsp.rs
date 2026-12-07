@@ -42,6 +42,7 @@ pub(crate) fn render_lsp(
         scroll_x,
         scroll_y,
         scale_factor,
+        viewport_width,
         viewport_height,
         quad_instances,
     );
@@ -78,6 +79,7 @@ pub(crate) fn render_lsp(
             font,
             cursor_x,
             (cursor_y - 40.0 * scale_factor).max(editor_top + 4.0),
+            sidebar_width + viewport_width,
             scale_factor,
         );
     }
@@ -112,9 +114,19 @@ fn render_diagnostics_squiggles(
     scroll_x: f32,
     scroll_y: f32,
     scale_factor: f32,
+    viewport_width: f32,
     viewport_height: f32,
     quad_instances: &mut Vec<QuadInstance>,
 ) {
+    let theme = active_theme();
+    let sem = super::ui_primitives::semantic_colors(&theme);
+    let muted = color(theme.muted);
+    let bounds = [
+        text_left,
+        editor_top,
+        viewport_width.max(1.0),
+        viewport_height,
+    ];
     let char_w = 8.5 * scale_factor;
     for diag in diagnostics {
         let line = diag.range.start.line as usize;
@@ -130,18 +142,18 @@ fn render_diagnostics_squiggles(
         let x_end = text_left + end_col * char_w - scroll_x;
         let width = (x_end - x_start).max(char_w);
 
-        let color = match diag.severity {
-            Some(DiagnosticSeverity::ERROR) | None => [0.95, 0.25, 0.25, 0.95],
-            Some(DiagnosticSeverity::WARNING) => [0.90, 0.68, 0.15, 0.95],
-            Some(DiagnosticSeverity::INFORMATION) => [0.25, 0.65, 0.95, 0.95],
-            Some(DiagnosticSeverity::HINT) => [0.55, 0.58, 0.65, 0.90],
-            _ => [0.85, 0.35, 0.35, 0.95],
+        let col = match diag.severity {
+            Some(DiagnosticSeverity::ERROR) | None => sem.danger,
+            Some(DiagnosticSeverity::WARNING) => sem.warning,
+            Some(DiagnosticSeverity::INFORMATION) => sem.info,
+            Some(DiagnosticSeverity::HINT) => [muted[0], muted[1], muted[2], 0.85],
+            _ => sem.danger,
         };
 
-        quad_instances.push(QuadInstance::solid(
-            [x_start, y, width, 2.0 * scale_factor],
-            color,
-        ));
+        if let Some(rect) = super::clip::clip_rect([x_start, y, width, 2.0 * scale_factor], bounds)
+        {
+            quad_instances.push(QuadInstance::solid(rect, col));
+        }
     }
 }
 
@@ -253,6 +265,7 @@ fn render_hover_popup(
     font: FontRef,
     anchor_x: f32,
     anchor_y: f32,
+    window_right: f32,
     scale_factor: f32,
 ) {
     let theme = active_theme();
@@ -269,25 +282,36 @@ fn render_hover_popup(
     let font_size = 12.0 * scale_factor;
     let first_line = hover.text.lines().next().unwrap_or("Documentation");
     let text_w = ui.measure(first_line, font_size);
-    let box_w = (text_w + 24.0 * scale_factor).min(460.0 * scale_factor);
+    let pad_x = 12.0 * scale_factor;
+    let max_w = (window_right - 16.0 * scale_factor)
+        .min(460.0 * scale_factor)
+        .max(80.0 * scale_factor);
+    let box_w = (text_w + 2.0 * pad_x).min(max_w);
     let box_h = 30.0 * scale_factor;
-    hover.rect = [anchor_x, anchor_y, box_w, box_h];
+    let box_x = anchor_x
+        .min((window_right - box_w - 8.0 * scale_factor).max(8.0 * scale_factor))
+        .max(8.0 * scale_factor);
+    hover.rect = [box_x, anchor_y, box_w, box_h];
 
     super::ui_primitives::push_elevated_menu(
         quad_instances,
         hover.rect,
-        7.0 * scale_factor,
+        8.0 * scale_factor,
         &theme,
         scale_factor,
         scale_factor.max(1.0),
     );
-    ui.draw_in_band(
-        first_line,
-        font_size,
-        anchor_x + 12.0 * scale_factor,
-        anchor_y,
-        box_h,
-        fg,
+    let start = ui.glyphs.len();
+    ui.draw_in_band(first_line, font_size, box_x + pad_x, anchor_y, box_h, fg);
+    super::clip::clip_glyphs(
+        ui.glyphs,
+        start,
+        [
+            box_x + pad_x,
+            anchor_y,
+            (box_w - 2.0 * pad_x).max(0.0),
+            box_h,
+        ],
     );
 }
 
@@ -391,15 +415,23 @@ fn render_problems_panel(
                 d.range.start.character + 1,
                 d.message
             );
-            ui.draw_in_band(
-                &label,
-                row_font,
-                panel_x + 14.0 * scale_factor + icon_size + 6.0 * scale_factor,
-                row_y,
-                row_h,
-                fg,
-            );
+            let text_x = panel_x + 14.0 * scale_factor + icon_size + 6.0 * scale_factor;
+            let text_w = (panel_x + panel_w - text_x - 12.0 * scale_factor).max(0.0);
+            let start = ui.glyphs.len();
+            ui.draw_in_band(&label, row_font, text_x, row_y, row_h, fg);
+            super::clip::clip_glyphs(ui.glyphs, start, [text_x, row_y, text_w, row_h]);
             row_idx += 1;
         }
+    }
+    if row_idx == 0 {
+        let hint = super::panel::hint_ink(&theme, panel_bg);
+        ui.draw_in_band(
+            "No problems detected in workspace.",
+            row_font,
+            panel_x + 14.0 * scale_factor,
+            list_top,
+            row_h,
+            hint,
+        );
     }
 }

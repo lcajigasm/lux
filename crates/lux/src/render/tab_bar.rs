@@ -105,31 +105,47 @@ impl Painter<'_> {
         let scale = self.scale_factor;
         let (top, height) = (self.top, self.height);
         let theme = self.theme;
-        // A tab is a capsule on the bar. The shown tab is filled, stronger
-        // in the strip that has the keyboard; the others are bare titles.
+        // A tab is a capsule on the bar. On light themes, the focused active
+        // tab elevates to a crisp luminous paper capsule with a whisper border
+        // (matching macOS segmented controls); on dark themes it lifts gently
+        // off the bar with a subtle rim. Inactive tabs are bare titles.
         let bar = color(theme.chrome.tab_bar);
+        let light = super::ui_primitives::is_light_theme(theme);
         let fill_rgba = if active {
-            mix_rgb(
-                bar,
-                color(theme.foreground),
-                if accent { 0.14 } else { 0.08 },
-            )
+            if light && accent {
+                color(theme.chrome.panel_input)
+            } else if light {
+                mix_rgb(bar, color(theme.foreground), 0.055)
+            } else {
+                mix_rgb(
+                    bar,
+                    color(theme.foreground),
+                    if accent { 0.12 } else { 0.06 },
+                )
+            }
         } else {
             bar
         };
         if active {
             let (pad_x, pad_y) = (2.0 * scale, 5.0 * scale);
             let pill_h = (height - 2.0 * pad_y - stroke).max(1.0);
-            self.quads.push(QuadInstance::rounded(
-                [
-                    x + pad_x,
-                    top + pad_y,
-                    (width - 2.0 * pad_x).max(1.0),
-                    pill_h,
-                ],
-                fill_rgba,
-                pill_h * 0.5,
-            ));
+            let pill_rect = [
+                x + pad_x,
+                top + pad_y,
+                (width - 2.0 * pad_x).max(1.0),
+                pill_h,
+            ];
+            let radius = pill_h * 0.5;
+            if accent {
+                let b = color(theme.chrome.border);
+                let rim = [b[0], b[1], b[2], if light { 0.85 } else { 0.65 }];
+                super::ui_primitives::push_bordered_rect(
+                    self.quads, pill_rect, radius, fill_rgba, rim, stroke,
+                );
+            } else {
+                self.quads
+                    .push(QuadInstance::rounded(pill_rect, fill_rgba, radius));
+            }
         }
         let foreground = if active {
             super::panel::label_ink(theme, fill_rgba)

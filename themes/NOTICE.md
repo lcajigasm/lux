@@ -3,8 +3,8 @@
 The other bundled themes, their sources, and their MIT terms are listed in
 `docs/THEMES.md`.
 
-`Monokai.sublime-color-scheme` is Lux's default dark theme. It is an
-adaptation of the Monokai palette published by Microsoft in the MIT-licensed
+`Monokai.sublime-color-scheme` is Lux's modernized Monokai theme (ADR 0025),
+an OKLCH-balanced, WCAG AA-checked adaptation inspired by the MIT-licensed
 Visual Studio Code extension `extensions/theme-monokai`:
 
 - Source: <https://github.com/microsoft/vscode/tree/main/extensions/theme-monokai>
@@ -12,16 +12,13 @@ Visual Studio Code extension `extensions/theme-monokai`:
 - Copyright (c) Microsoft Corporation
 - License: MIT (see below)
 
-The VS Code file's header documents the original Monokai surfaces this
-scheme uses: `#1E1F1C` (tab well and sidebar), `#272822` (editor
-background), `#414339` (status bar and input), `#75715E` (muted / focus),
-and `#F8F8F2` (foreground). The border stays `#3E3D32` and selection
-`#49483E`. The current-line fill is `#2C2D27`, a small step above the
-editor, so a comment on that line stays readable. Token colors are the
-classic set (comment `#75715E`, keyword `#F92672`, string `#E6DB74`,
-number `#AE81FF`, type `#66D9EF`, function `#A6E22E`, parameter
-`#FD971F`). The current VS Code JSON shifts the comment color to
-`#88846F`; this file keeps `#75715E`.
+Chrome surfaces around the editor come from `lux_ui::theme::derived_chrome`
+(ADR 0024 / ADR 0025). The modernized palette uses warm obsidian-olive
+`#22231E` for the canvas, `#F4F3EC` for primary text, `#E89B4C` for the UI
+accent, `#44453B` for selection, `#2A2B24` for the current-line highlight,
+and harmonized token hues (`comment` `#827E6C`, `keyword` `#F67B97`,
+`string` `#E0D578`, `number` `#C2A0FA`, `type` `#70D6E8`, `function`
+`#A6DC4E`, `parameter` `#F2A452`, `punctuation` `#928F7E`).
 
 Rules use Lux's short scope names (`comment`, `keyword`, `string`, …) so
 the highlighter hits them directly. A `.sublime-color-scheme` dropped in

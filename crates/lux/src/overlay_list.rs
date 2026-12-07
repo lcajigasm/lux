@@ -26,9 +26,9 @@ pub(crate) const SUBTITLE_PT: f32 = 11.0;
 const LINE_GAP_PT: f32 = 4.0;
 /// Every list, and the query in the input, start text at this inset.
 pub(crate) const TEXT_INSET_PT: f32 = 14.0;
-/// Right-aligned hints end this far inside the card, clear of the
-/// selection fill and the scrollbar.
-pub(crate) const DETAIL_RIGHT_PT: f32 = 18.0;
+/// Right-aligned hints end this far inside the card, sitting cleanly inside
+/// the selection pill and clear of the scrollbar.
+pub(crate) const DETAIL_RIGHT_PT: f32 = 24.0;
 pub(crate) const MIN_ROWS: usize = 6;
 const TRACK_PX: f32 = 16.0;
 
@@ -220,7 +220,7 @@ fn frame_from(
         height,
         input_height,
         row_height,
-        rows_top: top + input_height + 2.0 * scale,
+        rows_top: top + input_height + 4.0 * scale,
         radius,
         visible: shown,
         origin: origin(selected, shown, total),

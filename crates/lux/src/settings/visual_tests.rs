@@ -260,7 +260,7 @@ fn settings_toggle_stepper_and_menu_change_the_stored_value() {
     };
     click(&mut app, option.x + 6.0, option.y + option.h * 0.5);
     match &app.ui.settings.panel.as_ref().unwrap().items[theme].kind {
-        SettingKind::Enum { value, .. } => assert_eq!(value, "mariana"),
+        SettingKind::Enum { value, .. } => assert_eq!(value, "lux-light"),
         _ => panic!("theme"),
     }
     assert!(app.ui.settings.panel.as_ref().unwrap().menu.is_none());
@@ -271,7 +271,7 @@ fn settings_toggle_stepper_and_menu_change_the_stored_value() {
         "{stored}"
     );
     assert!(
-        stored.contains(r#""workbench.colorTheme": "mariana""#),
+        stored.contains(r#""workbench.colorTheme": "lux-light""#),
         "{stored}"
     );
 }

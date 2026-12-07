@@ -76,19 +76,20 @@ fn fit_bundled(mut scheme: LoadedScheme) -> LoadedScheme {
     scheme
 }
 
-/// Settings menu values: the historical ids, then each bundled display name.
+/// Settings menu values: system, Lux's flagship family, historical classics,
+/// then each bundled community display name.
 pub(crate) fn theme_setting_options() -> &'static [&'static str] {
     static OPTIONS: OnceLock<Vec<&'static str>> = OnceLock::new();
     OPTIONS.get_or_init(|| {
         let mut names = vec![
             "system",
+            "lux-dark",
+            "lux-light",
+            "high-contrast",
             "monokai",
             "mariana",
             "breakers",
             "celeste",
-            "lux-dark",
-            "lux-light",
-            "high-contrast",
         ];
         for scheme in bundled_schemes() {
             if names
@@ -134,12 +135,12 @@ pub(crate) fn load_user_schemes(dir: &Path) -> Vec<LoadedScheme> {
 }
 
 /// The theme a picker row should preview. Loaded schemes win, then the
-/// seven built-in themes (Mariana, Celeste, and the rest have no scheme file).
+/// seven built-in themes (Lux Dark, Lux Light, Mariana, Celeste, and the rest).
 pub(crate) fn theme_for(schemes: &[LoadedScheme], name: &str) -> Theme {
     scheme_named(schemes, name)
         .map(|scheme| scheme.theme)
         .or_else(|| Theme::by_name(name))
-        .unwrap_or(Theme::MONOKAI)
+        .unwrap_or(Theme::LUX_DARK)
 }
 
 pub(crate) fn scheme_named(schemes: &[LoadedScheme], name: &str) -> Option<LoadedScheme> {

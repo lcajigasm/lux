@@ -212,7 +212,7 @@ fn each_group_paints_its_strip_inside_its_own_column() {
                 .filter(|q| q.color == fill && q.radius > 0.0)
                 .count()
         };
-        assert_eq!(capsules(0.14), 1);
-        assert_eq!(capsules(0.08), strips.len() - 1);
+        assert_eq!(capsules(0.12), 1);
+        assert_eq!(capsules(0.06), strips.len() - 1);
     }
 }

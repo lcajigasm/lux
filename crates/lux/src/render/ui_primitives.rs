@@ -28,17 +28,17 @@ pub(crate) fn is_light_theme(theme: &lux_ui::Theme) -> bool {
 pub(crate) fn semantic_colors(theme: &lux_ui::Theme) -> SemanticColors {
     if is_light_theme(theme) {
         SemanticColors {
-            success: [0.10, 0.50, 0.24, 1.0],
-            warning: [0.68, 0.44, 0.04, 1.0],
-            danger: [0.76, 0.16, 0.18, 1.0],
-            info: [0.06, 0.42, 0.78, 1.0],
+            success: [0.11, 0.49, 0.25, 1.0],
+            warning: [0.66, 0.40, 0.04, 1.0],
+            danger: [0.75, 0.16, 0.22, 1.0],
+            info: [0.09, 0.41, 0.77, 1.0],
         }
     } else {
         SemanticColors {
-            success: [0.30, 0.78, 0.46, 1.0],
-            warning: [0.92, 0.72, 0.24, 1.0],
-            danger: [0.94, 0.36, 0.38, 1.0],
-            info: [0.38, 0.72, 0.96, 1.0],
+            success: [0.38, 0.82, 0.54, 1.0],
+            warning: [0.92, 0.72, 0.30, 1.0],
+            danger: [0.95, 0.45, 0.49, 1.0],
+            info: [0.46, 0.74, 0.98, 1.0],
         }
     }
 }

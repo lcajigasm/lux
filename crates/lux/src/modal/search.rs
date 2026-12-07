@@ -9,17 +9,17 @@ fn geom_project_search(
     m: ModalMetrics,
     state: &crate::project_search::ProjectSearchState,
 ) -> ModalGeometry {
-    let width = (640.0 * m.scale).min(m.vp_width - 32.0 * m.scale);
+    let s = m.scale;
+    let width = (640.0 * s).min(m.vp_width - 32.0 * s);
     let left = (m.vp_width - width) * 0.5;
-    let top = m.tab_bar_height + 24.0 * m.scale;
-    let row_h = 24.0 * m.scale;
-    let hdr_h = if state.is_replace {
-        row_h * 4.0
-    } else {
-        row_h * 2.8
-    };
+    let top = m.tab_bar_height + 4.0 * s;
+    let row_h = 28.0 * s;
+    let input_h = 30.0 * s;
+    let gap = 6.0 * s;
+    let fields = if state.is_replace { 3 } else { 2 };
+    let hdr_h = 12.0 * s + fields as f32 * (input_h + gap) + 4.0 * s;
     let visible = state.matches.len().min(10);
-    let total_h = hdr_h + (visible as f32 * row_h) + 16.0 * m.scale;
+    let total_h = hdr_h + (visible as f32 * row_h) + 10.0 * s;
     let start = state.selected_index.saturating_sub(9);
     ModalGeometry {
         left,
@@ -53,10 +53,11 @@ pub(super) fn click_project_search(
     }
 
     let s = m.scale;
-    let input_h = 24.0 * s;
-    let find_y = geom.top + 10.0 * s;
-    let where_y = geom.top + 38.0 * s;
-    let replace_y = geom.top + 66.0 * s;
+    let input_h = 30.0 * s;
+    let gap = 6.0 * s;
+    let find_y = geom.top + 12.0 * s;
+    let where_y = find_y + input_h + gap;
+    let replace_y = where_y + input_h + gap;
 
     if my >= find_y && my <= find_y + input_h {
         if let Some(st) = app.ui.project_search.as_mut() {
