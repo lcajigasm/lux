@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.2 — 2026-12-08
+
+### Fixed
+
+- Overhauled the code minimap to use a cached 1:1 sliding-window renderer
+  (`lux-ui/src/minimap/window.rs`) and unified layout/drag math
+  (`lux/src/minimap/layout.rs`, `drag.rs`), eliminating the 50% height collapse
+  at `available_rows + 1` lines and keeping the viewport box readable,
+  pixel-locked during drag, and aligned 1:1 with the editor across short, long,
+  and huge files (#195).
+- Fixed minimap drag and viewport box height in horizontal split layouts
+  (`Rows2` / `Grid4`) to use the active pane's height instead of the full window
+  height, and synced split pane `scroll_y` while dragging (#195).
+- Consumed right- and middle-clicks inside the minimap rail so they never fall
+  through to the editor, expanded tabs to 4-column stops in minimap strokes,
+  clipped strokes vertically during sub-row scrolling, added hover/drag
+  feedback and a subtle left divider rule, mapped git/bookmark/search marks
+  proportionally across the full document, and synced the macOS View menu
+  checkmark when toggling `editor.minimap` in Settings (#195).
+
 ## 1.8.1 — 2026-12-07
 
 ### Fixed
