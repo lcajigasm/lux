@@ -71,6 +71,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/check-limits.sh
+      - name: Release signing and notarization guards
+        run: ./scripts/check-release-signing.sh
 
   release-latency:
     name: release typing budget (ubuntu-latest)

@@ -32,7 +32,7 @@ jobs:
       - name: Checkout the published release
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+          ref: ${{ inputs.tag }}
 
       - name: Toolchain
         run: rustup show
@@ -48,55 +48,56 @@ jobs:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$MACOS_CERT_P12" || -z "$APPLE_API_KEY_P8" ]]; then
-            echo "::error::MACOS_CERT_P12 and APPLE_API_KEY_P8 are not set: a release is not published unsigned."
-            exit 1
-          fi
-          # A keychain that lives only for this job. Its password is random
-          # and never leaves the runner.
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          keychain_password="$(uuidgen)"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/cert.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" login.keychain-db
-          security find-identity -v -p codesigning "$keychain" | grep -q "Developer ID Application"
-          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-          {
-            echo "MACOS_SIGN_IDENTITY=Developer ID Application"
-            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8"
-          } >> "$GITHUB_ENV"
-
-      - name: Universal disk image
-        env:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
-          chmod +x scripts/package-macos.sh
+          chmod +x scripts/setup-macos-signing.sh
+          ./scripts/setup-macos-signing.sh
+
+      - name: Universal disk image
+        env:
+          LUX_REQUIRE_SIGNING: "1"
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          chmod +x scripts/package-macos.sh scripts/verify-macos-dmg.sh
           ./scripts/package-macos.sh dist lux-macos-universal.dmg
+
+      - name: Verify Gatekeeper, signing, and notarization
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          chmod +x scripts/verify-macos-dmg.sh
+          ./scripts/verify-macos-dmg.sh dist/lux-macos-universal.dmg "${RELEASE_TAG#v}"
 
       - name: Upload to the triggering release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+          tag_name: ${{ inputs.tag }}
           files: dist/lux-macos-universal.dmg
           fail_on_unmatched_files: true
 
-      - name: Add the disk image to SHA256SUMS
+      - name: Refresh SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          gh release download "$RELEASE_TAG" --pattern SHA256SUMS --dir dist
-          hash=$(shasum -a 256 dist/lux-macos-universal.dmg | awk '{print $1}')
-          awk '$2 != "./lux-macos-universal.dmg" && $2 != "lux-macos-universal.dmg"' dist/SHA256SUMS > dist/SHA256SUMS.body
-          printf '%s  ./lux-macos-universal.dmg\n' "$hash" >> dist/SHA256SUMS.body
-          mv dist/SHA256SUMS.body dist/SHA256SUMS
-          gh release upload "$RELEASE_TAG" dist/SHA256SUMS --clobber
+          rm -rf dist/release-assets
+          mkdir -p dist/release-assets
+          gh release download "$RELEASE_TAG" --dir dist/release-assets
+          (
+            cd dist/release-assets
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 > SHA256SUMS
+          )
+          gh release upload "$RELEASE_TAG" dist/release-assets/SHA256SUMS --clobber
+
+      - name: Clean up signing credentials
+        if: always()
+        run: |
+          if [[ -n "${MACOS_SIGN_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$MACOS_SIGN_KEYCHAIN" >/dev/null 2>&1 || true
+          fi
+          if [[ -n "${APPLE_API_KEY_PATH:-}" ]]; then
+            rm -f "$APPLE_API_KEY_PATH"
+          fi

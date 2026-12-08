@@ -43,15 +43,17 @@ These are the gaps a Linux VM can implement and test:
 
 ## Still needs a Mac
 
-Ad-hoc `codesign`, `hdiutil`, the universal `lipo` binary, Gatekeeper
-quarantine (`xattr`), traffic lights, the native menu, Retina drawing,
-trackpad inertia as a feeling, and Finder "Open With". The disk image is
-not notarized. There is no Apple Developer ID in this repo.
+Developer ID `codesign`, Apple `notarytool` / `stapler`, `spctl` and
+`syspolicy_check` Gatekeeper verification, `hdiutil`, the universal `lipo`
+binary, traffic lights, the native menu, Retina drawing, trackpad inertia as a
+feeling, and Finder "Open With".
 
-`scripts/package-macos.sh` builds that image when both
+`scripts/package-macos.sh` builds the universal image when both
 `aarch64-apple-darwin` and `x86_64-apple-darwin` standard libraries are
-installed. Pull-request CI runs that script on standard `macos-15` and
-uploads the `.app` and `.dmg` as an artifact. It does not publish them.
-`.github/workflows/release-macos.yml` runs the same script on `macos-15`
-when a GitHub Release is published, or on `workflow_dispatch`. That
-release workflow does not run on pull request, branch push, or tag push.
+installed. Release workflows (`.github/workflows/release-pr.yml`,
+`.github/workflows/release-macos.yml`, and `.github/workflows/release.yml` on
+manual tag push) set `LUX_REQUIRE_SIGNING=1`, load the Developer ID certificate
+and App Store Connect API key via `scripts/setup-macos-signing.sh`, sign both
+`Lux.app` (with hardened runtime and secure timestamp) and the `.dmg`, notarize
+and staple both, and run `scripts/verify-macos-dmg.sh` before publishing. Local
+builds without `MACOS_SIGN_IDENTITY` stay ad-hoc signed for development.

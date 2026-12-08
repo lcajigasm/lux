@@ -13,13 +13,38 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
-# Linux packages for a version tag. release-pr.yml creates that tag with
-# GITHUB_TOKEN, which does not start this push trigger, and then dispatches
-# this workflow on the tag. A tag pushed by a person still starts it.
-# The universal disk image is release-pr.yml. Windows .msi stays
-# scripts/package-msi.ps1. No signing secrets.
+# Release packages for a version tag.
+# - Normal path: release-pr.yml builds, signs, notarizes, staples, and
+#   Gatekeeper-verifies lux-macos-universal.dmg, creates the GitHub Release,
+#   and then dispatches this workflow on the tag. Here `check` sees the DMG is
+#   already published, so only the Linux packages and SHA256SUMS are updated.
+# - Manual tag push path: if someone pushes a vX.Y.Z tag directly without
+#   going through release-pr.yml, `macos-dmg` builds, signs, notarizes,
+#   staples, and Gatekeeper-verifies lux-macos-universal.dmg before `publish`
+#   can create or update the GitHub Release. An unsigned/unnotarized release
+#   can never be published.
 
 jobs:
+  check:
+    name: check existing macOS dmg
+    runs-on: ubuntu-latest
+    outputs:
+      has_dmg: ${{ steps.inspect.outputs.has_dmg }}
+    steps:
+      - name: Check whether release already has lux-macos-universal.dmg
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null \
+              | grep -Fxq 'lux-macos-universal.dmg'; then
+            echo "has_dmg=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_dmg=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: lux-linux-x86_64
     runs-on: ubuntu-latest
@@ -51,9 +76,75 @@ jobs:
           path: staging/
           if-no-files-found: error
 
+  macos-dmg:
+    name: lux-macos-universal
+    needs: check
+    if: needs.check.outputs.has_dmg != 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: rustup show
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Apple targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Developer ID certificate and notary key
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          chmod +x scripts/setup-macos-signing.sh
+          ./scripts/setup-macos-signing.sh
+
+      - name: Universal disk image
+        env:
+          LUX_REQUIRE_SIGNING: "1"
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          chmod +x scripts/package-macos.sh scripts/verify-macos-dmg.sh
+          ./scripts/package-macos.sh dist lux-macos-universal.dmg
+
+      - name: Verify Gatekeeper, signing, and notarization
+        run: |
+          chmod +x scripts/verify-macos-dmg.sh
+          ./scripts/verify-macos-dmg.sh dist/lux-macos-universal.dmg "${GITHUB_REF_NAME#v}"
+
+      - name: Upload verified macOS disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: lux-macos-universal
+          path: dist/lux-macos-universal.dmg
+          if-no-files-found: error
+
+      - name: Clean up signing credentials
+        if: always()
+        run: |
+          if [[ -n "${MACOS_SIGN_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$MACOS_SIGN_KEYCHAIN" >/dev/null 2>&1 || true
+          fi
+          if [[ -n "${APPLE_API_KEY_PATH:-}" ]]; then
+            rm -f "$APPLE_API_KEY_PATH"
+          fi
+
   publish:
     name: GitHub Release
-    needs: build
+    needs: [check, build, macos-dmg]
+    if: >-
+      ${{ always()
+          && needs.check.result == 'success'
+          && needs.build.result == 'success'
+          && (needs.macos-dmg.result == 'success' || needs.macos-dmg.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download packages
@@ -68,18 +159,32 @@ jobs:
           # it, "gh release view" fails, the macOS disk image is never fetched,
           # and SHA256SUMS lists only the Linux files (seen on v1.5.15).
           GH_REPO: ${{ github.repository }}
+          HAS_DMG: ${{ needs.check.outputs.has_dmg }}
         run: |
-          mkdir -p assets
+          set -euo pipefail
+          mkdir -p all-assets upload-assets
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release download "$GITHUB_REF_NAME" --dir assets --clobber
+            gh release download "$GITHUB_REF_NAME" --dir all-assets --clobber
           fi
-          find dist -type f \( -name 'lux-linux-*' -o -name '*.deb' \) -exec cp {} assets/ \;
-          cd assets
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          ls -l
+          find dist -type f \( -name 'lux-linux-*' -o -name '*.deb' \) -exec cp {} all-assets/ \; -exec cp {} upload-assets/ \;
+          if [[ "$HAS_DMG" != "true" ]]; then
+            cp dist/lux-macos-universal/lux-macos-universal.dmg all-assets/
+            cp dist/lux-macos-universal/lux-macos-universal.dmg upload-assets/
+          fi
+          if [[ ! -s all-assets/lux-macos-universal.dmg ]]; then
+            echo "::error::lux-macos-universal.dmg is missing; refusing to publish release without signed macOS disk image." >&2
+            exit 1
+          fi
+          (
+            cd all-assets
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+          cp all-assets/SHA256SUMS upload-assets/SHA256SUMS
+          ls -l upload-assets
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: assets/*
+          files: upload-assets/*
+          fail_on_unmatched_files: true
