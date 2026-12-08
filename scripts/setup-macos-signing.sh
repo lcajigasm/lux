@@ -42,17 +42,21 @@ rm -f "$cert_path"
 security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" login.keychain-db
 
+# Use the 40-hex SHA-1 fingerprint as the signing identity rather than the
+# Common Name string: `security find-identity` octal-escapes non-ASCII
+# characters (e.g. accented names), whereas the SHA-1 hash is unambiguous and
+# pure ASCII for `codesign --sign`.
 identities="$(security find-identity -v -p codesigning "$keychain")"
-identity="$(printf '%s\n' "$identities" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)"
-if [[ -z "$identity" ]]; then
+identity_sha1="$(printf '%s\n' "$identities" | awk '/"Developer ID Application:/ { print $2; exit }')"
+if [[ ! "$identity_sha1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
   echo "::error::No valid (non-expired, trusted) 'Developer ID Application' identity found in imported certificate." >&2
   echo "$identities" >&2
   exit 1
 fi
 
-echo "--> Valid signing identity loaded: $identity"
+echo "--> Valid Developer ID Application identity loaded (SHA-1: $identity_sha1)"
 if command -v openssl >/dev/null 2>&1; then
-  security find-certificate -c "$identity" -p "$keychain" \
+  security find-certificate -c "Developer ID Application" -p "$keychain" \
     | openssl x509 -noout -subject -dates || true
 fi
 
@@ -67,7 +71,7 @@ fi
 
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   {
-    echo "MACOS_SIGN_IDENTITY=$identity"
+    echo "MACOS_SIGN_IDENTITY=$identity_sha1"
     echo "MACOS_SIGN_KEYCHAIN=$keychain"
     echo "APPLE_API_KEY_PATH=$key_path"
     echo "LUX_REQUIRE_SIGNING=1"
