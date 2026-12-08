@@ -4,8 +4,9 @@
 use crate::app::SyntaxState;
 use crate::git::colors::{GutterKind, gutter_color};
 use crate::minimap::SyntaxColors;
-use crate::minimap::{MINIMAP_ROW_HEIGHT, MinimapState, drag};
-use crate::render::paint::color;
+use crate::minimap::layout::MinimapLayout;
+use crate::minimap::{MINIMAP_ROW_HEIGHT, MinimapState};
+use crate::render::paint::{color, faint_rule};
 use crate::search::SearchBarState;
 use crate::ui::UiOverlays;
 use lux_core::bookmarks::BookmarkState;
@@ -13,7 +14,7 @@ use lux_core::buffer::Buffer;
 use lux_core::folding::FoldState;
 use lux_git::gutter::{GutterMarker, HunkKind};
 use lux_render::QuadInstance;
-use lux_ui::minimap::{LineColors, MinimapFrame, row_for_buffer_line};
+use lux_ui::minimap::{LineColors, MinimapWindowFrame};
 use lux_ui::{Theme, Viewport};
 
 /// The document the minimap shows.
@@ -50,10 +51,10 @@ struct Strip {
     w: f32,
     h: f32,
     row_h: f32,
-    rows: usize,
     stroke: f32,
 }
 
+#[cfg(test)]
 impl Strip {
     fn row_y(&self, row: usize) -> f32 {
         self.y + row as f32 * self.row_h
@@ -104,18 +105,26 @@ pub(crate) fn render_minimap(
         w: minimap_w,
         h: minimap_h,
         row_h,
-        rows: available_rows,
         stroke: at.scale_factor,
     };
-    let line_height = at.line_height;
-    let visible_start = (viewport.scroll_y / line_height).floor() as usize;
-    let visible_end = ((viewport.scroll_y + viewport.height) / line_height).ceil() as usize;
-    let Some(frame) = minimap.group_frame(
+    let line_height = at.line_height.max(1.0);
+    let total_visual = doc.folds.total_visual_lines(doc.buffer.len_lines()).max(1);
+    let layout = MinimapLayout::compute(
+        total_visual,
+        strip.h,
+        strip.row_h,
+        line_height,
+        viewport.height,
+        viewport.scroll_y,
+    );
+    let dragging = minimap.drag.is_some();
+    let hovered = minimap.hovered;
+    let Some(frame) = minimap.group_window_frame(
         at.group,
         doc.id,
         doc.buffer,
-        visible_start..visible_end,
-        available_rows,
+        layout.first_visual_line,
+        layout.window_rows,
         Some(doc.folds),
         doc.colors,
     ) else {
@@ -128,8 +137,12 @@ pub(crate) fn render_minimap(
         [strip.x, strip.y, strip.w, strip.h],
         well,
     ));
-    paint_strokes(&frame, &strip, theme, quad_instances);
-    paint_viewport_box(doc, viewport, line_height, &strip, theme, quad_instances);
+    quad_instances.push(QuadInstance::solid(
+        [strip.x, strip.y, strip.stroke, strip.h],
+        faint_rule(theme),
+    ));
+    paint_strokes(&frame, &layout, &strip, theme, quad_instances);
+    paint_viewport_box(&layout, &strip, theme, hovered, dragging, quad_instances);
     paint_marks(marks, doc, &strip, theme, quad_instances);
 }
 
@@ -173,15 +186,17 @@ pub(crate) fn paint_focused(
     );
 }
 
-/// Each row's words, in their syntax colors, one column per 1.2 points. All
-/// strokes join the frame's one instanced quad batch.
+/// Each visible window row's words, in their syntax colors, one column per
+/// 0.9 points so ~78 columns fit cleanly inside the 80 pt rail. All strokes
+/// join the frame's one instanced quad batch and are clipped to the strip.
 fn paint_strokes(
-    frame: &MinimapFrame,
+    frame: &MinimapWindowFrame,
+    layout: &MinimapLayout,
     strip: &Strip,
     theme: &Theme,
     quad_instances: &mut Vec<QuadInstance>,
 ) {
-    let char_w = 1.2 * strip.stroke;
+    let char_w = 0.9 * strip.stroke;
     let left = strip.x + 6.0 * strip.stroke;
     let right = strip.x + strip.w - 4.0 * strip.stroke;
     let plain = density_bar(color(theme.foreground), color(theme.background));
@@ -189,8 +204,15 @@ fn paint_strokes(
     // A half-pixel radius makes the quad shader's coverage soften each
     // stroke's ends, so a word reads as a smudge of text, not a hard block.
     let radius = 0.5 * strip.stroke;
-    for row in 0..frame.rows.len() {
-        let y = strip.row_y(row);
+    let strip_bottom = strip.y + strip.h;
+    for row in 0..frame.row_count {
+        let raw_y = strip.y + row as f32 * strip.row_h - layout.sub_row_y;
+        let top = raw_y.max(strip.y);
+        let bottom = (raw_y + h).min(strip_bottom);
+        let clipped_h = bottom - top;
+        if clipped_h <= 0.0 {
+            continue;
+        }
         for span in frame.row_spans(row) {
             let x = left + span.start as f32 * char_w;
             if x >= right {
@@ -200,7 +222,7 @@ fn paint_strokes(
             let ink = span.color.map_or(plain, |[r, g, b]| {
                 [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 0.85]
             });
-            quad_instances.push(QuadInstance::rounded([x, y, w, h], ink, radius));
+            quad_instances.push(QuadInstance::rounded([x, top, w, clipped_h], ink, radius));
         }
     }
 }
@@ -208,29 +230,32 @@ fn paint_strokes(
 /// The translucent "you are here" box. Its top follows the scroll offset
 /// continuously, so a drag moves it smoothly rather than a row at a time.
 fn paint_viewport_box(
-    doc: &MinimapDoc<'_>,
-    viewport: &Viewport,
-    line_height: f32,
+    layout: &MinimapLayout,
     strip: &Strip,
     theme: &Theme,
+    hovered: bool,
+    dragging: bool,
     quad_instances: &mut Vec<QuadInstance>,
 ) {
-    let total_visual = doc.folds.total_visual_lines(doc.buffer.len_lines()).max(1);
-    let per_row = lux_ui::minimap::lines_per_row(total_visual, strip.rows) as f32;
-    let scale = strip.row_h / (per_row * line_height.max(1.0));
-    let (offset, vh) = drag::box_extent(
-        viewport.scroll_y,
-        viewport.height,
-        scale,
-        strip.row_h,
-        strip.h,
-    );
-    let vy = strip.y + offset;
+    let vy = strip.y + layout.box_top;
+    let vh = layout.box_h;
+    if vh <= 0.0 {
+        return;
+    }
     let sel = color(theme.selection);
-    quad_instances.push(QuadInstance::solid(
-        [strip.x, vy, strip.w, vh],
-        viewport_band(theme),
-    ));
+    let mut band = viewport_band(theme);
+    if dragging {
+        let dark =
+            color(theme.background)[0] + color(theme.background)[1] + color(theme.background)[2]
+                < 1.5;
+        band[3] = if dark { 0.18 } else { 0.14 };
+    } else if hovered {
+        let dark =
+            color(theme.background)[0] + color(theme.background)[1] + color(theme.background)[2]
+                < 1.5;
+        band[3] = if dark { 0.13 } else { 0.10 };
+    }
+    quad_instances.push(QuadInstance::solid([strip.x, vy, strip.w, vh], band));
     for edge in [vy, (vy + vh - strip.stroke).max(vy)] {
         quad_instances.push(QuadInstance::solid(
             [strip.x, edge, strip.w, strip.stroke],
@@ -251,7 +276,8 @@ fn viewport_band(theme: &Theme) -> [f32; 4] {
 
 /// Git changes on the left edge (green added, orange modified, red
 /// removed), bookmarks on the right edge, and Cmd+F matches as gold ticks
-/// across the strip.
+/// across the strip. Mapped proportionally across the full document height so
+/// every mark in a long file is visible and clickable.
 fn paint_marks(
     marks: Option<&Marks<'_>>,
     doc: &MinimapDoc<'_>,
@@ -259,15 +285,13 @@ fn paint_marks(
     theme: &Theme,
     quad_instances: &mut Vec<QuadInstance>,
 ) {
-    let total_lines = doc.buffer.len_lines();
-    let row_of = |line: usize| {
-        row_for_buffer_line(total_lines, strip.rows, line, Some(doc.folds))
-            .filter(|row| *row < strip.rows)
-    };
+    let total_visual = doc.folds.total_visual_lines(doc.buffer.len_lines()).max(1);
+    let layout = MinimapLayout::compute(total_visual, strip.h, strip.row_h, 1.0, strip.h, 0.0);
+    let visual_of = |line: usize| doc.folds.buffer_to_visual_line(line);
     let edge_w = 2.0 * strip.stroke;
     let git = marks.map_or(&[][..], |m| m.git);
     for marker in git {
-        let Some(row) = row_of((marker.line as usize).saturating_sub(1)) else {
+        let Some(visual) = visual_of((marker.line as usize).saturating_sub(1)) else {
             continue;
         };
         let kind = match marker.kind {
@@ -275,20 +299,17 @@ fn paint_marks(
             HunkKind::Modified => GutterKind::Modified,
             HunkKind::Removed => GutterKind::Removed,
         };
+        let y = strip.y + layout.mark_y(visual, strip.row_h);
         quad_instances.push(QuadInstance::solid(
-            [strip.x, strip.row_y(row), edge_w, strip.row_h],
+            [strip.x, y, edge_w, strip.row_h],
             color(gutter_color(kind, theme.background)),
         ));
     }
     for line in doc.bookmarks.iter() {
-        if let Some(row) = row_of(line) {
+        if let Some(visual) = visual_of(line) {
+            let y = strip.y + layout.mark_y(visual, strip.row_h);
             quad_instances.push(QuadInstance::solid(
-                [
-                    strip.x + strip.w - edge_w,
-                    strip.row_y(row),
-                    edge_w,
-                    strip.row_h,
-                ],
+                [strip.x + strip.w - edge_w, y, edge_w, strip.row_h],
                 BOOKMARK,
             ));
         }
@@ -297,8 +318,9 @@ fn paint_marks(
         return;
     };
     let current = search.search_bar.current_index();
+    let tick_h = strip.row_h.max(2.0 * strip.stroke);
     for (i, m) in search.search_bar.matches().iter().enumerate() {
-        let Some(row) = row_of(m.head.line) else {
+        let Some(visual) = visual_of(m.head.line) else {
             continue;
         };
         let tick = if current == Some(i) {
@@ -306,15 +328,8 @@ fn paint_marks(
         } else {
             [0.85, 0.65, 0.15, 0.70]
         };
-        quad_instances.push(QuadInstance::solid(
-            [
-                strip.x,
-                strip.row_y(row),
-                strip.w,
-                strip.row_h.max(2.0 * strip.stroke),
-            ],
-            tick,
-        ));
+        let y = strip.y + layout.mark_y(visual, tick_h);
+        quad_instances.push(QuadInstance::solid([strip.x, y, strip.w, tick_h], tick));
     }
 }
 

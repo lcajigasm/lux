@@ -18,10 +18,12 @@
 //! editor already holds, so the strip reads as miniature text.
 
 mod ink;
+mod window;
 
 pub use ink::{ColorRun, LineColors, MAX_INK_COLUMNS, MinimapSpan};
 use lux_core::buffer::Buffer;
 use std::ops::Range;
+pub use window::{MinimapWindowFrame, MinimapWindowModel, MinimapWindowSample};
 
 /// Whether the minimap is shown — the "opcional" in the deliverable name.
 /// On by default, same as every editor that has one; the user can turn it

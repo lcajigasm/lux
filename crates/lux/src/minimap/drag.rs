@@ -1,12 +1,12 @@
 //! Pressing and dragging in the minimap. A press on the viewport box grabs
-//! it where it was pressed; a press elsewhere centers the editor on that
-//! line first, then grabs the box there. While the button is held, every
-//! pointer move (the same `MouseMoved` path the sidebar sash uses) moves
-//! the box's top edge with the pointer and scrolls the editor to match:
-//! one minimap row is `lines_per_row` document lines.
+//! it where it was pressed; a press elsewhere scrolls so the viewport box
+//! centers on the pointer (or centers on the clicked line for short files),
+//! then grabs the box there. While the button is held, every pointer move
+//! moves the box's top edge with the pointer and scrolls the editor to match.
 
 use crate::app::App;
 use crate::minimap::MINIMAP_ROW_HEIGHT;
+use crate::minimap::layout::MinimapLayout;
 
 /// Where the minimap is on screen, in physical pixels — the same rectangle
 /// `render::minimap` paints.
@@ -17,7 +17,18 @@ pub(crate) struct Geometry {
     pub(crate) top: f32,
     pub(crate) bottom: f32,
     pub(crate) row_h: f32,
+    #[allow(dead_code)]
     pub(crate) rows: usize,
+}
+
+impl Geometry {
+    pub(crate) fn height(&self) -> f32 {
+        (self.bottom - self.top).max(0.0)
+    }
+
+    pub(crate) fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.left && x <= self.right && y >= self.top && y < self.bottom
+    }
 }
 
 fn window_width(app: &App) -> f32 {
@@ -69,6 +80,21 @@ fn group_geometry(app: &App, [x, y, w, h]: [f32; 4]) -> Option<Geometry> {
     })
 }
 
+/// True when `(x, y)` lies inside any visible minimap strip (including
+/// inactive split panes).
+pub(crate) fn contains(app: &App, x: f32, y: f32) -> bool {
+    if app.minimap_width() <= 0.0 {
+        return false;
+    }
+    if app.ui.split.is_active() {
+        return crate::split::groups::rects(app).iter().any(|g| {
+            g.minimap
+                .is_some_and(|r| crate::split::groups::contains(r, x, y))
+        });
+    }
+    geometry(app).is_some_and(|geo| geo.contains(x, y))
+}
+
 /// In a split, a press on another group's minimap focuses that group
 /// first, so the drag scrolls the file that minimap shows.
 fn focus_group_under(app: &mut App, x: f32, y: f32) {
@@ -95,52 +121,39 @@ fn line_height(app: &App) -> f32 {
     app.editor_view.metrics().line_height.max(1.0)
 }
 
-/// Screen pixels the viewport box moves per editor pixel scrolled.
-fn box_scale(app: &App, geo: &Geometry) -> f32 {
-    let per_row = lux_ui::minimap::lines_per_row(total_visual(app), geo.rows) as f32;
-    geo.row_h / (per_row * line_height(app))
+pub(crate) fn layout_for(app: &App, geo: &Geometry) -> MinimapLayout {
+    let pane_h = geo.height();
+    MinimapLayout::compute(
+        total_visual(app),
+        pane_h,
+        geo.row_h,
+        line_height(app),
+        pane_h,
+        app.viewport.scroll_y,
+    )
 }
 
 /// The viewport box's top edge and height on screen.
 pub(crate) fn box_span(app: &App, geo: &Geometry) -> (f32, f32) {
-    let (offset, height) = box_extent(
-        app.viewport.scroll_y,
-        app.viewport.height,
-        box_scale(app, geo),
-        geo.row_h,
-        geo.bottom - geo.top,
-    );
-    (geo.top + offset, height)
+    let layout = layout_for(app, geo);
+    (geo.top + layout.box_top, layout.box_h)
 }
 
-/// The viewport box below the minimap's top edge, as (offset, height):
-/// the editor's scroll offset and height times `scale` (minimap pixels per
-/// editor pixel), never shorter than two rows so it stays grabbable, and
-/// kept inside a strip `strip_h` tall (its top at least one row above the
-/// bottom). The paint and the hit test both use this, so the box is where
-/// it's drawn.
-pub(crate) fn box_extent(
-    scroll_y: f32,
-    viewport_h: f32,
-    scale: f32,
-    row_h: f32,
-    strip_h: f32,
-) -> (f32, f32) {
-    let offset = (scroll_y * scale).min(strip_h - row_h).max(0.0);
-    let height = (viewport_h * scale).max(row_h * 2.0).min(strip_h - offset);
-    (offset, height)
-}
-
-fn max_scroll(app: &App) -> f32 {
-    (total_visual(app) - 1) as f32 * line_height(app)
-}
-
-fn scroll_to(app: &mut App, scroll_y: f32) -> bool {
-    let scroll_y = scroll_y.clamp(0.0, max_scroll(app).max(0.0));
+fn scroll_to(app: &mut App, scroll_y: f32, max_scroll: f32) -> bool {
+    let scroll_y = scroll_y.clamp(0.0, max_scroll.max(0.0));
     if (scroll_y - app.viewport.scroll_y).abs() < 0.01 {
         return false;
     }
     app.viewport.scroll_y = scroll_y;
+    if app.ui.split.is_active() {
+        let active = app.ui.split.active_pane;
+        if let Some(pane) = app.ui.split.panes.get_mut(active) {
+            pane.viewport.scroll_y = scroll_y;
+        }
+        if active == 1 {
+            app.ui.split.secondary = app.ui.split.panes.get(1).cloned();
+        }
+    }
     app.scheduler.invalidate_all();
     true
 }
@@ -151,28 +164,24 @@ pub(crate) fn press(app: &mut App, x: f32, y: f32) -> bool {
     let Some(geo) = geometry(app) else {
         return false;
     };
-    if x < geo.left || x > geo.right || y < geo.top || y >= geo.bottom {
+    if !geo.contains(x, y) {
         return false;
     }
-    let (box_top, box_h) = box_span(app, &geo);
-    if y < box_top || y >= box_top + box_h {
-        center_on_row(app, &geo, ((y - geo.top) / geo.row_h).floor() as usize);
+    let layout = layout_for(app, &geo);
+    let box_top = geo.top + layout.box_top;
+    let inside_box = y >= box_top && y < box_top + layout.box_h;
+    if !inside_box {
+        let target = layout.scroll_for_click(y - geo.top);
+        scroll_to(app, target, layout.max_scroll);
     }
-    let (box_top, _) = box_span(app, &geo);
-    app.ui.minimap.drag = Some(y - box_top);
+    let (new_box_top, new_box_h) = box_span(app, &geo);
+    let grab = if inside_box {
+        y - new_box_top
+    } else {
+        (y - new_box_top).clamp(0.0, new_box_h)
+    };
+    app.ui.minimap.drag = Some(grab);
     true
-}
-
-fn center_on_row(app: &mut App, geo: &Geometry, row: usize) {
-    let total_lines = app.buffer.len_lines();
-    let target_line =
-        lux_ui::minimap::line_for_row_with_folds(total_lines, geo.rows, row, Some(&app.fold_state));
-    let visual = app
-        .fold_state
-        .buffer_to_visual_line(target_line)
-        .unwrap_or(0);
-    let target = visual as f32 * line_height(app) - app.viewport.height * 0.5;
-    scroll_to(app, target.max(0.0));
 }
 
 /// A pointer move. While the box is held, scrolls the editor so the box's
@@ -185,9 +194,10 @@ pub(crate) fn update(app: &mut App) -> bool {
         app.ui.minimap.drag = None;
         return false;
     };
-    let box_top = app.mouse.position.y as f32 - grab;
-    let scroll = (box_top - geo.top) / box_scale(app, &geo);
-    let moved = scroll_to(app, scroll);
+    let layout = layout_for(app, &geo);
+    let local_box_top = app.mouse.position.y as f32 - grab - geo.top;
+    let scroll = layout.scroll_for_box_top(local_box_top);
+    let moved = scroll_to(app, scroll, layout.max_scroll);
     if moved && let Some(gpu) = &app.gpu_window {
         gpu.window.request_redraw();
     }
