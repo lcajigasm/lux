@@ -42,6 +42,9 @@ pub trait LineColors {
     fn runs(&self, start: usize, end: usize, out: &mut Vec<ColorRun>);
 }
 
+/// Tab stop width used when expanding tab indentation in the minimap.
+const TAB_STOP: usize = 4;
+
 /// The strokes of `line`, appended to `out`.
 pub(crate) fn line_spans(
     buffer: &Buffer,
@@ -64,14 +67,21 @@ pub(crate) fn line_spans(
     let mut next_run = 0usize;
     let mut open: Option<MinimapSpan> = None;
     let mut byte = line_start;
-    for (column, ch) in slice.chars().enumerate() {
+    let mut column = 0usize;
+    for ch in slice.chars() {
         if column >= MAX_INK_COLUMNS || ch == '\n' || ch == '\r' {
             break;
         }
         let at = byte;
         byte += ch.len_utf8();
+        if ch == '\t' {
+            out.extend(open.take());
+            column = (column / TAB_STOP + 1) * TAB_STOP;
+            continue;
+        }
         if ch.is_whitespace() {
             out.extend(open.take());
+            column += 1;
             continue;
         }
         while next_run < runs.len() && runs[next_run].end <= at {
@@ -92,6 +102,7 @@ pub(crate) fn line_spans(
                 });
             }
         }
+        column += 1;
     }
     out.extend(open);
 }
@@ -151,5 +162,20 @@ mod tests {
         let got = spans(&text, 0, None);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].len as usize, MAX_INK_COLUMNS);
+    }
+
+    #[test]
+    fn tabs_expand_to_four_column_stops() {
+        let got = spans("\tfoo\n\t\tbar\n", 0, None);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].start, got[0].len), (4, 3));
+        let got2 = spans("\tfoo\n\t\tbar\n", 1, None);
+        assert_eq!(got2.len(), 1);
+        assert_eq!((got2[0].start, got2[0].len), (8, 3));
+        let mixed = spans(" a\tb\n", 0, None);
+        assert_eq!(
+            mixed.iter().map(|s| (s.start, s.len)).collect::<Vec<_>>(),
+            vec![(1, 1), (4, 1)]
+        );
     }
 }

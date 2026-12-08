@@ -17,7 +17,6 @@ fn strip() -> Strip {
         w: 90.0,
         h: 600.0,
         row_h: 3.0,
-        rows: 200,
         stroke: 1.0,
     }
 }

@@ -201,7 +201,13 @@ impl SettingsState {
             && app.ui.minimap.inner.enabled != minimap
         {
             app.ui.minimap.inner.enabled = minimap;
+            if !minimap {
+                app.ui.minimap.drag = None;
+                app.ui.minimap.hovered = false;
+            }
             app.update_viewport_dimensions();
+            #[cfg(target_os = "macos")]
+            crate::menu::macos::update_view_checkmarks(app);
         }
         if let Some(gutter) = resolved["git.gutterIndicators"].as_bool() {
             app.ui.git.settings.gutter_indicators = gutter;

@@ -2,12 +2,18 @@
 
 mod colors;
 pub(crate) mod drag;
+pub(crate) mod layout;
 
 pub(crate) use colors::{SyntaxColors, TokenColors};
 use lux_core::buffer::Buffer;
 use lux_core::folding::FoldState;
 use lux_core::multicursor::MultiCursor;
-use lux_ui::minimap::{LineEdit, Minimap, MinimapFrame, MinimapSample};
+use lux_ui::minimap::{
+    LineEdit, Minimap, MinimapWindowFrame, MinimapWindowModel, MinimapWindowSample,
+};
+#[cfg(test)]
+use lux_ui::minimap::{MinimapFrame, MinimapSample};
+#[cfg(test)]
 use std::ops::Range;
 
 pub(crate) const MINIMAP_WIDTH: f32 = 80.0;
@@ -18,12 +24,20 @@ pub(crate) struct MinimapState {
     pub(crate) inner: Minimap,
     pub(crate) width: f32,
     pub(crate) edit: Option<LineEdit>,
+    #[cfg(test)]
     pub(crate) model: lux_ui::minimap::MinimapModel,
     /// One cache per split group after the first, so groups showing
     /// different files do not rebuild each other's bars every frame.
+    #[cfg(test)]
     pub(crate) group_models: Vec<lux_ui::minimap::MinimapModel>,
+    /// Sliding-window stroke cache for group 0.
+    pub(crate) window_model: MinimapWindowModel,
+    /// Sliding-window stroke caches for split groups after the first.
+    pub(crate) group_window_models: Vec<MinimapWindowModel>,
     /// While the viewport box is held: the pointer's offset below its top.
     pub(crate) drag: Option<f32>,
+    /// Whether the pointer is currently over any minimap strip.
+    pub(crate) hovered: bool,
 }
 
 impl Default for MinimapState {
@@ -32,9 +46,14 @@ impl Default for MinimapState {
             inner: Minimap::new(),
             width: MINIMAP_WIDTH,
             edit: None,
+            #[cfg(test)]
             model: lux_ui::minimap::MinimapModel::default(),
+            #[cfg(test)]
             group_models: Vec::new(),
+            window_model: MinimapWindowModel::default(),
+            group_window_models: Vec::new(),
             drag: None,
+            hovered: false,
         }
     }
 }
@@ -47,6 +66,10 @@ impl MinimapState {
 
     pub(crate) fn toggle(&mut self) {
         self.inner.toggle();
+        if !self.inner.enabled {
+            self.drag = None;
+            self.hovered = false;
+        }
     }
 
     pub(crate) fn is_enabled(&self) -> bool {
@@ -63,11 +86,14 @@ impl MinimapState {
         before: u64,
         after: u64,
     ) {
-        self.edit = (cursors.count() == 1 && !text.contains('\n')).then(|| LineEdit {
-            line: cursors.primary().head.line,
-            before,
-            after,
-        });
+        self.edit =
+            (cursors.count() == 1 && !text.contains('\n') && !text.contains('\r')).then(|| {
+                LineEdit {
+                    line: cursors.primary().head.line,
+                    before,
+                    after,
+                }
+            });
     }
 
     /// The minimap frame for `buffer` in tab `document`, reusing cached bars
@@ -91,6 +117,7 @@ impl MinimapState {
     /// The frame for split group `group`, from that group's own cache. The
     /// pending one-line edit is offered to every group; call
     /// [`Self::end_frame`] once all groups are painted.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn group_frame(
         &mut self,
@@ -121,6 +148,45 @@ impl MinimapState {
                 buffer,
                 visible,
                 available_rows,
+                folds,
+                colors,
+            },
+        )
+    }
+
+    /// Sliding-window 1:1 frame for split group `group`, from that group's own
+    /// cache. Call [`Self::end_frame`] once all groups are painted.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn group_window_frame(
+        &mut self,
+        group: usize,
+        document: u64,
+        buffer: &Buffer,
+        first_visual_line: usize,
+        row_count: usize,
+        folds: Option<&FoldState>,
+        colors: Option<&dyn lux_ui::minimap::LineColors>,
+    ) -> Option<MinimapWindowFrame> {
+        let edit = self.edit;
+        let model = match group.checked_sub(1) {
+            None => &mut self.window_model,
+            Some(extra) => {
+                if self.group_window_models.len() <= extra {
+                    self.group_window_models
+                        .resize_with(extra + 1, Default::default);
+                }
+                &mut self.group_window_models[extra]
+            }
+        };
+        model.frame(
+            &self.inner,
+            MinimapWindowSample {
+                revision: buffer.revision(),
+                document,
+                edit,
+                buffer,
+                first_visual_line,
+                row_count,
                 folds,
                 colors,
             },

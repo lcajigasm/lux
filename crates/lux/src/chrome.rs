@@ -167,8 +167,12 @@ pub(crate) fn handle_mouse_click_on_chrome(
         }
     }
 
-    // Minimap click hit-testing
-    if button == MouseButton::Left && crate::minimap::drag::press(app, mouse_x, mouse_y) {
+    // Minimap click hit-testing: consume all buttons inside the minimap so
+    // right/middle clicks never fall through to the editor behind it.
+    if crate::minimap::drag::contains(app, mouse_x, mouse_y) {
+        if button == MouseButton::Left {
+            crate::minimap::drag::press(app, mouse_x, mouse_y);
+        }
         return true;
     }
 

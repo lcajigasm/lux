@@ -63,6 +63,18 @@ pub(crate) fn sync(app: &mut App) {
         drag_sidebar(app);
     }
     crate::minimap::drag::update(app);
+    let minimap_hovered = app.mouse.placed
+        && crate::minimap::drag::contains(
+            app,
+            app.mouse.position.x as f32,
+            app.mouse.position.y as f32,
+        );
+    if minimap_hovered != app.ui.minimap.hovered {
+        app.ui.minimap.hovered = minimap_hovered;
+        if let Some(gpu) = &app.gpu_window {
+            gpu.window.request_redraw();
+        }
+    }
     let shape = if !app.mouse.placed {
         CursorShape::Arrow
     } else if sidebar_resizing(app) {
@@ -85,6 +97,12 @@ pub(crate) fn leave(app: &mut App) {
     }
     // The button may come up outside the window, where no release arrives.
     crate::minimap::drag::release(app);
+    if app.ui.minimap.hovered {
+        app.ui.minimap.hovered = false;
+        if let Some(gpu) = &app.gpu_window {
+            gpu.window.request_redraw();
+        }
+    }
     if let Some(sidebar) = &mut app.ui.sidebar {
         sidebar.resizing = false;
     }
