@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Packages Lux as a native macOS Application Bundle (.app) and Disk Image (.dmg).
-# With MACOS_SIGN_IDENTITY set (the release workflows set it) both Lux.app
-# and the disk image are signed with that Developer ID, notarized with Apple,
-# and stapled (needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID).
-# Without it the bundle is ad-hoc signed, for local runs.
+# With MACOS_SIGN_IDENTITY set (the release workflows set it alongside
+# LUX_REQUIRE_SIGNING=1) both Lux.app and the disk image are signed with that
+# Developer ID, notarized with Apple, stapled, and verified against Gatekeeper
+# (needs APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID).
+# Without LUX_REQUIRE_SIGNING=1 and MACOS_SIGN_IDENTITY, the bundle is ad-hoc
+# signed, for local development runs only.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -14,6 +16,25 @@ dmg_name="${2:-Lux.dmg}"
 app_name="Lux.app"
 
 echo "=== Lux macOS Packaging ==="
+
+require_signing="${LUX_REQUIRE_SIGNING:-0}"
+if [[ "$require_signing" == "1" || -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  for var in MACOS_SIGN_IDENTITY APPLE_API_KEY_PATH APPLE_API_KEY_ID APPLE_API_ISSUER_ID; do
+    if [[ -z "${!var:-}" ]]; then
+      echo "Error: $var must be set when signing/notarizing macOS releases." >&2
+      exit 1
+    fi
+  done
+  if [[ ! -s "$APPLE_API_KEY_PATH" ]]; then
+    echo "Error: APPLE_API_KEY_PATH does not point to a non-empty key file: $APPLE_API_KEY_PATH" >&2
+    exit 1
+  fi
+  if ! security find-identity -v -p codesigning ${MACOS_SIGN_KEYCHAIN:+"$MACOS_SIGN_KEYCHAIN"} \
+      | grep -Fq "$MACOS_SIGN_IDENTITY"; then
+    echo "Error: valid codesigning identity '$MACOS_SIGN_IDENTITY' not found in keychain." >&2
+    exit 1
+  fi
+fi
 
 version="${LUX_VERSION:-}"
 if [[ -z "$version" ]]; then
@@ -54,6 +75,10 @@ elif have_target_std aarch64-apple-darwin && have_target_std x86_64-apple-darwin
   lipo -info target/universal/lux
   bin="target/universal/lux"
 else
+  if [[ "$require_signing" == "1" ]]; then
+    echo "Error: release packaging requires both aarch64-apple-darwin and x86_64-apple-darwin targets." >&2
+    exit 1
+  fi
   echo "--> Single architecture release build for host $(uname -m)..."
   cargo build -p lux --release --locked
   bin="target/release/lux"
@@ -106,8 +131,9 @@ if [[ -z "${LUX_BIN:-}" ]]; then
   df -h /
 fi
 
-sed "s/<string>1.0.0<\\/string>/<string>${version}<\\/string>/g" \
-  packaging/macos/Info.plist > "$app_path/Contents/Info.plist"
+cp packaging/macos/Info.plist "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${version}" "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version}" "$app_path/Contents/Info.plist"
 cp "$icns_file" "$app_path/Contents/Resources/lux.icns"
 cp "$classic_file" "$app_path/Contents/Resources/lux-classic.icns"
 # Bundled fonts and their OFL licenses (ADR 0020).
@@ -134,10 +160,36 @@ cleanup_dmg() {
 }
 trap cleanup_dmg EXIT
 
+notarize_and_check() {
+  local artifact="$1"
+  local output status sub_id
+  echo "--> Submitting $artifact to Apple notary service..."
+  output="$(xcrun notarytool submit "$artifact" --wait --output-format json \
+    --key "$APPLE_API_KEY_PATH" \
+    --key-id "$APPLE_API_KEY_ID" \
+    --issuer "$APPLE_API_ISSUER_ID")"
+  echo "$output"
+  status="$(printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status", ""))')"
+  sub_id="$(printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))')"
+  if [[ "$status" != "Accepted" ]]; then
+    echo "Error: Apple notarization failed for $artifact (status=${status:-unknown}, id=${sub_id:-unknown})" >&2
+    if [[ -n "$sub_id" ]]; then
+      xcrun notarytool log "$sub_id" \
+        --key "$APPLE_API_KEY_PATH" \
+        --key-id "$APPLE_API_KEY_ID" \
+        --issuer "$APPLE_API_ISSUER_ID" >&2 || true
+    fi
+    exit 1
+  fi
+}
+
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   echo "--> Signing with $MACOS_SIGN_IDENTITY (hardened runtime)..."
   sign=(codesign --force --options runtime --timestamp
     --entitlements packaging/macos/entitlements.plist --sign "$MACOS_SIGN_IDENTITY")
+  if [[ -n "${MACOS_SIGN_KEYCHAIN:-}" ]]; then
+    sign+=(--keychain "$MACOS_SIGN_KEYCHAIN")
+  fi
   # The CLI copy is a second executable: it is signed before the bundle
   # that seals it.
   "${sign[@]}" "$app_path/Contents/SharedSupport/bin/lux"
@@ -152,19 +204,20 @@ if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   rm -f "$app_zip"
   echo "--> Zipping $app_path for Apple notarization..."
   ditto -c -k --keepParent "$app_path" "$app_zip"
-  echo "--> Notarizing $app_path..."
-  xcrun notarytool submit "$app_zip" --wait \
-    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+  notarize_and_check "$app_zip"
   rm -f "$app_zip"
   app_zip=""
   echo "--> Stapling and verifying $app_path..."
   xcrun stapler staple "$app_path"
   xcrun stapler validate "$app_path"
-  if command -v syspolicy_check >/dev/null 2>&1; then
+  if [[ "$require_signing" == "1" ]]; then
+    syspolicy_check distribution "$app_path"
+  elif command -v syspolicy_check >/dev/null 2>&1; then
     syspolicy_check distribution "$app_path"
   fi
 else
-  # Local builds. Gatekeeper warns about this one.
+  # Local builds only. Release workflows set LUX_REQUIRE_SIGNING=1 and never
+  # reach this branch.
   echo "--> Applying ad-hoc codesign (no Developer ID)..."
   codesign --force --deep --sign - "$app_path"
 fi
@@ -191,7 +244,7 @@ detach_volume() {
 }
 detach_volume "Lux"
 
-cp -R "$app_path" "$staging_dir/$app_name"
+ditto "$app_path" "$staging_dir/$app_name"
 ln -s /Applications "$staging_dir/Applications"
 
 # Include documentation in disk image
@@ -233,7 +286,9 @@ if [[ -z "$mounted" || ! -d "$mounted" ]]; then
   echo "$mount_output" >&2
   exit 1
 fi
-cp -R "$staging_dir/." "$mounted/"
+ditto "$staging_dir/$app_name" "$mounted/$app_name"
+ln -s /Applications "$mounted/Applications"
+cp -R "$staging_dir/Documentation" "$mounted/Documentation"
 # The staged tree is now inside the image. Drop it before compress.
 rm -rf "$staging_dir"
 hdiutil detach "$mounted"
@@ -246,17 +301,24 @@ raw_path=""
 
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
   echo "--> Signing and notarizing $dmg_path..."
-  codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg_path"
-  # Apple checks the image and the bundle inside it. stapler fails when the
-  # notary did not accept them, so a rejected image is never published.
-  xcrun notarytool submit "$dmg_path" --wait \
-    --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+  dmg_sign=(codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY")
+  if [[ -n "${MACOS_SIGN_KEYCHAIN:-}" ]]; then
+    dmg_sign+=(--keychain "$MACOS_SIGN_KEYCHAIN")
+  fi
+  "${dmg_sign[@]}" "$dmg_path"
+  # Apple checks the image and the bundle inside it. Both explicit JSON status
+  # validation and stapler validation must succeed before the image can ship.
+  notarize_and_check "$dmg_path"
   xcrun stapler staple "$dmg_path"
   xcrun stapler validate "$dmg_path"
 fi
 
-# 5. Verify DMG mountability and contents
-echo "--> Verifying DMG mounting and integrity..."
+# 5. Verify DMG mountability, contents, and (when signed) full Gatekeeper readiness
+if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+  "$root/scripts/verify-macos-dmg.sh" "$dmg_path" "$version"
+fi
+
+echo "--> Verifying DMG mounting and bundled payload..."
 mount_output="$(hdiutil attach -nobrowse -readonly "$dmg_path")"
 mounted="$(echo "$mount_output" | grep -o '/Volumes/[^	]*' | head -n 1)"
 
@@ -274,15 +336,6 @@ fi
 if [[ ! -L "$mounted/Applications" ]]; then
   echo "Error: /Applications symlink missing inside mounted DMG!" >&2
   exit 1
-fi
-
-if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
-  echo "--> Verifying signature and notarization ticket inside mounted DMG..."
-  codesign --verify --strict --deep "$mounted/$app_name"
-  xcrun stapler validate "$mounted/$app_name"
-  if command -v syspolicy_check >/dev/null 2>&1; then
-    syspolicy_check distribution "$mounted/$app_name"
-  fi
 fi
 
 echo "--> Verifying mounted binary execution..."
