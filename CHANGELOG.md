@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.4 — 2026-12-09
+
+### Fixed
+
+- Only one modal (command palette, Goto Anything, pickers, project find, About)
+  is open at a time; opening another closes the first and rolls back a
+  transient theme preview.
+- Space, Delete, Left/Right and Cmd+Left/Right now edit the focused query field
+  instead of reaching the buffer underneath; overlay inputs paint the caret and
+  selection, and edits re-run the active search or picker.
+- Clicks, hover, wheel and cursor shape no longer reach the editor, tab strip or
+  sidebar sash while a modal or the settings panel is open.
+- Tab and sidebar context menus stay inside the window, paint above the
+  sidebar, gutter and editor, and dismiss when the window loses focus.
+- The status bar drops right-aligned items that no longer fit instead of
+  overlapping the left ones (#200).
+
 ## 1.8.3 — 2026-12-09
 
 ### Fixed
