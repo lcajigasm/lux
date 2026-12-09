@@ -64,6 +64,8 @@ pub(crate) fn sync(app: &mut App) {
     }
     crate::minimap::drag::update(app);
     let minimap_hovered = app.mouse.placed
+        && !crate::modal::is_any_modal_open(app)
+        && app.ui.settings.panel.is_none()
         && crate::minimap::drag::contains(
             app,
             app.mouse.position.x as f32,
@@ -114,12 +116,16 @@ pub(crate) fn leave(app: &mut App) {
 /// Starts a sidebar-edge drag. Returns true when this press is that edge,
 /// so the click does not also land on a tree row.
 pub(crate) fn press(app: &mut App, button: MouseButton) -> bool {
-    if button != MouseButton::Left || !app.mouse.placed {
+    if button != MouseButton::Left
+        || !app.mouse.placed
+        || crate::modal::is_any_modal_open(app)
+        || app.ui.settings.panel.is_some()
+    {
         return false;
     }
     let x = app.mouse.position.x as f32;
     let y = app.mouse.position.y as f32;
-    if !sash_hit(app, x, y) {
+    if over_menu(app, x, y) || !sash_hit(app, x, y) {
         return false;
     }
     if let Some(sidebar) = &mut app.ui.sidebar {
@@ -197,7 +203,10 @@ fn overlay(app: &App, x: f32, y: f32) -> Option<CursorShape> {
             return Some(CursorShape::Arrow);
         }
     }
-    if over_menu(app, x, y) {
+    if over_menu(app, x, y)
+        || crate::modal::is_any_modal_open(app)
+        || app.ui.settings.panel.is_some()
+    {
         return Some(CursorShape::Arrow);
     }
     None

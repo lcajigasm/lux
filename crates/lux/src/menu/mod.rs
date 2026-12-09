@@ -163,6 +163,7 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             app.open_about_dialog();
         }
         MenuAction::Preferences => {
+            crate::modal::dismiss_all_modals(app);
             app.ui.settings.open_settings_ui();
         }
         MenuAction::SelectColorTheme => {

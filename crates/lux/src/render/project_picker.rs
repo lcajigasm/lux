@@ -74,7 +74,7 @@ pub(crate) fn render_project_picker(
     paint_overlay(
         &frame,
         "Switch project…",
-        picker.query.as_str(),
+        &picker.query,
         &items,
         picker.selected,
         picker.selected as f32,

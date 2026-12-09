@@ -38,11 +38,40 @@ pub(crate) struct OverlayItem<'a> {
     pub checked: bool,
 }
 
+/// Query text plus caret/selection state for the overlay input box.
+#[derive(Clone, Copy)]
+pub(crate) struct QueryInput<'a> {
+    pub text: &'a str,
+    pub caret: usize,
+    pub selection: (usize, usize),
+}
+
+impl<'a> From<&'a str> for QueryInput<'a> {
+    fn from(text: &'a str) -> Self {
+        let len = text.chars().count();
+        Self {
+            text,
+            caret: len,
+            selection: (len, len),
+        }
+    }
+}
+
+impl<'a> From<&'a crate::field::QueryField> for QueryInput<'a> {
+    fn from(field: &'a crate::field::QueryField) -> Self {
+        Self {
+            text: field.as_str(),
+            caret: field.caret(),
+            selection: field.selection(),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_overlay(
+pub(crate) fn paint_overlay<'a>(
     frame: &ListFrame,
     placeholder: &str,
-    query: &str,
+    query: impl Into<QueryInput<'a>>,
     items: &[OverlayItem<'_>],
     selected: usize,
     visual: f32,
@@ -58,6 +87,8 @@ pub(crate) fn paint_overlay(
     quads: &mut Vec<QuadInstance>,
     glyphs: &mut Vec<GlyphInstance>,
 ) {
+    let query_input = query.into();
+    let query = query_input.text;
     let _overlay = overlay_text();
     let colors = overlay_colors(theme);
     let top = frame.top + open_offset;
@@ -127,6 +158,26 @@ pub(crate) fn paint_overlay(
             hit_bold: false,
         };
         let room = (frame.left + frame.width - TEXT_INSET_PT * scale - text_x).max(0.0);
+        let (sel_start, sel_end) = query_input.selection;
+        if !query.is_empty() && sel_start != sel_end {
+            let before: String = query.chars().take(sel_start).collect();
+            let selected_text: String = query
+                .chars()
+                .skip(sel_start)
+                .take(sel_end - sel_start)
+                .collect();
+            let sx = text_x + pen.width(&before, font_size).min(room);
+            let sw = pen
+                .width(&selected_text, font_size)
+                .min((text_x + room - sx).max(0.0));
+            if sw > 0.0 {
+                let accent = super::paint::color(theme.accent);
+                quads.push(QuadInstance::solid(
+                    [sx, input_y, sw, font_size],
+                    super::paint::faded([accent[0], accent[1], accent[2], 0.30]),
+                ));
+            }
+        }
         pen.line(
             display,
             &[],
@@ -138,7 +189,8 @@ pub(crate) fn paint_overlay(
             plain,
         );
         if !query.is_empty() {
-            let caret_x = text_x + pen.width(query, font_size).min(room);
+            let prefix: String = query.chars().take(query_input.caret).collect();
+            let caret_x = text_x + pen.width(&prefix, font_size).min(room);
             quads.push(QuadInstance::solid(
                 [caret_x + 2.0 * stroke, input_y, 2.0 * stroke, font_size],
                 super::paint::faded(super::paint::color(theme.accent)),

@@ -263,16 +263,25 @@ pub(crate) fn handle_sidebar_click(
         }
         drag::Hit::Header => {
             if button == lux_platform::MouseButton::Right
-                && let Some(sidebar) = app.ui.sidebar.as_mut()
-                && let Some(root) = sidebar.tree.as_ref().map(|tree| tree.root())
+                && let Some(root) = app
+                    .ui
+                    .sidebar
+                    .as_ref()
+                    .and_then(|s| s.tree.as_ref().map(|tree| tree.root()))
             {
-                sidebar.context_menu = Some(menu::SidebarContextMenu::close_folder(
+                crate::modal::dismiss_context_menus(app);
+                let (win_w, win_h) = app.window_extent();
+                let mut menu = menu::SidebarContextMenu::close_folder(
                     root,
                     0,
                     mouse_x,
                     mouse_y,
                     app.scale_factor,
-                ));
+                );
+                menu.clamp_to_window(win_w, win_h);
+                if let Some(sidebar) = app.ui.sidebar.as_mut() {
+                    sidebar.context_menu = Some(menu);
+                }
                 app.scheduler.invalidate_all();
             }
             true
@@ -285,27 +294,31 @@ pub(crate) fn handle_sidebar_click(
             title,
         } => match button {
             lux_platform::MouseButton::Right => {
+                crate::modal::dismiss_context_menus(app);
+                let (win_w, win_h) = app.window_extent();
+                let mut menu = if title {
+                    menu::SidebarContextMenu::close_folder(
+                        id,
+                        root,
+                        mouse_x,
+                        mouse_y,
+                        app.scale_factor,
+                    )
+                } else {
+                    menu::SidebarContextMenu::new(
+                        id,
+                        kind == NodeKind::Directory,
+                        mouse_x,
+                        mouse_y,
+                        app.scale_factor,
+                    )
+                    .in_root(root)
+                };
+                menu.clamp_to_window(win_w, win_h);
                 if let Some(sidebar) = app.ui.sidebar.as_mut() {
                     sidebar.selected_node = Some(id);
                     sidebar.drag = None;
-                    sidebar.context_menu = Some(if title {
-                        menu::SidebarContextMenu::close_folder(
-                            id,
-                            root,
-                            mouse_x,
-                            mouse_y,
-                            app.scale_factor,
-                        )
-                    } else {
-                        menu::SidebarContextMenu::new(
-                            id,
-                            kind == NodeKind::Directory,
-                            mouse_x,
-                            mouse_y,
-                            app.scale_factor,
-                        )
-                        .in_root(root)
-                    });
+                    sidebar.context_menu = Some(menu);
                 }
                 app.scheduler.invalidate_all();
                 true
@@ -406,26 +419,38 @@ pub(crate) fn handle_sidebar_key(
         lux_platform::Key::Named(lux_platform::NamedKey::ArrowDown) => {
             let next = if sidebar.selected_node.is_none() {
                 0
-            } else if current_idx + 1 < rows.len() {
-                current_idx + 1
             } else {
-                return false;
+                (current_idx + 1).min(rows.len() - 1)
             };
             sidebar.selected_node = Some(rows[next].id);
+            let scale = app.scale_factor;
+            let row_h = SIDEBAR_ROW_HEIGHT * scale;
+            let header = SIDEBAR_HEADER_HEIGHT * scale;
+            let view_h =
+                (app.window_extent().1 - app.tab_bar_height() - app.status_bar_height()).max(row_h);
+            let list_view = (view_h - header).max(row_h);
+            let y = next as f32 * row_h;
+            if let Some(sidebar) = app.ui.sidebar.as_mut()
+                && y + row_h > sidebar.scroll_y + list_view
+            {
+                sidebar.scroll_y = y + row_h - list_view;
+            }
             app.scheduler.invalidate_all();
             return true;
         }
         lux_platform::Key::Named(lux_platform::NamedKey::ArrowUp) => {
-            if sidebar.selected_node.is_none() {
-                sidebar.selected_node = Some(rows[0].id);
-                app.scheduler.invalidate_all();
-                return true;
+            let prev = if sidebar.selected_node.is_none() {
+                0
+            } else {
+                current_idx.saturating_sub(1)
+            };
+            sidebar.selected_node = Some(rows[prev].id);
+            let y = prev as f32 * SIDEBAR_ROW_HEIGHT * app.scale_factor;
+            if y < sidebar.scroll_y {
+                sidebar.scroll_y = y;
             }
-            if current_idx > 0 {
-                sidebar.selected_node = Some(rows[current_idx - 1].id);
-                app.scheduler.invalidate_all();
-                return true;
-            }
+            app.scheduler.invalidate_all();
+            return true;
         }
         lux_platform::Key::Named(lux_platform::NamedKey::Enter) => {
             let row = &rows[current_idx];

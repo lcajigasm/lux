@@ -22,16 +22,24 @@ pub(crate) fn handle_search_click(app: &mut crate::app::App, mouse_x: f32, mouse
     if rect_contains(layout.find_input_rect, mouse_x, mouse_y) {
         if let Some(s) = app.ui.search_bar.as_mut() {
             s.focused_field = SearchField::Find;
-            app.scheduler.invalidate_all();
         }
+        app.chrome
+            .focus
+            .set_focus(lux_ui::focus::FocusTarget::Search);
+        crate::focus::sync_surface_focus(app, lux_ui::focus::FocusTarget::Search);
+        app.scheduler.invalidate_all();
         return true;
     }
 
     if replace_mode && rect_contains(layout.replace_input_rect, mouse_x, mouse_y) {
         if let Some(s) = app.ui.search_bar.as_mut() {
             s.focused_field = SearchField::Replace;
-            app.scheduler.invalidate_all();
         }
+        app.chrome
+            .focus
+            .set_focus(lux_ui::focus::FocusTarget::Search);
+        crate::focus::sync_surface_focus(app, lux_ui::focus::FocusTarget::Search);
+        app.scheduler.invalidate_all();
         return true;
     }
 

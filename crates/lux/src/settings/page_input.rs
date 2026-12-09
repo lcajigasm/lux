@@ -46,8 +46,20 @@ pub(crate) fn handle_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEv
             nudge_selected(app, false);
             true
         }
-        Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Space) => {
+        Key::Named(NamedKey::Enter) => {
             activate_selected(app, ctx);
+            true
+        }
+        Key::Named(NamedKey::Space) => {
+            let searching = settings
+                .panel
+                .as_ref()
+                .is_some_and(|panel| !panel.query.is_empty());
+            if searching {
+                edit_query(app, Some(" ".to_string()));
+            } else {
+                activate_selected(app, ctx);
+            }
             true
         }
         Key::Named(NamedKey::Backspace) => {

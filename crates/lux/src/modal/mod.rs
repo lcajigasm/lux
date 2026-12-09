@@ -11,6 +11,8 @@ mod search;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_regression_tests;
 
 pub(crate) fn is_any_modal_open(app: &App) -> bool {
     app.ui.command_palette.is_some()
@@ -24,6 +26,70 @@ pub(crate) fn is_any_modal_open(app: &App) -> bool {
         || app.ui.project.picker.is_some()
         || app.ui.project_search.is_some()
         || app.ui.dialogs.about.is_some()
+}
+
+/// Closes all open context menus (`buffer`, `tab`, `sidebar`).
+pub(crate) fn dismiss_context_menus(app: &mut App) -> bool {
+    let mut changed = false;
+    if app.mouse.context_menu.take().is_some() {
+        changed = true;
+    }
+    if app.documents.tab_context_menu.take().is_some() {
+        changed = true;
+    }
+    if let Some(sidebar) = app.ui.sidebar.as_mut()
+        && sidebar.context_menu.take().is_some()
+    {
+        changed = true;
+    }
+    changed
+}
+
+/// Cleanly closes every open floating modal, picker, and context menu,
+/// rolling back any transient live preview (Goto Anything snapshot or
+/// Theme Picker preview). Guarantees at most one modal is active at a time.
+pub(crate) fn dismiss_all_modals(app: &mut App) -> bool {
+    let mut changed = dismiss_context_menus(app);
+    if app.ui.command_palette.take().is_some() {
+        changed = true;
+    }
+    if crate::goto::close(app) {
+        changed = true;
+    }
+    if app.ui.git.branch_picker.take().is_some() {
+        changed = true;
+    }
+    if app.ui.language_picker.take().is_some() {
+        changed = true;
+    }
+    if app.documents.strip.list.take().is_some() {
+        changed = true;
+    }
+    if let Some(picker) = app.ui.theme_picker.take() {
+        app.set_theme(picker.original_theme_name);
+        changed = true;
+    }
+    if app.ui.snippets.picker.take().is_some() {
+        changed = true;
+    }
+    if app.ui.build.picker.take().is_some() {
+        changed = true;
+    }
+    if app.ui.project.picker.take().is_some() {
+        changed = true;
+    }
+    if app.ui.project_search.take().is_some() {
+        changed = true;
+    }
+    if app.ui.dialogs.about.take().is_some() {
+        changed = true;
+    }
+    if let Some(sidebar) = app.ui.sidebar.as_mut()
+        && sidebar.inline_input.take().is_some()
+    {
+        changed = true;
+    }
+    changed
 }
 
 pub(crate) fn modal_viewport_width(app: &App) -> f32 {
@@ -171,6 +237,7 @@ pub(crate) fn handle_modal_hover(app: &mut App, mouse_x: f32, mouse_y: f32) -> b
     crate::about::hover_about(app, mouse_x, mouse_y)
         || palette_goto::hover_command_palette(app, mouse_x, mouse_y)
         || palette_goto::hover_goto_anything(app, mouse_x, mouse_y)
+        || pickers::hover_branch_picker(app, mouse_x, mouse_y)
         || pickers::hover_language_picker(app, mouse_x, mouse_y)
         || crate::tab_strip::list::hover(app, mouse_x, mouse_y)
         || pickers::hover_theme_picker(app, mouse_x, mouse_y)

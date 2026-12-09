@@ -38,6 +38,7 @@ impl App {
     }
 
     pub(crate) fn open_command_palette(&mut self, query: &str) {
+        crate::modal::dismiss_all_modals(self);
         let mut state = crate::palette::CommandPaletteState::new();
         state.registry.import_usage(
             self.ui.settings.palette_uses.clone(),
@@ -67,9 +68,10 @@ impl App {
     }
 
     pub(crate) fn open_goto_anything(&mut self, initial_query: &str) {
-        // A panel already open is closed first, so the new one starts from
-        // the tab it was opened from, never from a transient tab.
-        crate::goto::close(self);
+        // Any open modal (including an earlier Goto Anything) is closed
+        // first, so the new one starts from the real tab, never a transient
+        // preview, and two modals can never overlap.
+        crate::modal::dismiss_all_modals(self);
         let mut state = crate::goto::GotoState::new(self);
         state.query = crate::field::QueryField::from_text(initial_query);
         state.refresh_results(self);
@@ -82,7 +84,7 @@ impl App {
     }
 
     pub(crate) fn open_goto_project_symbols(&mut self) {
-        crate::goto::close(self);
+        crate::modal::dismiss_all_modals(self);
         crate::goto::symbols::index_open_documents(self);
         let mut state = crate::goto::GotoState::new_project_symbols(self);
         state.refresh_results(self);
@@ -143,11 +145,18 @@ impl App {
     }
 
     pub(crate) fn open_about_dialog(&mut self) {
+        crate::modal::dismiss_all_modals(self);
         self.ui.dialogs.about = Some(crate::about::AboutDialogState::new());
         self.scheduler.invalidate_all();
         if let Some(gpu) = &self.gpu_window {
             gpu.window.request_redraw();
         }
+    }
+
+    pub(crate) fn open_language_picker(&mut self) {
+        crate::modal::dismiss_all_modals(self);
+        self.ui.language_picker = Some(crate::language_picker::LanguagePickerState::new());
+        self.scheduler.invalidate_all();
     }
 
     pub(crate) fn toggle_sidebar(&mut self) {

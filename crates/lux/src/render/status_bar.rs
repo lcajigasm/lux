@@ -161,105 +161,121 @@ pub(crate) fn render_status_bar(
     }
 
     // 3. Right items: Language, EOL, Encoding, Indent (with subtle dividers).
+    // Stop painting right-aligned items when a narrow window would collide
+    // with the left items.
     let mut right_cursor = window_width - STATUS_BAR_PADDING * scale_factor;
 
     let lang_w = ui.measure(&status.language.label, status_font);
     let lang_x = right_cursor - lang_w;
-    ui.draw_in_band(
-        &status.language.label,
-        status_font,
-        lang_x,
-        bar_y,
-        bar_height,
-        foreground,
-    );
-    layout.language_rect = Rect {
-        x: lang_x - 4.0 * scale_factor,
-        y: bar_y,
-        width: lang_w + 8.0 * scale_factor,
-        height: bar_height,
-    };
-    right_cursor = lang_x - spacing;
-    push_divider(
-        quad_instances,
-        right_cursor + spacing * 0.5,
-        bar_y,
-        bar_height,
-        stroke,
-        scale_factor,
-        divider_color,
-    );
+    if lang_x > left_x {
+        ui.draw_in_band(
+            &status.language.label,
+            status_font,
+            lang_x,
+            bar_y,
+            bar_height,
+            foreground,
+        );
+        layout.language_rect = Rect {
+            x: lang_x - 4.0 * scale_factor,
+            y: bar_y,
+            width: lang_w + 8.0 * scale_factor,
+            height: bar_height,
+        };
+        right_cursor = lang_x - spacing;
+    } else {
+        return layout;
+    }
 
     let eol_w = ui.measure(&status.eol.label, status_font);
     let eol_x = right_cursor - eol_w;
-    ui.draw_in_band(
-        &status.eol.label,
-        status_font,
-        eol_x,
-        bar_y,
-        bar_height,
-        subtle,
-    );
-    layout.eol_rect = Rect {
-        x: eol_x - 4.0 * scale_factor,
-        y: bar_y,
-        width: eol_w + 8.0 * scale_factor,
-        height: bar_height,
-    };
-    right_cursor = eol_x - spacing;
-    push_divider(
-        quad_instances,
-        right_cursor + spacing * 0.5,
-        bar_y,
-        bar_height,
-        stroke,
-        scale_factor,
-        divider_color,
-    );
+    if eol_x > left_x {
+        push_divider(
+            quad_instances,
+            right_cursor + spacing * 0.5,
+            bar_y,
+            bar_height,
+            stroke,
+            scale_factor,
+            divider_color,
+        );
+        ui.draw_in_band(
+            &status.eol.label,
+            status_font,
+            eol_x,
+            bar_y,
+            bar_height,
+            subtle,
+        );
+        layout.eol_rect = Rect {
+            x: eol_x - 4.0 * scale_factor,
+            y: bar_y,
+            width: eol_w + 8.0 * scale_factor,
+            height: bar_height,
+        };
+        right_cursor = eol_x - spacing;
+    } else {
+        return layout;
+    }
 
     let enc_w = ui.measure(&status.encoding.label, status_font);
     let enc_x = right_cursor - enc_w;
-    ui.draw_in_band(
-        &status.encoding.label,
-        status_font,
-        enc_x,
-        bar_y,
-        bar_height,
-        subtle,
-    );
-    layout.encoding_rect = Rect {
-        x: enc_x - 4.0 * scale_factor,
-        y: bar_y,
-        width: enc_w + 8.0 * scale_factor,
-        height: bar_height,
-    };
-    right_cursor = enc_x - spacing;
-    push_divider(
-        quad_instances,
-        right_cursor + spacing * 0.5,
-        bar_y,
-        bar_height,
-        stroke,
-        scale_factor,
-        divider_color,
-    );
+    if enc_x > left_x {
+        push_divider(
+            quad_instances,
+            right_cursor + spacing * 0.5,
+            bar_y,
+            bar_height,
+            stroke,
+            scale_factor,
+            divider_color,
+        );
+        ui.draw_in_band(
+            &status.encoding.label,
+            status_font,
+            enc_x,
+            bar_y,
+            bar_height,
+            subtle,
+        );
+        layout.encoding_rect = Rect {
+            x: enc_x - 4.0 * scale_factor,
+            y: bar_y,
+            width: enc_w + 8.0 * scale_factor,
+            height: bar_height,
+        };
+        right_cursor = enc_x - spacing;
+    } else {
+        return layout;
+    }
 
     let ind_w = ui.measure(&status.indent.label, status_font);
     let ind_x = right_cursor - ind_w;
-    ui.draw_in_band(
-        &status.indent.label,
-        status_font,
-        ind_x,
-        bar_y,
-        bar_height,
-        subtle,
-    );
-    layout.indent_rect = Rect {
-        x: ind_x - 4.0 * scale_factor,
-        y: bar_y,
-        width: ind_w + 8.0 * scale_factor,
-        height: bar_height,
-    };
+    if ind_x > left_x {
+        push_divider(
+            quad_instances,
+            right_cursor + spacing * 0.5,
+            bar_y,
+            bar_height,
+            stroke,
+            scale_factor,
+            divider_color,
+        );
+        ui.draw_in_band(
+            &status.indent.label,
+            status_font,
+            ind_x,
+            bar_y,
+            bar_height,
+            subtle,
+        );
+        layout.indent_rect = Rect {
+            x: ind_x - 4.0 * scale_factor,
+            y: bar_y,
+            width: ind_w + 8.0 * scale_factor,
+            height: bar_height,
+        };
+    }
 
     layout
 }

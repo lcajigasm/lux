@@ -109,6 +109,17 @@ impl SidebarContextMenu {
         }
     }
 
+    /// Keeps the menu inside the window bounds so items near the bottom or
+    /// right edge stay visible and clickable.
+    pub(crate) fn clamp_to_window(&mut self, window_w: f32, window_h: f32) {
+        if window_w > 0.0 && self.rect[0] + self.rect[2] > window_w {
+            self.rect[0] = (window_w - self.rect[2]).max(0.0);
+        }
+        if window_h > 0.0 && self.rect[1] + self.rect[3] > window_h {
+            self.rect[1] = (window_h - self.rect[3]).max(0.0);
+        }
+    }
+
     pub(crate) fn item_at(&self, mouse_x: f32, mouse_y: f32, scale: f32) -> Option<SidebarAction> {
         let [x, y, w, h] = self.rect;
         if mouse_x < x || mouse_x > x + w || mouse_y < y || mouse_y > y + h {

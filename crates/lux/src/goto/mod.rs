@@ -296,7 +296,7 @@ pub(crate) fn handle_goto_key(
     }
 }
 
-fn refresh_and_preview(app: &mut crate::app::App) {
+pub(crate) fn refresh_and_preview(app: &mut crate::app::App) {
     let (mode, query, candidates) = if let Some(goto) = &app.ui.goto_anything {
         (
             goto.mode,

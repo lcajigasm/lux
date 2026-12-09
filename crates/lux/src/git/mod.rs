@@ -132,12 +132,14 @@ pub(crate) fn head_label(repo: &lux_git::gix::Repository) -> Option<String> {
 }
 
 pub(crate) fn open_branch_picker(app: &mut App, names: Vec<String>, creating: bool) {
+    crate::modal::dismiss_all_modals(app);
     app.ui.git.branch_picker = Some(branch_picker::BranchPicker::new(names, creating));
     app.scheduler.invalidate_all();
 }
 
 /// Opens the commit-message prompt over the editor.
 pub(crate) fn open_commit_prompt(app: &mut App) {
+    crate::modal::dismiss_all_modals(app);
     app.ui.git.branch_picker = Some(branch_picker::BranchPicker::commit_prompt());
     app.scheduler.invalidate_all();
 }

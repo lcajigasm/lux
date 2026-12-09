@@ -77,7 +77,7 @@ pub(crate) fn render_goto(
     paint_overlay(
         &frame,
         placeholder,
-        goto.query.as_str(),
+        &goto.query,
         &items,
         goto.selected_index,
         goto.motion.row(goto.selected_index, now, reduced),

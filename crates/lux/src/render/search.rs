@@ -177,7 +177,7 @@ pub(crate) fn render_search_bar(
         theme,
         control,
         layout.find_input_rect,
-        (search.find_query.as_str(), "Find"),
+        (&search.find_query, "Find"),
         &counter,
         find_focused,
         bar_font,
@@ -191,7 +191,7 @@ pub(crate) fn render_search_bar(
             theme,
             control,
             layout.replace_input_rect,
-            (search.replace_text.as_str(), "Replace"),
+            (&search.replace_text, "Replace"),
             "",
             !find_focused,
             bar_font,
@@ -234,13 +234,14 @@ fn paint_field(
     theme: &lux_ui::Theme,
     fill: [f32; 4],
     rect: [f32; 4],
-    (text, placeholder): (&str, &str),
+    (field, placeholder): (&crate::field::QueryField, &str),
     note: &str,
     focused: bool,
     font_size: f32,
     stroke: f32,
     scale: f32,
 ) {
+    let text = field.as_str();
     let [x, y, w, h] = rect;
     if w <= 0.0 {
         return;
@@ -266,13 +267,33 @@ fn paint_field(
             hint_ink(theme, fill),
         );
     }
+    let (sel_start, sel_end) = field.selection();
+    if focused && sel_start != sel_end && !text.is_empty() {
+        let before: String = text.chars().take(sel_start).collect();
+        let selected: String = text
+            .chars()
+            .skip(sel_start)
+            .take(sel_end - sel_start)
+            .collect();
+        let sx = x + inset + ui.measure(&before, font_size);
+        let sw = ui
+            .measure(&selected, font_size)
+            .min((text_right - sx).max(0.0));
+        if sw > 0.0 {
+            let accent = color(theme.accent);
+            quads.push(QuadInstance::solid(
+                [sx, y + 4.0 * scale, sw, h - 8.0 * scale],
+                [accent[0], accent[1], accent[2], 0.30],
+            ));
+        }
+    }
     let start = ui.glyphs.len();
     let (shown, ink) = if text.is_empty() {
         (placeholder, hint_ink(theme, fill))
     } else {
         (text, label_ink(theme, fill))
     };
-    let width = ui.draw_in_band(shown, font_size, x + inset, y, h, ink);
+    let _width = ui.draw_in_band(shown, font_size, x + inset, y, h, ink);
     clip_glyphs(
         ui.glyphs,
         start,
@@ -282,7 +303,8 @@ fn paint_field(
         let caret_x = if text.is_empty() {
             x + inset
         } else {
-            (x + inset + width + stroke).min(text_right)
+            let prefix: String = text.chars().take(field.caret()).collect();
+            (x + inset + ui.measure(&prefix, font_size) + stroke).min(text_right)
         };
         quads.push(QuadInstance::solid(
             [caret_x, y + 4.0 * scale, 2.0 * stroke, h - 8.0 * scale],

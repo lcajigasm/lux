@@ -60,6 +60,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 |---|---|---|---|---|
 | Goto Anything (file/symbol/line/term) | ✅ | ❌ | ❌ | `phase-03-goto-anything` receipt |
 | Command palette (fuzzy, all commands) | ✅ | ❌ | ❌ | `phase-03-paleta-comandos` receipt |
+| Modal isolation: one overlay at a time, field editing (Space/Delete/←/→/⌘←/⌘→) and clicks never reach the editor underneath, context menus stay inside the window | ✅ | ❌ | ❌ | `crates/lux/src/modal/ui_regression_tests.rs` |
 | Search/replace bar (docked, live matches) | ✅ | ❌ | ❌ | `phase-03-barra-busqueda-reemplazo` receipt |
 | Tabs + interactive status bar | ✅ | ❌ | ❌ | `phase-03-pestanas-barra-estado` receipt |
 | Minimap (word-stroke, viewport, click-to-scroll) | ✅ | ❌ | ❌ | `phase-03-minimapa` receipt |

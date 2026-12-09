@@ -24,11 +24,14 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
     if is_toggle {
         app.ui.term.visible = !app.ui.term.visible;
         if app.ui.term.visible {
-            app.ui.term.focused = true;
+            app.chrome
+                .focus
+                .set_focus(lux_ui::focus::FocusTarget::Terminal);
+            crate::focus::sync_surface_focus(app, lux_ui::focus::FocusTarget::Terminal);
             let root = app.workspace_root();
             let _ = app.ui.term.ensure_session(root.as_deref());
         } else {
-            app.ui.term.focused = false;
+            crate::focus::focus_editor(app);
         }
         app.update_viewport_dimensions();
         app.scheduler.invalidate_all();
@@ -44,7 +47,7 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
 
     // 2. Escape: unfocus terminal and return to editor
     if matches!(&event.key, Key::Named(NamedKey::Escape)) {
-        app.ui.term.focused = false;
+        crate::focus::focus_editor(app);
         app.scheduler.invalidate_all();
         if let Some(gpu) = &app.gpu_window {
             gpu.window.request_redraw();
@@ -55,6 +58,7 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
     // 3. Write input to active PTY
     let bytes: Option<Vec<u8>> = match &event.key {
         Key::Named(NamedKey::Enter) => Some(vec![b'\r']),
+        Key::Named(NamedKey::Space) => Some(vec![b' ']),
         Key::Named(NamedKey::Backspace) => Some(vec![0x7f]),
         Key::Named(NamedKey::Tab) => Some(vec![b'\t']),
         Key::Named(NamedKey::ArrowUp) => Some(b"\x1b[A".to_vec()),

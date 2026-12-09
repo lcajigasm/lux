@@ -117,9 +117,16 @@ fn scroll_indexed(app: &mut App, delta: ScrollDelta, which: Which, slot: u8) -> 
             }
         }
         Which::Theme => {
-            if let Some(picker) = app.ui.theme_picker.as_mut() {
+            let candidate = app.ui.theme_picker.as_mut().and_then(|picker| {
                 let len = picker.filtered().len();
+                let before = picker.selected_index;
                 nudge(&mut picker.selected_index, len, steps);
+                (picker.selected_index != before)
+                    .then(|| picker.current_candidate())
+                    .flatten()
+            });
+            if let Some(cand) = candidate {
+                app.preview_theme(cand);
             }
         }
         Which::Snippets => {
@@ -129,9 +136,16 @@ fn scroll_indexed(app: &mut App, delta: ScrollDelta, which: Which, slot: u8) -> 
             }
         }
         Which::Goto => {
-            if let Some(goto) = app.ui.goto_anything.as_mut() {
+            let changed = if let Some(goto) = app.ui.goto_anything.as_mut() {
                 let len = goto.items.len();
+                let before = goto.selected_index;
                 nudge(&mut goto.selected_index, len, steps);
+                goto.selected_index != before
+            } else {
+                false
+            };
+            if changed {
+                crate::goto::update_live_preview(app);
             }
         }
     }
@@ -144,9 +158,11 @@ fn scroll_palette(app: &mut App, delta: ScrollDelta) -> bool {
         return false;
     }
     let steps = wheel_steps(1, delta, 16.0 * app.scale_factor.max(1.0));
+    let has_selection = !app.cursors.primary().is_empty();
     if let Some(palette) = app.ui.command_palette.as_mut() {
         let mut context = lux_ui::command_palette::Context::new();
         context.set("editorFocus", true);
+        context.set("hasSelection", has_selection);
         let len = palette.results(&context).len();
         nudge(&mut palette.selected_index, len, steps);
     }

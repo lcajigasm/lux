@@ -9,6 +9,9 @@ use lux_platform::{Clipboard, ElementState, Ime, Key, PhysicalKey};
 use crate::app::App;
 
 mod caret;
+mod sync;
+
+pub(crate) use sync::edit_focused_field_navigation;
 
 #[derive(Clone, Debug)]
 pub(crate) struct QueryField {
@@ -232,7 +235,7 @@ pub(crate) fn is_shortcut_chord(app: &App) -> bool {
     app.modifiers.meta || app.modifiers.control
 }
 
-fn command_held(app: &App) -> bool {
+pub(super) fn command_held(app: &App) -> bool {
     if cfg!(target_os = "macos") {
         app.modifiers.meta && !app.modifiers.control
     } else {
@@ -240,7 +243,7 @@ fn command_held(app: &App) -> bool {
     }
 }
 
-fn text_field(app: &mut App) -> Option<&mut QueryField> {
+pub(super) fn text_field(app: &mut App) -> Option<&mut QueryField> {
     if let Some(palette) = app.ui.command_palette.as_mut() {
         return Some(&mut palette.query);
     }
@@ -382,11 +385,18 @@ fn composing_flag(app: &App) -> bool {
     {
         return true;
     }
-    app.ui.project_search.as_ref().is_some_and(|s| {
+    if app.ui.project_search.as_ref().is_some_and(|s| {
         s.find_query.is_composing()
             || s.where_query.is_composing()
             || s.replace_query.is_composing()
-    })
+    }) {
+        return true;
+    }
+    app.ui
+        .sidebar
+        .as_ref()
+        .and_then(|s| s.inline_input.as_ref())
+        .is_some_and(|input| input.field.is_composing())
 }
 
 pub(crate) fn panel_blocks_document_ime(app: &App) -> bool {
@@ -402,7 +412,14 @@ pub(crate) fn panel_blocks_document_ime(app: &App) -> bool {
         || app.ui.search_bar.is_some()
         || app.ui.project_search.is_some()
         || app.ui.dialogs.conflict_prompt.is_some()
+        || app.ui.dialogs.about.is_some()
+        || app.ui.settings.panel.is_some()
         || app.ui.lsp.completion_popup.is_some()
+        || app
+            .ui
+            .sidebar
+            .as_ref()
+            .is_some_and(|s| s.inline_input.is_some())
 }
 
 pub(crate) fn route_ime(app: &mut App, event: &Ime) -> bool {
@@ -498,7 +515,7 @@ pub(crate) fn edit_focused_field(
     true
 }
 
-fn has_text_field(app: &App) -> bool {
+pub(super) fn has_text_field(app: &App) -> bool {
     app.ui.command_palette.is_some()
         || app.ui.git.branch_picker.is_some()
         || app.ui.language_picker.is_some()
@@ -518,12 +535,7 @@ fn has_text_field(app: &App) -> bool {
 }
 
 fn sync_search(app: &mut App) {
-    if app.ui.search_bar.is_some() {
-        let buffer = app.buffer.clone();
-        if let Some(search) = app.ui.search_bar.as_mut() {
-            search.sync_query(&buffer);
-        }
-    }
+    sync::sync_after_edit(app);
 }
 
 /// Regex / case / word / preserve-case / in-selection toggles. Only

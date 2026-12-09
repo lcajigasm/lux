@@ -418,6 +418,7 @@ pub(crate) fn execute_keymap_command(
         "zoom_reset" | "view.zoom_reset" => app.reset_font_zoom(),
         "open_settings" | "preferences.open_settings_ui" => {
             if crate::menu::claim_key(crate::menu::MenuAction::Preferences) {
+                crate::modal::dismiss_all_modals(app);
                 app.ui.settings.open_settings_ui();
                 app.scheduler.invalidate_all();
             }

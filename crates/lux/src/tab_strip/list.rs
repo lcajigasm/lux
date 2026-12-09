@@ -117,6 +117,7 @@ pub(crate) fn open(app: &mut App) {
 
 /// Opens the list of `group`'s tabs (every tab for `None`).
 pub(crate) fn open_for(app: &mut App, group: Option<usize>) {
+    crate::modal::dismiss_all_modals(app);
     let order = super::strips::order(app, group);
     let shown = super::strips::shown(app, group);
     let selected_index = order.iter().position(|t| Some(*t) == shown).unwrap_or(0);

@@ -166,6 +166,7 @@ pub(crate) fn select_match(app: &mut crate::app::App, selection: Selection) {
 }
 
 pub(crate) fn open_find(app: &mut crate::app::App, replace_mode: bool) {
+    crate::modal::dismiss_all_modals(app);
     let bar_height_before = app.search_bar_height();
     let mut initial_query = String::new();
     let mut initial_range = None;
