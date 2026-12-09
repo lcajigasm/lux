@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.3 — 2026-12-09
+
+### Fixed
+
+- Fixed the minimap hiding the first line of the file: the viewport box now
+  paints behind the minimap strokes with crisp 1 px translucent hairlines
+  instead of an opaque `strip.stroke`-tall border, and each row's strokes are
+  vertically inset inside their cell so line 0 sits clear of the top border on
+  both 1x and 2x displays (#198).
+- Guaranteed fail-closed macOS Developer ID signing, Apple notarization,
+  stapling, and Gatekeeper verification on every release (#197).
+
 ## 1.8.2 — 2026-12-08
 
 ### Fixed
