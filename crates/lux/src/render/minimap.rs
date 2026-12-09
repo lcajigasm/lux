@@ -141,8 +141,8 @@ pub(crate) fn render_minimap(
         [strip.x, strip.y, strip.stroke, strip.h],
         faint_rule(theme),
     ));
-    paint_strokes(&frame, &layout, &strip, theme, quad_instances);
     paint_viewport_box(&layout, &strip, theme, hovered, dragging, quad_instances);
+    paint_strokes(&frame, &layout, &strip, theme, quad_instances);
     paint_marks(marks, doc, &strip, theme, quad_instances);
 }
 
@@ -201,12 +201,16 @@ fn paint_strokes(
     let right = strip.x + strip.w - 4.0 * strip.stroke;
     let plain = density_bar(color(theme.foreground), color(theme.background));
     let h = (strip.row_h - strip.stroke).max(1.0);
+    // Offset each row's stroke inside its `row_h` cell (1 physical pixel on
+    // both 1x and 2x displays) so row 0 sits clear of the top viewport-box
+    // hairline and tab-bar border instead of colliding with `strip.y`.
+    let row_pad = ((strip.row_h - h) * 0.5).ceil();
     // A half-pixel radius makes the quad shader's coverage soften each
     // stroke's ends, so a word reads as a smudge of text, not a hard block.
     let radius = 0.5 * strip.stroke;
     let strip_bottom = strip.y + strip.h;
     for row in 0..frame.row_count {
-        let raw_y = strip.y + row as f32 * strip.row_h - layout.sub_row_y;
+        let raw_y = strip.y + row as f32 * strip.row_h + row_pad - layout.sub_row_y;
         let top = raw_y.max(strip.y);
         let bottom = (raw_y + h).min(strip_bottom);
         let clipped_h = bottom - top;
@@ -256,10 +260,12 @@ fn paint_viewport_box(
         band[3] = if dark { 0.13 } else { 0.10 };
     }
     quad_instances.push(QuadInstance::solid([strip.x, vy, strip.w, vh], band));
-    for edge in [vy, (vy + vh - strip.stroke).max(vy)] {
+    let edge_h = 1.0_f32;
+    let edge_color = [sel[0], sel[1], sel[2], 0.55];
+    for edge in [vy, (vy + vh - edge_h).max(vy)] {
         quad_instances.push(QuadInstance::solid(
-            [strip.x, edge, strip.w, strip.stroke],
-            sel,
+            [strip.x, edge, strip.w, edge_h],
+            edge_color,
         ));
     }
 }
@@ -425,6 +431,78 @@ mod tests {
                 })
                 .fold(0.0_f32, f32::max);
             assert!((2.0..=30.0).contains(&shift), "{name}: band shifts {shift}");
+        }
+    }
+
+    #[test]
+    fn first_line_is_visible_and_unoccluded_at_top_of_file() {
+        use super::{MinimapDoc, Placement, render_minimap};
+        use crate::minimap::MinimapState;
+        use lux_core::bookmarks::BookmarkState;
+        use lux_core::buffer::Buffer;
+        use lux_core::folding::FoldState;
+        use lux_ui::{Theme, Viewport};
+
+        for (scale, lines) in [(1.0_f32, 10), (2.0_f32, 10), (2.0_f32, 1_000)] {
+            let text: String = (0..lines)
+                .map(|i| format!("fn line_{i}() {{}}\n"))
+                .collect();
+            let buffer = Buffer::from_bytes(text.as_bytes()).unwrap();
+            let bookmarks = BookmarkState::new();
+            let folds = FoldState::new();
+            let doc = MinimapDoc {
+                id: 1,
+                buffer: &buffer,
+                colors: None,
+                bookmarks: &bookmarks,
+                folds: &folds,
+            };
+            let mut state = MinimapState::new();
+            let strip_y = 32.0 * scale;
+            let strip_h = 300.0 * scale;
+            let viewport = Viewport {
+                width: 800.0 * scale,
+                height: strip_h,
+                scroll_x: 0.0,
+                scroll_y: 0.0,
+            };
+            let place = Placement {
+                rect: [720.0 * scale, strip_y, 80.0 * scale, strip_h],
+                group: 0,
+                scale_factor: scale,
+                line_height: 20.0 * scale,
+            };
+            let mut quads = Vec::new();
+            render_minimap(
+                &mut state,
+                &doc,
+                None,
+                &viewport,
+                place,
+                &Theme::MONOKAI,
+                &mut quads,
+            );
+
+            // Row 0's strokes must exist inside the first row cell and sit
+            // clear of the 1px top viewport-box hairline at `strip_y`.
+            let row_h = crate::minimap::MINIMAP_ROW_HEIGHT * scale;
+            let row0_idx = quads
+                .iter()
+                .position(|q| {
+                    q.radius > 0.0
+                        && q.rect[1] >= strip_y + 1.0
+                        && q.rect[1] + q.rect[3] <= strip_y + row_h
+                })
+                .unwrap_or_else(|| panic!("scale={scale}, lines={lines}: missing row 0 stroke"));
+
+            // No full-width viewport-box quad may be painted after row 0.
+            let full_width_after = quads[row0_idx + 1..]
+                .iter()
+                .any(|q| q.rect[0] == place.rect[0] && q.rect[2] == place.rect[2]);
+            assert!(
+                !full_width_after,
+                "scale={scale}, lines={lines}: viewport box painted over row 0"
+            );
         }
     }
 }
