@@ -214,6 +214,7 @@ impl App {
     }
 
     pub(crate) fn open_theme_picker(&mut self) {
+        crate::modal::dismiss_all_modals(self);
         let current_theme = self.chrome.theme.name;
         let mut picker = ThemePickerState::new(current_theme);
         picker.candidates = crate::color_scheme::theme_names(&self.ui.settings.schemes);

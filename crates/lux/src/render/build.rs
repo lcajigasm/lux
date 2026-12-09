@@ -52,7 +52,7 @@ pub(crate) fn render_build_picker(
     paint_overlay(
         &frame,
         "Build with…",
-        picker.query.as_str(),
+        &picker.query,
         &items,
         picker.selected,
         picker.selected as f32,

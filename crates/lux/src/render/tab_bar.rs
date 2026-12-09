@@ -357,30 +357,66 @@ pub(crate) fn render_tab_bar(
     for strip in strips {
         paint_strip(&mut painter, documents, strip, is_current_dirty);
     }
-    if let Some(menu) = &documents.tab_context_menu {
-        let [mx, my, mw, mh] = menu.rect;
-        push_elevated_menu(
-            painter.quads,
-            [mx, my, mw, mh],
-            8.0 * scale_factor,
-            theme,
-            scale_factor,
-            stroke,
+}
+
+/// Paints the tab context menu into the overlay pass so it always sits above
+/// the sidebar, gutter, and editor content.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_tab_context_menu(
+    documents: &Documents,
+    scale_factor: f32,
+    stroke: f32,
+    font: FontRef<'static>,
+    editor_view: &mut EditorView,
+    atlas: &mut GlyphAtlas,
+    atlas_dirty: &mut bool,
+    scale_cx: &mut ScaleContext,
+    theme: &lux_ui::Theme,
+    quad_instances: &mut Vec<QuadInstance>,
+    glyph_instances: &mut Vec<GlyphInstance>,
+) {
+    let Some(menu) = &documents.tab_context_menu else {
+        return;
+    };
+    let (font, family) = crate::font::ui_font(font, editor_view.family());
+    let mut painter = Painter {
+        top: 0.0,
+        height: 0.0,
+        scale_factor,
+        stroke,
+        font_size: TAB_FONT_PT * scale_factor,
+        family,
+        font,
+        theme,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        quads: quad_instances,
+        glyphs: glyph_instances,
+    };
+    let [mx, my, mw, mh] = menu.rect;
+    push_elevated_menu(
+        painter.quads,
+        [mx, my, mw, mh],
+        8.0 * scale_factor,
+        theme,
+        scale_factor,
+        stroke,
+    );
+    let item_h = crate::document::tab_ops::TAB_MENU_ITEM_HEIGHT * scale_factor;
+    let foreground = super::panel::label_ink(theme, super::panel::card_fill(theme));
+    for (idx, item) in menu.items.iter().enumerate() {
+        let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
+        let label = item.label(menu.is_pinned);
+        painter.text(
+            label,
+            mx + 12.0 * scale_factor,
+            item_y,
+            item_h,
+            mw - 24.0 * scale_factor,
+            foreground,
         );
-        let item_h = crate::document::tab_ops::TAB_MENU_ITEM_HEIGHT * scale_factor;
-        let foreground = super::panel::label_ink(theme, super::panel::card_fill(theme));
-        for (idx, item) in menu.items.iter().enumerate() {
-            let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
-            let label = item.label(menu.is_pinned);
-            painter.text(
-                label,
-                mx + 12.0 * scale_factor,
-                item_y,
-                item_h,
-                mw - 24.0 * scale_factor,
-                foreground,
-            );
-        }
     }
 }
 

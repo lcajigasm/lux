@@ -74,6 +74,7 @@ fn open_picker(app: &mut App, markers: &Markers) {
         app.ui.announcement = Some("No build system variants found".into());
         return;
     }
+    crate::modal::dismiss_all_modals(app);
     app.ui.build.picker = Some(BuildPickerState {
         variants,
         query: crate::field::QueryField::new(),

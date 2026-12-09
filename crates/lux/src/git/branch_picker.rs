@@ -201,6 +201,31 @@ pub(crate) fn handle_branch_picker_click(
     true
 }
 
+pub(crate) fn handle_branch_picker_hover(
+    app: &mut crate::app::App,
+    mouse_x: f32,
+    mouse_y: f32,
+) -> bool {
+    let (total, selected) = {
+        let Some(picker) = app.ui.git.branch_picker.as_ref() else {
+            return false;
+        };
+        (picker.rows().len(), picker.selected_index)
+    };
+    let card = list_frame(app, selected, total);
+    let Some(index) = card.row_at(total, mouse_x, mouse_y) else {
+        return false;
+    };
+    if index < total && index != selected {
+        if let Some(picker) = app.ui.git.branch_picker.as_mut() {
+            picker.selected_index = index;
+        }
+        app.scheduler.invalidate_all();
+        return true;
+    }
+    false
+}
+
 pub(crate) fn scroll_branch_picker(
     app: &mut crate::app::App,
     delta: lux_platform::ScrollDelta,

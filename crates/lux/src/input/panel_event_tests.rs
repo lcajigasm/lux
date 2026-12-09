@@ -149,9 +149,9 @@ fn a7_panel_field_edits_and_global_shortcuts() {
         &key("p", Some(PhysicalKey::Letter('p')), ElementState::Pressed),
     );
     assert!(app.ui.goto_anything.is_some());
-    assert_eq!(
-        app.ui.theme_picker.as_ref().unwrap().query.as_str(),
-        "pasted"
+    assert!(
+        app.ui.theme_picker.is_none(),
+        "opening Goto Anything must dismiss the previously open Theme Picker"
     );
 
     let dir = tempfile::tempdir().unwrap();
@@ -345,7 +345,10 @@ fn i1_keyboard_event_press_release_ime_cedilla_glyph_and_shortcut() {
         &key("p", Some(PhysicalKey::Letter('p')), ElementState::Pressed),
     );
     assert!(app.ui.goto_anything.is_some());
-    assert_eq!(app.ui.theme_picker.as_ref().unwrap().query.as_str(), "á");
+    assert!(
+        app.ui.theme_picker.is_none(),
+        "opening Goto Anything must dismiss the previously open Theme Picker"
+    );
 
     let mut app = super::app();
     app.buffer = lux_core::buffer::Buffer::from_bytes(b"x").unwrap();
@@ -364,7 +367,10 @@ fn i1_keyboard_event_press_release_ime_cedilla_glyph_and_shortcut() {
         );
     }
     assert!(app.ui.search_bar.as_ref().unwrap().replace_mode);
-    assert_eq!(app.ui.theme_picker.as_ref().unwrap().query.as_str(), "");
+    assert!(
+        app.ui.theme_picker.is_none(),
+        "opening Find & Replace must dismiss the previously open Theme Picker"
+    );
     assert!(!app.buffer.text().contains('ƒ'));
 
     let mut app = super::app();

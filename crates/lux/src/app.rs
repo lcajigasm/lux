@@ -175,11 +175,6 @@ impl App {
         }
     }
 
-    pub(crate) fn open_language_picker(&mut self) {
-        self.ui.language_picker = Some(crate::language_picker::LanguagePickerState::new());
-        self.scheduler.invalidate_all();
-    }
-
     pub(crate) fn is_dirty(&self) -> bool {
         self.history.state_id() != self.documents.saved_version
     }
@@ -286,7 +281,9 @@ impl App {
             self.refresh_accessibility();
             return;
         }
-        if crate::field::edit_focused_field(self, key_event, ctx.clipboard()) {
+        if crate::field::edit_focused_field(self, key_event, ctx.clipboard())
+            || crate::field::edit_focused_field_navigation(self, key_event)
+        {
             self.refresh_accessibility();
             return;
         }
@@ -311,6 +308,9 @@ impl App {
             && !crate::lsp::handle_lsp_key(self, ctx, key_event)
             && !crate::term::input::handle_term_key(self, ctx, key_event)
             && !crate::plugin::handle_plugin_key(self, ctx, key_event)
+            && !(crate::modal::is_any_modal_open(self)
+                && !self.command_modifier()
+                && !self.modifiers.control)
         {
             self.dispatch_key(key_event, Some(ctx.clipboard()), Some(ctx));
         }
@@ -451,9 +451,12 @@ impl PlatformEventHandler for App {
             PlatformEvent::Focused(false) => {
                 self.modifiers = Modifiers::default();
                 self.mouse.selection_anchor = None;
+                self.mouse.selection_drag = None;
                 self.mouse.word_anchor = None;
                 self.mouse.line_anchor = None;
-                self.mouse.context_menu = None;
+                crate::modal::dismiss_context_menus(self);
+                crate::tab_strip::release_drag(self);
+                self.end_divider_drag();
                 crate::pointer::focus_lost(self);
             }
             PlatformEvent::Ime(ime_event) => {
@@ -471,12 +474,15 @@ impl PlatformEventHandler for App {
             PlatformEvent::MouseMoved(position) => {
                 self.mouse.position = position;
                 self.mouse.placed = true;
+                let modal_blocking =
+                    crate::modal::is_any_modal_open(self) || self.ui.settings.panel.is_some();
                 if crate::modal::handle_modal_hover(self, position.x as f32, position.y as f32)
                     && let Some(gpu_window) = &self.gpu_window
                 {
                     gpu_window.window.request_redraw();
                 }
-                if crate::tab_strip::pointer_moved(self)
+                if !modal_blocking
+                    && crate::tab_strip::pointer_moved(self)
                     && let Some(gpu_window) = &self.gpu_window
                 {
                     gpu_window.window.request_redraw();

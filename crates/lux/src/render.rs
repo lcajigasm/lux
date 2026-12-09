@@ -353,6 +353,25 @@ impl App {
             );
         }
         ui.minimap.end_frame();
+        if let Some(panel) = &ui.settings.panel {
+            settings::render_settings_panel(
+                panel,
+                &mut overlay_quads,
+                &mut overlay_glyphs,
+                editor_view,
+                &mut atlas_state.atlas,
+                &mut atlas_state.dirty,
+                &mut atlas_state.scale_cx,
+                font,
+                window_width,
+                window_height,
+                tab_bar_height,
+                status_bar_height,
+                *scale_factor,
+                &chrome.theme,
+                chrome.system_scheme,
+            );
+        }
         let tab_list = crate::tab_strip::list::view(documents, is_current_dirty);
         modals::render_all_modals(
             ui,
@@ -377,6 +396,34 @@ impl App {
             &mut overlay_glyphs,
             self.mouse.context_menu.as_ref(),
         );
+        tab_bar::render_tab_context_menu(
+            documents,
+            *scale_factor,
+            stroke,
+            font,
+            editor_view,
+            &mut atlas_state.atlas,
+            &mut atlas_state.dirty,
+            &mut atlas_state.scale_cx,
+            &chrome.theme,
+            &mut overlay_quads,
+            &mut overlay_glyphs,
+        );
+        if let Some(sidebar_state) = &ui.sidebar {
+            sidebar::render_sidebar_context_menu(
+                sidebar_state,
+                *scale_factor,
+                stroke,
+                font,
+                editor_view,
+                &mut atlas_state.atlas,
+                &mut atlas_state.dirty,
+                &mut atlas_state.scale_cx,
+                &chrome.theme,
+                &mut overlay_quads,
+                &mut overlay_glyphs,
+            );
+        }
 
         git::render_git(
             &mut ui.git,
@@ -439,38 +486,18 @@ impl App {
 
         plugin::render_plugin_modal(
             &ui.plugin,
-            &mut quad_instances,
-            &mut glyph_instances,
+            &mut overlay_quads,
+            &mut overlay_glyphs,
             editor_view,
             &mut atlas_state.atlas,
             &mut atlas_state.dirty,
             &mut atlas_state.scale_cx,
             font,
             window_width,
-            gpu_window.window.inner_size().height as f32,
+            window_height,
             *scale_factor,
             stroke,
         );
-
-        if let Some(panel) = &ui.settings.panel {
-            settings::render_settings_panel(
-                panel,
-                &mut overlay_quads,
-                &mut overlay_glyphs,
-                editor_view,
-                &mut atlas_state.atlas,
-                &mut atlas_state.dirty,
-                &mut atlas_state.scale_cx,
-                font,
-                window_width,
-                window_height,
-                tab_bar_height,
-                status_bar_height,
-                *scale_factor,
-                &chrome.theme,
-                chrome.system_scheme,
-            );
-        }
 
         if atlas_state.dirty {
             gpu_window

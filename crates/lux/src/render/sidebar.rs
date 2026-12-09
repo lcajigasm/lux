@@ -341,30 +341,56 @@ pub(crate) fn render_sidebar(
     }
     super::clip::clip_quads(quad_instances, row_quads, tree_bounds);
     super::clip::clip_glyphs(ui.glyphs, row_glyphs, tree_bounds);
+}
 
-    if let Some(menu) = &sidebar.context_menu {
-        let [mx, my, mw, mh] = menu.rect;
-        push_elevated_menu(
-            quad_instances,
-            [mx, my, mw, mh],
-            8.0 * scale_factor,
-            theme,
-            scale_factor,
-            stroke,
+/// Paints the sidebar context menu in the overlay layer so it always sits
+/// above the gutter, editor, and status bar even when overhanging the sidebar.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_sidebar_context_menu(
+    sidebar: &SidebarState,
+    scale_factor: f32,
+    stroke: f32,
+    font: FontRef<'static>,
+    editor_view: &mut EditorView,
+    atlas: &mut GlyphAtlas,
+    atlas_dirty: &mut bool,
+    scale_cx: &mut ScaleContext,
+    theme: &lux_ui::Theme,
+    quad_instances: &mut Vec<QuadInstance>,
+    glyph_instances: &mut Vec<GlyphInstance>,
+) {
+    let Some(menu) = &sidebar.context_menu else {
+        return;
+    };
+    let mut ui = UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+    let [mx, my, mw, mh] = menu.rect;
+    push_elevated_menu(
+        quad_instances,
+        [mx, my, mw, mh],
+        8.0 * scale_factor,
+        theme,
+        scale_factor,
+        stroke,
+    );
+    let item_h = crate::sidebar::menu::SIDEBAR_MENU_ITEM_HEIGHT * scale_factor;
+    let menu_ink = super::panel::label_ink(theme, super::panel::card_fill(theme));
+    for (idx, item) in menu.items.iter().enumerate() {
+        let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
+        ui.draw_in_band(
+            item.label(),
+            TREE_FONT_PT * scale_factor,
+            mx + 12.0 * scale_factor,
+            item_y,
+            item_h,
+            menu_ink,
         );
-        let item_h = crate::sidebar::menu::SIDEBAR_MENU_ITEM_HEIGHT * scale_factor;
-        let menu_ink = super::panel::label_ink(theme, super::panel::card_fill(theme));
-        for (idx, item) in menu.items.iter().enumerate() {
-            let item_y = my + 4.0 * scale_factor + idx as f32 * item_h;
-            ui.draw_in_band(
-                item.label(),
-                TREE_FONT_PT * scale_factor,
-                mx + 12.0 * scale_factor,
-                item_y,
-                item_h,
-                menu_ink,
-            );
-        }
     }
 }
 

@@ -146,6 +146,7 @@ pub(crate) fn handle_snippet_backspace(app: &mut App) -> bool {
 
 /// Opens the interactive snippet picker modal dialog.
 pub(crate) fn open_snippet_picker(app: &mut App) {
+    crate::modal::dismiss_all_modals(app);
     let scope = current_document_scope(app);
     let available: Vec<Snippet> = app
         .ui

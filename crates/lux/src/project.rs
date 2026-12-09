@@ -442,6 +442,7 @@ impl App {
             self.scheduler.invalidate_all();
             return;
         }
+        crate::modal::dismiss_all_modals(self);
         self.ui.project.picker = Some(ProjectSwitchState {
             projects,
             query: crate::field::QueryField::new(),

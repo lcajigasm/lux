@@ -314,7 +314,18 @@ pub(crate) fn handle_project_search_key(
     }
 }
 
+pub(crate) fn sync_after_field_edit(app: &mut crate::app::App) {
+    let root = workspace_root(app);
+    if let Some(state) = app.ui.project_search.as_mut() {
+        match state.focused_field {
+            SearchField::Find | SearchField::Where => state.start_search(&root),
+            SearchField::Replace => state.build_replace_preview(),
+        }
+    }
+}
+
 pub(crate) fn open_project_find(app: &mut crate::app::App) {
+    crate::modal::dismiss_all_modals(app);
     let initial_query = if !app.cursors.primary().is_empty() {
         app.buffer.text_range(app.cursors.primary().char_range())
     } else {
@@ -330,6 +341,7 @@ pub(crate) fn open_project_find(app: &mut crate::app::App) {
 }
 
 pub(crate) fn open_project_replace(app: &mut crate::app::App) {
+    crate::modal::dismiss_all_modals(app);
     let initial_query = if !app.cursors.primary().is_empty() {
         app.buffer.text_range(app.cursors.primary().char_range())
     } else {

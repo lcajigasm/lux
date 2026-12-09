@@ -412,6 +412,7 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         "view.zoom_out" => app.zoom_font(-1.0),
         "view.zoom_reset" => app.reset_font_zoom(),
         "preferences.open_settings_ui" => {
+            crate::modal::dismiss_all_modals(app);
             app.ui.settings.open_settings_ui();
             app.scheduler.invalidate_all();
         }

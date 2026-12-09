@@ -307,6 +307,9 @@ fn the_tab_list_marks_the_transient_tab() {
     type_str(&mut app, "peek_alpha");
     land_reads(&mut app, &woke);
 
+    // Detach the goto overlay without discarding the transient preview tab
+    // so the tab list can inspect the transient marker independently.
+    app.ui.goto_anything = None;
     crate::tab_strip::list::open(&mut app);
     let rows = crate::tab_strip::list::rows(&app.documents, false).unwrap();
     let details: Vec<_> = rows.iter().map(crate::tab_strip::list::detail).collect();

@@ -74,7 +74,7 @@ pub(crate) fn render_theme_picker(
     paint_overlay(
         &frame,
         "Select a color scheme…",
-        picker.query.as_str(),
+        &picker.query,
         &items,
         picker.selected_index,
         picker.motion.row(picker.selected_index, now, reduced),

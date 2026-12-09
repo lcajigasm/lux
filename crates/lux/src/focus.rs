@@ -73,16 +73,10 @@ pub(crate) fn escape_to_editor(app: &mut App) -> bool {
         sync_surface_focus(app, FocusTarget::Editor);
         changed = true;
     }
-    if app.ui.command_palette.take().is_some() {
-        changed = true;
-    }
-    if crate::goto::close(app) {
+    if crate::modal::dismiss_all_modals(app) {
         changed = true;
     }
     if app.ui.search_bar.take().is_some() {
-        changed = true;
-    }
-    if app.ui.project_search.take().is_some() {
         changed = true;
     }
     if app.ui.git.active_popup.take().is_some() {

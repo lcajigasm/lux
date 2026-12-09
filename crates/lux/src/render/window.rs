@@ -151,9 +151,8 @@ impl App {
 
     pub(crate) fn on_wheel(&mut self, delta: ScrollDelta) {
         if self.wheel_targets_tabs()
-            && self.ui.command_palette.is_none()
-            && self.ui.goto_anything.is_none()
-            && self.documents.strip.list.is_none()
+            && !crate::modal::is_any_modal_open(self)
+            && self.ui.settings.panel.is_none()
         {
             let pixels = match delta {
                 ScrollDelta::Lines { x, y } => {
@@ -176,8 +175,11 @@ impl App {
         let mouse_x = self.mouse.position.x as f32;
         let mouse_y = self.mouse.position.y as f32;
         if mouse_x < self.sidebar_width() && mouse_y >= self.tab_bar_height() {
+            let sidebar_h =
+                (self.window_extent().1 - self.tab_bar_height() - self.status_bar_height())
+                    .max(1.0);
             if let Some(sidebar) = self.ui.sidebar.as_mut() {
-                sidebar.scroll_by(dy, self.scale_factor, self.viewport.height);
+                sidebar.scroll_by(dy, self.scale_factor, sidebar_h);
             }
             self.scheduler.invalidate_all();
             if let Some(gpu_window) = &self.gpu_window {

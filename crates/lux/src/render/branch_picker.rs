@@ -52,7 +52,7 @@ pub(crate) fn render_branch_picker(
     paint_overlay(
         &frame,
         picker.placeholder(),
-        picker.query.as_str(),
+        &picker.query,
         &items,
         picker.selected_index,
         picker.selected_index as f32,

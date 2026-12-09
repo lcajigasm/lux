@@ -12,7 +12,10 @@ pub(crate) fn handle_mouse_click_on_chrome(
     let mouse_y = app.mouse.position.y as f32;
     let mouse_x = app.mouse.position.x as f32;
 
-    if button == MouseButton::Left && crate::modal::handle_modal_click(app, ctx, mouse_x, mouse_y) {
+    if crate::modal::is_any_modal_open(app) {
+        if button == MouseButton::Left {
+            crate::modal::handle_modal_click(app, ctx, mouse_x, mouse_y);
+        }
         return true;
     }
 
@@ -20,10 +23,37 @@ pub(crate) fn handle_mouse_click_on_chrome(
         return true;
     }
 
-    if button == MouseButton::Left
-        && app.ui.settings.panel.is_some()
-        && crate::settings::handle_click(app, ctx, mouse_x, mouse_y)
+    if app.ui.settings.panel.is_some() {
+        if button == MouseButton::Left {
+            crate::settings::handle_click(app, ctx, mouse_x, mouse_y);
+        }
+        return true;
+    }
+
+    if let Some(menu) = app
+        .ui
+        .sidebar
+        .as_mut()
+        .and_then(|sidebar| sidebar.context_menu.take())
     {
+        if button == MouseButton::Left
+            && let Some(action) = menu.item_at(mouse_x, mouse_y, app.scale_factor)
+        {
+            if action == crate::sidebar::menu::SidebarAction::CloseFolder {
+                crate::sidebar::folders::close(app, menu.root_index);
+            } else {
+                crate::sidebar::ops::handle_sidebar_action(
+                    app,
+                    ctx,
+                    action,
+                    menu.node_id,
+                    menu.root_index,
+                );
+            }
+            app.scheduler.invalidate_all();
+            return true;
+        }
+        app.scheduler.invalidate_all();
         return true;
     }
 
@@ -91,14 +121,17 @@ pub(crate) fn handle_mouse_click_on_chrome(
                     app.documents.strip.drag = None;
                 }
                 MouseButton::Right => {
-                    app.documents.tab_context_menu =
-                        Some(crate::document::tab_ops::TabContextMenu::new(
-                            tab_id,
-                            pinned,
-                            mouse_x,
-                            mouse_y,
-                            app.scale_factor,
-                        ));
+                    crate::modal::dismiss_context_menus(app);
+                    let (win_w, win_h) = app.window_extent();
+                    let mut menu = crate::document::tab_ops::TabContextMenu::new(
+                        tab_id,
+                        pinned,
+                        mouse_x,
+                        mouse_y,
+                        app.scale_factor,
+                    );
+                    menu.clamp_to_window(win_w, win_h);
+                    app.documents.tab_context_menu = Some(menu);
                     app.scheduler.invalidate_all();
                 }
                 _ => {}
@@ -122,8 +155,40 @@ pub(crate) fn handle_mouse_click_on_chrome(
         return crate::sidebar::handle_sidebar_click(app, ctx, mouse_x, mouse_y, button);
     }
 
+    let frame = app.frame_layout();
+    if let Some([x, y, w, h]) = frame.search_bar
+        && mouse_x >= x
+        && mouse_x < x + w
+        && mouse_y >= y
+        && mouse_y < y + h
+    {
+        if button == MouseButton::Left {
+            crate::search::handle_search_click(app, mouse_x, mouse_y);
+        }
+        return true;
+    }
+
+    let (_, window_h) = app.window_extent();
+    let status_bar_top = window_h - app.status_bar_height();
+
+    if button == MouseButton::Left
+        && crate::term::input::handle_term_click(app, ctx, mouse_x, mouse_y)
+    {
+        return true;
+    }
+
+    if app.status_bar_height() > 0.0 && mouse_y >= status_bar_top {
+        if button == MouseButton::Left {
+            handle_status_bar_click(app, mouse_x, mouse_y);
+        }
+        return true;
+    }
+
     // Gutter click: toggle code fold if clicking fold indicator / line number, or open hunk popup if clicking a changed line
-    if button == MouseButton::Left && mouse_y >= app.tab_bar_height() {
+    if button == MouseButton::Left
+        && mouse_y >= app.tab_bar_height()
+        && mouse_y < app.tab_bar_height() + app.viewport.height
+    {
         let digits = app.buffer.len_lines().max(1).to_string().len();
         let gutter_w = app.editor_view.reference_width(&"0".repeat(digits));
         let gutter_end =
@@ -173,29 +238,6 @@ pub(crate) fn handle_mouse_click_on_chrome(
         if button == MouseButton::Left {
             crate::minimap::drag::press(app, mouse_x, mouse_y);
         }
-        return true;
-    }
-
-    let frame = app.frame_layout();
-    if let Some([x, y, w, h]) = frame.search_bar
-        && mouse_x >= x
-        && mouse_x < x + w
-        && mouse_y >= y
-        && mouse_y < y + h
-    {
-        return crate::search::handle_search_click(app, mouse_x, mouse_y);
-    }
-    let (_, window_h) = app.window_extent();
-    let status_bar_top = window_h - app.status_bar_height();
-
-    if button == MouseButton::Left
-        && crate::term::input::handle_term_click(app, ctx, mouse_x, mouse_y)
-    {
-        return true;
-    }
-
-    if mouse_y >= status_bar_top && button == MouseButton::Left {
-        handle_status_bar_click(app, mouse_x, mouse_y);
         return true;
     }
 

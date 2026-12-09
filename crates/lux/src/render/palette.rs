@@ -64,7 +64,7 @@ pub(crate) fn render_command_palette(
     paint_overlay(
         &frame,
         palette.placeholder(),
-        palette.query.as_str(),
+        &palette.query,
         &items,
         palette.selected_index,
         visual,

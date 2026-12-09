@@ -167,9 +167,7 @@ pub(crate) fn dismiss_on_escape(app: &mut App, event: &KeyEvent) -> bool {
     if event.state != ElementState::Pressed || event.key != Key::Named(NamedKey::Escape) {
         return false;
     }
-    let tab = app.documents.tab_context_menu.take().is_some();
-    let edit = app.mouse.context_menu.take().is_some();
-    if tab || edit {
+    if crate::modal::dismiss_context_menus(app) {
         app.scheduler.invalidate_all();
         true
     } else {
@@ -284,16 +282,7 @@ fn click_keeps_selection(app: &App, char_index: usize) -> bool {
 }
 
 fn dismiss_pickers(app: &mut App) {
-    app.ui.project_search = None;
-    app.ui.command_palette = None;
-    crate::goto::close(app);
-    app.ui.language_picker = None;
-    app.documents.strip.list = None;
-    app.ui.build.picker = None;
-    app.ui.project.picker = None;
-    app.ui.theme_picker = None;
-    app.ui.snippets.picker = None;
-    app.ui.git.branch_picker = None;
+    crate::modal::dismiss_all_modals(app);
 }
 
 fn run_action(app: &mut App, ctx: &dyn PlatformContext, action: EditMenuAction) {
