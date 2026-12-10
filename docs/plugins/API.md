@@ -1,6 +1,7 @@
 # lux-plugin API
 
-Host: `wasmtime` 47 (Component Model), ADR 0016.
+Host: `wasmtime` 48 (Component Model). See ADR 0016 (host choice) and
+ADR 0018 (wasmtime 48 pin).
 
 ## Load and run
 

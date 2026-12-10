@@ -1,11 +1,15 @@
 # Bundled color themes
 
-`Lux Dark` is the flagship default (`workbench.colorTheme` is `"lux-dark"`),
-paired with its daylight twin `Lux Light` (which `system` switches between
-automatically) and `Lux High Contrast`. Lux also ships four modernized
+Twenty themes ship with Lux. `Lux Dark` is the flagship default when a named
+theme is chosen; `"workbench.colorTheme": "system"` (the macOS-oriented
+default) switches automatically between `Lux Dark` and its daylight twin
+`Lux Light`. `Lux High Contrast` is also built in. Lux ships four modernized
 Sublime classics (`Monokai`, `Mariana`, `Breakers`, `Celeste`) and thirteen
 redesigned community `.sublime-color-scheme` palettes in `themes/`, parsed
 by `color_scheme::parse_scheme`.
+
+User-facing theme and font guide: [guide/en/themes-fonts.md](guide/en/themes-fonts.md)
+· [guide/es/themes-fonts.md](guide/es/themes-fonts.md).
 
 Every theme in Lux — built-in and bundled — is engineered under the
 macOS-award × IDE color system ([ADR 0025](adr/0025-macos-award-ide-theme-system.md)):

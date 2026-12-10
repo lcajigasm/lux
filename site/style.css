@@ -211,6 +211,38 @@ body {
   gap: 12px;
 }
 
+/* Compact language switcher (EN | ES) */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin-right: 4px;
+}
+
+.lang-switcher .lang-link {
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 2px 2px;
+  transition: color 0.2s;
+}
+
+.lang-switcher a.lang-link:hover {
+  color: var(--text-main);
+}
+
+.lang-switcher .lang-link.is-active {
+  color: var(--accent-amber);
+  cursor: default;
+}
+
+.lang-switcher .lang-sep {
+  color: var(--text-dim);
+  user-select: none;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;

@@ -29,6 +29,15 @@ merges (`.github/workflows/release-pr.yml`).
 A merge made with `GITHUB_TOKEN` does not start `push` workflows on
 `main`.
 
+## Documentation
+
+Living developer docs stay in **English**. User-facing guides live under
+`docs/guide/{en,es}` (bilingual EN+ES is the allowed product-locale
+exception). Never rewrite ADRs (`docs/adr/`) or receipts (`docs/receipts/`);
+supersede ADRs with a new file when a decision changes.
+`docs/STATUS.md` is the source of truth for what works. The public website
+is built from `site/`.
+
 ## Screenshots
 
 The website and the README show the editor only as PNGs from

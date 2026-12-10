@@ -2,8 +2,11 @@
 
 Measured, not aspirational (golden rule #3). "Feels fast" is not a
 measurement. Reference hardware: MacBook Pro, M-series, `--release` build.
-Windows/Linux thresholds get calibrated and recorded here once Phase 2 has a
-shell to measure on those platforms.
+Windows/Linux thresholds get calibrated and recorded here once those
+platforms have the same behavioral coverage as macOS (see [STATUS.md](STATUS.md)).
+
+Headline numbers quoted in the README and website must match the latest
+verified rows below and must not exceed what STATUS confirms.
 
 | Metric | Budget |
 |---|---|
