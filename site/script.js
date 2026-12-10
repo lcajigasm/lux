@@ -1,21 +1,66 @@
 // Lux Landing Page Interactivity
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Keyboard Shortcuts Tabs
-  const shortcutData = [
-    { name: "Goto Anything", mac: ["Cmd", "P"], win: ["Ctrl", "P"] },
-    { name: "Command Palette", mac: ["Cmd", "Shift", "P"], win: ["Ctrl", "Shift", "P"] },
-    { name: "Settings", mac: ["Cmd", ","], win: ["Ctrl", ","] },
-    { name: "Add Next Occurrence", mac: ["Cmd", "D"], win: ["Ctrl", "D"] },
-    { name: "Skip Occurrence", mac: ["Cmd", "K", "Cmd", "D"], win: ["Ctrl", "K", "Ctrl", "D"] },
-    { name: "Select All Occurrences", mac: ["Ctrl", "Cmd", "G"], win: ["Alt", "F3"] },
-    { name: "Split Selection into Lines", mac: ["Cmd", "Shift", "L"], win: ["Ctrl", "Shift", "L"] },
-    { name: "Column Selection", mac: ["Option", "Drag"], win: ["Alt", "Drag"] },
-    { name: "Layout 1 / 2 / 3 / 4 / Grid", mac: ["Cmd", "Option", "1..5"], win: ["Alt", "Shift", "1..5"] },
-    { name: "Focus Pane Group", mac: ["Ctrl", "1..4"], win: ["Ctrl", "1..4"] },
-    { name: "Fold / Unfold Code", mac: ["Cmd", "Option", "[ / ]"], win: ["Ctrl", "Shift", "[ / ]"] },
-    { name: "Toggle Terminal PTY", mac: ["Cmd", "`"], win: ["Ctrl", "`"] }
+  const lang = (document.documentElement.lang || 'en').toLowerCase().startsWith('es')
+    ? 'es'
+    : 'en';
+
+  const shortcutNames = {
+    en: [
+      "Goto Anything",
+      "Command Palette",
+      "Settings",
+      "Add Next Occurrence",
+      "Skip Occurrence",
+      "Select All Occurrences",
+      "Split Selection into Lines",
+      "Column Selection",
+      "Layout 1 / 2 / 3 / 4 / Grid",
+      "Focus Pane Group",
+      "Fold / Unfold Code",
+      "Toggle Terminal PTY"
+    ],
+    es: [
+      "Ir a cualquier cosa",
+      "Paleta de comandos",
+      "Ajustes",
+      "Añadir siguiente ocurrencia",
+      "Omitir ocurrencia",
+      "Seleccionar todas las ocurrencias",
+      "Dividir selección en líneas",
+      "Selección en columna",
+      "Diseño 1 / 2 / 3 / 4 / Cuadrícula",
+      "Enfocar grupo de paneles",
+      "Plegar / Desplegar código",
+      "Mostrar/ocultar terminal PTY"
+    ]
+  };
+
+  const shortcutKeys = [
+    { mac: ["Cmd", "P"], win: ["Ctrl", "P"] },
+    { mac: ["Cmd", "Shift", "P"], win: ["Ctrl", "Shift", "P"] },
+    { mac: ["Cmd", ","], win: ["Ctrl", ","] },
+    { mac: ["Cmd", "D"], win: ["Ctrl", "D"] },
+    { mac: ["Cmd", "K", "Cmd", "D"], win: ["Ctrl", "K", "Ctrl", "D"] },
+    { mac: ["Ctrl", "Cmd", "G"], win: ["Alt", "F3"] },
+    { mac: ["Cmd", "Shift", "L"], win: ["Ctrl", "Shift", "L"] },
+    { mac: ["Option", "Drag"], win: ["Alt", "Drag"] },
+    { mac: ["Cmd", "Option", "1..5"], win: ["Alt", "Shift", "1..5"] },
+    { mac: ["Ctrl", "1..4"], win: ["Ctrl", "1..4"] },
+    { mac: ["Cmd", "Option", "[ / ]"], win: ["Ctrl", "Shift", "[ / ]"] },
+    { mac: ["Cmd", "`"], win: ["Ctrl", "`"] }
   ];
+
+  const shortcutData = shortcutKeys.map((keys, i) => ({
+    name: shortcutNames[lang][i],
+    mac: keys.mac,
+    win: keys.win
+  }));
+
+  const copyLabels = {
+    en: { idle: "Copy", done: "Copied!" },
+    es: { idle: "Copiar", done: "¡Copiado!" }
+  };
 
   const shortcutsGrid = document.getElementById('shortcuts-grid');
   const shortcutTabs = document.querySelectorAll('.shortcut-tab');
@@ -66,10 +111,10 @@ document.addEventListener('DOMContentLoaded', () => {
     copyBtn.addEventListener('click', () => {
       const cmd = "git clone https://github.com/lcajigasm/lux.git\ncd lux && cargo build --release";
       navigator.clipboard.writeText(cmd).then(() => {
-        copyText.textContent = "Copied!";
+        copyText.textContent = copyLabels[lang].done;
         copyBtn.style.background = "rgba(232, 175, 72, 0.2)";
         setTimeout(() => {
-          copyText.textContent = "Copy";
+          copyText.textContent = copyLabels[lang].idle;
           copyBtn.style.background = "";
         }, 2000);
       });

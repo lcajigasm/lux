@@ -6,6 +6,13 @@
 </p>
 
 <p align="center">
+  <strong>English</strong> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="docs/guide/en/">User guides</a> ·
+  <a href="https://lcajigasm.github.io/lux/es/">Sitio (ES)</a>
+</p>
+
+<p align="center">
   <a href="https://lcajigasm.github.io/lux/"><img src="https://img.shields.io/badge/website-lcajigasm.github.io%2Flux-e8af48.svg" alt="Website"></a>
   <a href="https://github.com/lcajigasm/lux/releases/latest"><img src="https://img.shields.io/github/v/release/lcajigasm/lux?color=brightgreen&label=release" alt="Release"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License"></a>
@@ -21,7 +28,12 @@
 **Lux** is a fast, free, open-source native text and code editor built from the ground up in Rust. It combines the legendary speed and ergonomics of **Sublime Text 3** — instant cold startup (< 150ms), imperceptible input latency (< 8ms, measured ~0.84ms p99), seamless editing of massive files, and first-class multi-cursor workflows — with modern native macOS craftsmanship.
 
 🌐 **Website & Documentation:** [https://lcajigasm.github.io/lux/](https://lcajigasm.github.io/lux/)
-`.github/workflows/pages.yml` automatically deploys `site/` to GitHub Pages on every push to `main`.
+(Spanish: [https://lcajigasm.github.io/lux/es/](https://lcajigasm.github.io/lux/es/)).
+`.github/workflows/pages.yml` deploys `site/` to GitHub Pages on every push to `main`.
+
+User guides: [docs/guide/en/](docs/guide/en/) · [docs/guide/es/](docs/guide/es/).
+What works per platform: [docs/STATUS.md](docs/STATUS.md) (macOS is the only
+fully verified platform today). Doc index: [docs/README.md](docs/README.md).
 
 Unlike web-based or Electron editors, Lux compiles directly to native machine code with hardware-accelerated WGPU rendering. It incorporates an in-process Git engine (`gix`), an integrated PTY terminal (`portable-pty`), a non-blocking Language Server Protocol client (`async-lsp`), tree-sitter incremental syntax highlighting, and sandboxed WebAssembly plugins (`wasmtime`).
 

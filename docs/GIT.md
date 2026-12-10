@@ -5,6 +5,9 @@ Nothing in this path shells out to the `git` binary (ADR 0010). Disk work
 runs on a `lux-git` thread. The UI thread applies the result when that
 thread wakes it.
 
+Platform coverage for the wired UI lives in [STATUS.md](STATUS.md). User-facing
+editing overview: [guide/en/editing.md](guide/en/editing.md).
+
 | Surface | What it does | Test |
 |---|---|---|
 | Gutter | Markers for lines that differ from `HEAD` in the open buffer: green bar added, orange bar modified, red triangle removed. Recomputed on a worker 250 ms after edits pause, without saving | `gutter_marks_the_added_line`, `typing_in_a_tracked_file_updates_the_gutter_after_the_debounce_without_saving`, `continuous_typing_shows_marks_even_when_the_diff_is_slower_than_the_keys`, `every_gutter_mark_is_visible_on_every_builtin_gutter` |

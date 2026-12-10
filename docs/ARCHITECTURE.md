@@ -61,3 +61,14 @@ see `docs/adr/0006-mobile-capability-profile.md`.
 Every choice above has a corresponding ADR in `docs/adr/`. If you're about to
 revisit one, read the ADR first — reopening it without new evidence wastes a
 cycle re-deriving what's already written down.
+
+## Documentation map
+
+| Doc | Role |
+|---|---|
+| [STATUS.md](STATUS.md) | Source of truth for what works, per platform |
+| [guide/](guide/) | Bilingual (EN+ES) user guides |
+| [adr/](adr/) | Architecture Decision Records — append or supersede, never rewrite |
+| [THEMES.md](THEMES.md) | Bundled color themes and contrast rules |
+| [PERFORMANCE.md](PERFORMANCE.md) | Performance budgets and measurement |
+| [plugins/API.md](plugins/API.md) | WASM plugin host surface |

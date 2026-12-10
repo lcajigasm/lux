@@ -1,770 +1,714 @@
-# Lux 2.0 — Backlog
+# Lux — Path to #1 (native ultra-fast code editor)
 
-> Rewritten 2026-11-29 from a top-to-bottom review of the workspace (all 15
-> crates, CI, docs) against Sublime Text 4 and Zed. It replaces the 1.x
-> "Sublime parity" backlog. Items that were still open there are carried over
-> below with their old IDs in brackets.
+> Rewritten **2026-12-10** from a full competitive review (Sublime Text 4,
+> Zed, Peeknext, Nova, Kate, CudaText, Lite XL, Neovim, Helix, VS Code as
+> expectation baseline) plus a fresh audit of the Lux workspace (15 crates,
+> `docs/STATUS.md`, `docs/PERFORMANCE.md`, `docs/NON-GOALS.md`, CI, LSP/Git/
+> plugin/syntax paths). This file **replaces** the prior 2.0 backlog in full.
 >
-> Binding documents, not repeated here: [`CLAUDE.md`](CLAUDE.md) (the ten
-> rules), [`docs/NON-GOALS.md`](docs/NON-GOALS.md),
+> Binding documents: [`CLAUDE.md`](CLAUDE.md), [`docs/NON-GOALS.md`](docs/NON-GOALS.md),
 > [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md), [`docs/STATUS.md`](docs/STATUS.md),
-> [`docs/adr/`](docs/adr/).
-
-## What 2.0 is
-
-**1.x proved the architecture. 2.0 must make the product honest, fast, and a
-real code editor.**
-
-- **Honest:** every menu item, palette command and key does what it says, and
-  `docs/STATUS.md` claims nothing the binary doesn't do. Today it does not
-  meet that bar (see "Findings" below).
-- **Fast:** the end-to-end budgets in `docs/PERFORMANCE.md` hold in the
-  running app on gated hardware, not just in component benchmarks.
-- **A real code editor:** Sublime Text's editing feel plus Zed-grade language
-  intelligence (LSP, tree-sitter structure, git), all inside the existing
-  non-goals: no debugger, no AI, no collaboration, no cloud, no telemetry.
-
-The version number is earned by the release criteria at the end of this file,
-not by a date.
-
-## How to work this backlog
-
-1. **Order:** P0 → P1 → P2. Within a priority, follow the track order: later
-   tracks assume earlier ones.
-2. **One item = one PR** (or a short stack). Conventional Commits, branch off
-   `main`, `cargo run -p xtask` green.
-3. **Done means verified in the running app.** Tests are required but not
-   sufficient. The PR updates `docs/STATUS.md` with what was verified and on
-   which platform.
-4. **Can't reach the target?** Stop and write it up (rule 10). Put partial
-   work behind `experimental.*` (rule 1).
-5. **States:** `OPEN` · `IN_PROGRESS` · `BLOCKED` · `DONE`.
+> [`docs/adr/`](docs/adr/), [`docs/IDEAS.md`](docs/IDEAS.md).
 
 ---
 
-## Findings from the review (2026-11-29)
+## 0. Category and victory condition
 
-### Where Lux stands against Sublime Text 4 and Zed
+### What “#1” means here
 
-| Area | Sublime Text 4 | Zed | Lux 1.5.12 |
+Lux’s category is **native, GPU-accelerated, privacy-first GUI code editors
+optimized for editing feel and measured latency** — not Electron IDEs, not
+terminal modals, not AI-first agents.
+
+**Win when**, on the reference MacBook Pro M-series and with honest STATUS
+rows for Windows/Linux:
+
+1. **Feel:** multi-cursor, Goto Anything, splits, find/replace, and keymap
+   presets match or beat Sublime Text 4 muscle memory.
+2. **Intelligence:** LSP completion, hover, definition, references, rename,
+   code actions, signature help, and format are first-class in the UI (Zed’s
+   built-in language bar without Zed’s AI/collab).
+3. **Speed:** every budget in `docs/PERFORMANCE.md` holds end-to-end in the
+   running app on gated hardware — cold start, key→pixel, scroll, huge files.
+4. **Honesty:** no simulated command, no STATUS overclaim, no I/O on the UI
+   thread, no polling (golden rules 1, 5, 6, 8).
+5. **Platforms:** macOS remains the craft flagship; Windows and Linux are
+   verified first-class peers with CI evidence in STATUS.
+6. **Extensibility:** a real WASM plugin surface (themes, grammars, commands,
+   LSP defs) that is safe by default — without a hosted marketplace
+   (non-goal).
+
+Out of scope forever until an ADR reopens them (see §9): DAP/debugger,
+real-time collaboration, AI assistants, telemetry, cloud sync, hosted
+marketplace, notebooks, browser/WASM build.
+
+### How to work this backlog
+
+1. Order: **P0 → P1 → P2**. Within a priority, tracks assume earlier tracks
+   where noted.
+2. One item ≈ one PR (or a short stack). Conventional Commits; `main` green.
+3. Done = verified in the running app **and** STATUS updated.
+4. Can’t reach the target → stop, write it up (rule 10), park partial work
+   behind `experimental.*`.
+5. States: `OPEN` · `IN_PROGRESS` · `BLOCKED` · `DONE`.
+
+---
+
+## 1. Competitive deep dive (2026-12)
+
+Sources: product docs and compare pages (Zed↔Sublime/VS Code, May 2026),
+independent latency/large-file benches (Peeknext, MakeUseOf Jul 2026),
+Sublime LSP/Package Control docs, Helix/Neovim 2026 comparisons, Kate /
+CudaText / Lite XL / Nova / Peeknext feature pages, and Lux’s own STATUS +
+code.
+
+### 1.1 Competitor map
+
+| Competitor | Positioning | Lux must beat them on | Lux must not chase |
 |---|---|---|---|
-| Multi-cursor, column select, Cmd+D family | yes | yes | **yes** |
-| Goto Anything with `:` `@` `#` | yes | partial | **yes** |
-| Transient preview tabs | yes | yes (preview tabs) | no (only Cmd+P live preview) |
-| Split panes, cloned views | yes | yes | **yes** |
-| Minimap | syntax-colored, draggable | optional, colored | monochrome bars, click only |
-| Find / replace / preserve case / in selection | yes | yes | **yes** |
-| Find in Files streaming to a results buffer | yes | multibuffer | **yes** |
-| Buffer-word autocomplete | yes | yes | no |
-| LSP completion / hover / definition / references | via LSP package | yes | **wired to nothing** (see F1) |
-| Rename, code actions, signature help, inlay hints | via LSP package | yes | implemented in `lux-lsp`, not in UI |
-| Outline / breadcrumbs | goto symbol | outline panel + breadcrumbs | goto symbol only |
-| Tree-sitter injections (HTML+JS, Markdown fences) | sublime-syntax embeds | yes | no |
-| Structural selection (expand/shrink node) | partial | yes | expand to scope only |
-| Git gutter + tree badges | yes | yes | **yes** |
-| Git commit / staging UI, inline blame, diff view | Sublime Merge | git panel, inline blame | fixed message + fake author (F3); blame is a hash dump |
-| Build systems with `file_regex` + F4 | `.sublime-build` | tasks.json | built-in detectors; no `.sublime-build` |
-| Terminal | no | yes | real PTY, but output not event-driven (F6) |
-| User keybindings with contexts | yes | yes | no user file; `when` not evaluated |
-| Per-language settings, `.editorconfig` | yes | yes | no (layers exist in `lux-config`, unused) |
-| Extensions | Python API, Package Control | WASM extensions | WASM host with an empty linker (F2) |
-| Smooth scroll / caret animation | yes | yes | no |
-| Huge files | streams, editable | good | read whole file; read-only over 10 MB |
-| Platforms | mac/win/linux | mac/linux (win beta) | macOS only in practice; no Windows CI |
+| **Sublime Text 4** | Legendary editing feel, Package Control, paid | Startup/latency honesty, multi-cursor parity, Goto Anything, project search, minimap readability, keymap contexts, `.sublime-build` | Proprietary package ecosystem breadth |
+| **Zed** | Rust+GPU, built-in LSP/Git/terminal, AI+collab | Editing latency with LSP on, outline/breadcrumbs, structural selection, tree-sitter depth, cross-platform maturity | AI agents, multiplayer, DAP (non-goals) |
+| **Peeknext** | Mac-native C++, measured huge-file king | Open/edit millions of lines with syntax + low p95 latency | Local AI (non-goal); Mac-only is narrower than Lux’s roadmap |
+| **Nova** | Polished paid macOS IDE-editor | Native chrome craft, extensions that feel first-party | Paid lock-in; Mac-only |
+| **Kate** | Free cross-platform “almost IDE” | Cross-platform shipping, LSP+projects+terminal without bloat | DAP, 300+ languages as a vanity metric |
+| **CudaText** | Pascal native, 300+ lexers, Python plugins, hex/huge binary | Lexers/language count, binary/hex unlimited files, plugin manager UX | Retro UI; Python host model |
+| **Lite XL** | Tiny footprint, Lua plugins | Binary size / idle RSS narrative | Becoming a barebones sandbox |
+| **Neovim / Helix** | Terminal modal excellence | Keyboard-first density, tree-sitter textobjects, zero-config language map (Helix) | Modal-only UX; TUI-only |
+| **VS Code** | Expectation baseline (extensions, LSP UX) | Completion/rename/actions UX quality, settings discoverability | Extension marketplace breadth, Electron memory |
 
-### Findings that block 2.0
+### 1.2 Feature matrix (Lux vs leaders)
 
-- **F1 — LSP is dead past diagnostics.** `LspState.sync` and
-  `LspState.current_session` (`crates/lux/src/lsp.rs:91-92`) are only ever set
-  to `None`. The spawn thread builds the session and drops it, so completion,
-  hover, goto definition, references and format return early, and
-  `didChange`/`didSave` are never sent. F12, Ctrl+Space and four palette
-  commands are UI wired to nothing (rule 1). Diagnostics come from a
-  `thread::sleep(150 ms)` loop (rule 5).
-- **F2 — The plugin host has no API.** The wasmtime `Linker` is empty; a
-  plugin can only export `run() -> u32`. STATUS marks extension points as
-  implemented. "Plugin: Install Sample Plugins" copies from the build
-  machine's `CARGO_MANIFEST_DIR` and does I/O on the UI thread.
-- **F3 — Simulated features in the shipping UI.** `Git: Commit Staged
-  Changes` always commits "Commit from Lux" as `Lux User <lux@example.com>`.
-  The VS Code/Sublime settings importers apply hardcoded values when the
-  source file is missing; the JetBrains importer never reads the user's
-  files. "View: Switch Language to Spanish/English" writes a locale nothing
-  reads. "Terminal: Run Project Task" always runs `cargo check`.
-- **F4 — STATUS overclaims.** RTL (`lux_ui::rtl` is never called), i18n,
-  auto-update (`lux-pack` verification is never called), extension points,
-  and several LSP features. It is 2,855 lines with duplicated paragraphs.
-- **F5 — End-to-end budgets fail.** The macOS CI run 43471189705 recorded
-  cold start 706 ms (budget 150), key-to-frame p99 28.8 ms (8), open 10 MB
-  706 ms (150), open 100 MB 9.0 s (1 s), slowest scroll frame 51.6 ms (16),
-  extra RSS 4.84× (3×). Nothing gates them.
-- **F6 — Rule violations in live code.** UI-thread I/O in
-  `goto/search.rs:160,221`, `conflict.rs:63,120`, `lsp/actions.rs:202`,
-  settings importers and build detection. The PTY reader has no waker, so
-  terminal output repaints only when something else wakes the loop.
-- **F7 — Whole-buffer work per keystroke.** Syntax re-highlights and
-  re-folds the whole rope after each batch; LSP `DocumentSync` rebuilds a
-  `String` per edit; `app/syntax.rs` copies `buffer.text()` per edit; Find
-  All, Cmd+D and tag matching copy the buffer into a `String`.
-- **F8 — Structural debt at the limits.** `App` and `UiOverlays` have
-  exactly 25 fields; 23 files are ≥ 550 lines; 29 `#[allow(dead_code)]`;
-  `lux-ui` modules `rtl`, `surfaces`, `motion` are unused.
+Legend: ✅ strong · ~ partial · ❌ missing · ◐ non-goal (parked)
 
-### Design review against the captures
+| Capability | Sublime | Zed | Peeknext | Lux (STATUS 2026-12) |
+|---|---|---|---|---|
+| Cold start / typing latency (claimed/measured) | ✅ legendary | ✅ native Rust | ✅ published benches | ~ component passes; e2e budgets not gated |
+| Multi-cursor / box / Cmd+D family | ✅ | ✅ | ✅ | ✅ |
+| Goto Anything (`:` `@` `#`) | ✅ | ~ | ✅ | ✅ (+ transient preview partial) |
+| Splits + cloned views | ✅ | ✅ | ✅ | ✅ |
+| Syntax-colored minimap + drag | ✅ | ~ | ✅ | ✅ |
+| Find in files streaming | ✅ | ✅ (multibuffer) | ✅ | ✅ (polish left) |
+| LSP diagnostics | via package | ✅ | ❌ (local AI instead) | ✅ |
+| LSP completion / hover / def / refs | via package | ✅ | buffer-word | ~ (completion polish, refs UI gaps) |
+| Rename / code actions / signature / inlays | via package | ✅ | ❌ | ❌ in UI (`lux-lsp` has them headless) |
+| Outline + breadcrumbs | goto symbol | ✅ | outline | ❌ |
+| Tree-sitter injections | sublime-syntax embeds | ✅ | limited | ❌ |
+| Structural expand/shrink | partial | ✅ | ~ | ~ expand-to-scope only |
+| Git gutter + staging UI | Sublime Merge | ✅ | ~ | ~ (gutter/commit prompt yes; panel depth open) |
+| Terminal PTY | ❌ | ✅ | shell cmds | ✅ |
+| Build systems | `.sublime-build` | tasks | shell | ~ (loader yes; interactive verify open) |
+| User keymap + `when` contexts | ✅ | ✅ | ✅ | ~ (`when` parsed, not fully evaluated) |
+| Per-language / `.editorconfig` | ✅ | ✅ | ✅ | ~ layers exist; wiring incomplete |
+| Huge files (millions of lines) | ✅ | weak at 5M+ | ✅ leader | ~ detect only; enforcement deferred |
+| Plugin / extension API | Python + PC | WASM growing | Python scripts | ~ empty Linker; experimental flag |
+| Debugger / AI / collab | packages / no / no | ✅ / ✅ / ✅ | no / local AI / no | ◐ / ◐ / ◐ |
+| Windows + Linux verified | ✅ | ✅ | Mac only | ❌ STATUS: macOS only fully verified |
+| Zero telemetry | paid privacy | open | ✅ | ✅ (hard non-goal) |
 
-Read from `docs/compare/monokai-side-by-side.png`, `selectors.png`,
-`tree.png` (macos-15 runs, 2026-11-02/12, Lux beside Sublime Text 4 and Zed
-on the same fixture), then re-checked on 2026-11-29 against fresh frames of
-the current release build (`lux --snapshot`, Retina 2×, empty `HOME`):
-`monokai.rs`, the palette with `sel`, and the fixtures folder. Each finding
-below says whether the fresh frame confirms it.
+### 1.3 What each competitor teaches Lux
 
-- **D1 — Syntax color is coarse.** On the same Rust file Sublime colors the
-  parameter `name` (orange italic), `&str` and `String` (cyan italic) and the
-  `{name}` format placeholders (purple). Lux paints most of that white.
-  `color_scheme.rs` collapses every scheme rule into ~40 buckets, keeps only
-  `foreground`, and nothing in the renderer draws italic or bold
-  (`font_style` is ignored; no crate mentions italics). Monokai, Dracula and
-  One Dark all rely on italics. *Confirmed 2026-11-29:* `name`, `times` and
-  `->` are plain foreground, nothing is italic.
-- **D2 — Chrome typography is mixed.** The tab title, status bar and goto
-  rows are the monospace editor face; the palette is the system UI face.
-  Sublime and Zed set all chrome in the UI face and keep monospace for code.
-  *Confirmed 2026-11-29:* tab, status bar and sidebar are monospace; the
-  palette is SF.
-- **D3 — Gutter.** Line numbers are flush left against the window edge with
-  the fold arrow touching them. Sublime right-aligns numbers, pads both
-  sides, and brightens the caret line's number; Zed does the same.
-  *Confirmed 2026-11-29* (numbers start ~5 px from the window edge).
-- **D4 — Indent guide on the first column** of an indented block reads as a
-  second caret (vertical bar at the start of `let` in the capture).
-- **D5 — Palette density and icons.** In the 2026-11-26 evidence rows were
-  ~36 pt with a meaningless glyph each. *Resolved by 2026-11-29* (#163): 13
-  rows at 2×, no icons, bold match letters, keybindings right-aligned. What
-  remains: keybindings are as bright as titles (Sublime dims them), and Zed's
-  footer of actions for the selected row has no equivalent.
-- **D6 — Sidebar.** Files have a 2×8 px block instead of a file-type icon;
-  folders have a pink double triangle and no folder glyph; there is no
-  header row hover/selection treatment comparable to Sublime's.
-  *Confirmed 2026-11-29;* the root header is the folder name in muted caps
-  with no disclosure.
-- **D7 — Window title carries notifications.** "Untitled — Lux — Unsaved
-  recovery session available: monokai.rs" puts a transient message in the
-  title; Sublime and Zed use the title for the document only and show
-  notices in-window.
-- **D8 — Minimap** is uniform bars (see V-02); Sublime's is a readable,
-  colored miniature. *Confirmed 2026-11-29:* on a 7-line file it is four
-  faint strokes in the top corner.
-- **D9 — Opening a folder adds an empty "Untitled" tab** (fresh frame,
-  2026-11-29). Sublime and Zed open a folder with no tab until a file is
-  chosen.
+**Sublime Text 4**
+- Editing is a craft: selection algebra, marks, jump history, incremental
+  find (`Cmd+I`), preserve-case replace, column rulers, whitespace modes.
+- Chrome typography: UI face for chrome, mono only for code.
+- Scope selectors + italics/bold make themes look “real.”
+- Package Control’s trust model and discoverability set the bar for any
+  local plugin install UX (even without a hosted market).
+
+**Zed**
+- Language intelligence is table stakes, not a package.
+- Outline, breadcrumbs, structural selection, and semantic tokens are the
+  difference between “text editor with LSP” and “code editor.”
+- GPUI proves GPU UI can feel native; Lux’s custom wgpu path must match
+  that polish without adopting Zed’s product surface (AI/collab/DAP).
+
+**Peeknext**
+- Publishes reproducible typing-latency and large-file numbers. Lux’s
+  marketing claims must be gated the same way (`PERFORMANCE.md` + B-05).
+- Million-line editing with syntax is a category-defining wedge.
+
+**Nova**
+- macOS craftsmanship (title bar, materials, extension polish) is a
+  differentiator Lux already started (ADR 0024/0025) and must finish.
+
+**Kate / CudaText / Lite XL**
+- Cross-platform honesty beats Mac-only excellence for “#1” claims.
+- Language breadth (CudaText 300+ lexers) and tiny RSS (Lite XL) are
+  narrative weapons — Lux needs golden tokens for all grammars and idle
+  RSS < 150 MB with 10 tabs.
+
+**Neovim / Helix**
+- Batteries-included language maps and selection-first editing density.
+- Lux should steal Helix’s “server mapped per language, zero ceremony”
+  for L-06 defaults — without becoming modal.
+
+**VS Code (baseline only)**
+- Users expect completion that replaces the prefix, lightbulb actions,
+  Problems panel navigation, format-on-save, and settings search. Match
+  the *UX contracts*, not the architecture.
+
+### 1.4 Lux’s current edge (keep and amplify)
+
+- Rust workspace with hard core/UI isolation and limit scripts.
+- Real PTY, in-process `gix`, tree-sitter, wgpu atlas, AccessKit on macOS.
+- Sublime/VS Code/JetBrains keymap presets and settings importers.
+- Zero telemetry as architecture, not a toggle.
+- Honest experimental flag for plugins.
+- 20 curated themes with WCAG AA checks; Retina screenshot discipline.
+
+### 1.5 Lux’s current deficits (must close to lead)
+
+1. **E2E performance not gated** — budgets exist; cold start / key→pixel /
+   huge-file / scroll still fail or are unproven on gated hardware.
+2. **Language UX unfinished** — `lux-lsp` is rich; UI still partial
+   (completion polish, rename/actions/signature/inlays absent).
+3. **Platforms** — Linux packages build; Windows MSI is out of CI; STATUS
+   marks Linux/Windows ❌ for almost all desktop rows.
+4. **Huge files** — Peeknext/Sublime win this narrative today.
+5. **Plugin host** — wasmtime Linker empty; guests can only `run() -> u32`.
+6. **Visual parity** — scope selectors, italics, gutter, UI typography lag
+   Sublime side-by-side captures.
+7. **Config depth** — user keymap contexts and layered per-language
+   settings not fully wired.
+8. **Remaining UI-thread / polling debt** — Goto Anything index paths,
+   git revert hunk, `git/live.rs` sleep, etc. (see §7).
 
 ---
 
-## Track A — Truth pass (P0)
+## 2. Source audit — internal findings (2026-12-10)
 
-*Nothing else ships until the UI stops lying. Small, fast items.*
+Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 
-### A-01 — Remove or flag every simulated surface
-- Priority: P0 · State: `DONE`
-- Done: git identity from config + message prompt, honest importers, JetBrains importer, locale switches and fake Run Project Task removed; plugin commands flagged (X-01).
-- Scope:
-  - `Git: Commit Staged Changes`: remove until A-01b/G-01 gives it a real
-    message prompt and the identity from git config (`user.name`,
-    `user.email`; refuse to commit without them, like `git`).
-  - Settings importers: import only from files that exist; when the source
-    is missing, say so and change nothing. Remove the JetBrains importer
-    until it reads the user's real `options/*.xml`.
-  - Remove "Switch Language to Spanish/English" until I18N-01 lands.
-  - "Terminal: Run Project Task": run the active build system, or remove.
-  - Plugin palette commands: behind `experimental.plugins` (see X-01).
-- Acceptance: `rg` finds no hardcoded identity, no fake fallback settings, no
-  command whose handler ignores its input. A test per removed fallback.
+### 2.1 Architecture health (good)
 
-### A-02 — `experimental.*` flag infrastructure
-- Priority: P0 · State: `DONE`
-- Scope: a typed `experimental` settings section in `lux-config`; palette,
-  menu and keymap entries can declare a required flag and are hidden when it
-  is off; `docs/STATUS.md` "Experimental" lists each flag.
-- Acceptance: a flagged command is absent from the palette, menu and keymap
-  dispatch with the flag off and present with it on.
+- `./scripts/check-limits.sh` green (≤600 lines / ≤25 fields).
+- 15 crates, ~582 `.rs` files, 26 ADRs — layering matches
+  `docs/ARCHITECTURE.md`.
+- Track A truth pass largely landed: git commit uses `user.name` /
+  `user.email` + message prompt; plugins gated; STATUS compacted.
+- LSP session binding is real (`LspState::session` / `sync` / `bindings`);
+  F1 “dead session” finding is **obsolete**.
+- Incremental syntax (`lux-syntax` mirror / tree_diff / intern) is in flight
+  with allocation tests; B-01 still open on error-recovery cost.
 
-### A-03 — STATUS.md truth pass
-- Priority: P0 · State: `DONE`
-- Done: STATUS.md rewritten to 176-line compact capability table; chronological
-  notes extracted to `docs/status-history.md` (957 lines). All "works" rows
-  verified against current binary; downgraded claims.
-- Acceptance: every "works" row links a test or an evidence capture.
+### 2.2 Critical gaps (code)
 
-### A-04 — Make LSP UI honest in the meantime
-- Priority: P0 · State: `DONE` · Superseded by L-01 if L-01 lands first.
-- Done by message, not by hiding: a language command with no server reports "No language server for this file" or "still starting".
-- Scope: hide LSP commands and keys whose session is absent, instead of
-  failing silently; show "No language server for <lang>" in the status bar.
+| ID | Finding | Evidence | Track |
+|---|---|---|---|
+| AF-01 | Plugin `Linker` empty; host I/O stubs return `Unimplemented` | `crates/lux-plugin/src/host.rs` | X-02 |
+| AF-02 | LSP rename / code actions / signature / inlays exist in `lux-lsp` but not wired in `crates/lux/src/lsp` | STATUS rows ❌/~; no UI modules | L-03, L-05 |
+| AF-03 | Completion: buffer-word fallback marked `dead_code`; popup merge incomplete | `lsp/auto_complete.rs` | L-02 |
+| AF-04 | Format applies outside undo contract (STATUS) | STATUS LSP formatting ~ | L-04 |
+| AF-05 | Tree-sitter golden tokens 27/54; no injections module | STATUS; `lux-syntax` sources | L-07 |
+| AF-06 | Huge-file detect without streaming edit path | `lux-core/src/huge_file.rs`; STATUS ~ | B-03 |
+| AF-07 | UI-thread / sync FS debt still annotated | `goto/search.rs`, `git/mod.rs` Q-02 comments | Q-02 |
+| AF-08 | `git/live.rs` uses `thread::sleep` | polling smell vs rule 5 | G / Q |
+| AF-09 | `unimplemented!()` arms in git/conflict/about paths | `git/mod.rs`, `conflict.rs`, `about.rs` | Q-03 / G |
+| AF-10 | `when` clauses on keymaps not fully evaluated in dispatch | config has `when`; C-01 still open | C-01 |
+| AF-11 | `lux-ui` RTL / i18n catalog unused in painted strings | STATUS i18n/RTL ❌ | P-04 |
+| AF-12 | Windows absent from CI; Linux behavioral STATUS ❌ | `.github/workflows/ci.yml`; STATUS header | P-01 |
+| AF-13 | Real-server LSP tests not required in CI | ignored tests; Q-04 | Q-04 |
+| AF-14 | Dead-code expects clustered in menu/LSP/autocomplete | `rg allow/expect(dead_code)` | Q-03 |
+| AF-15 | Syntax worker error-recovery path can explode latency | TODO B-01 notes; tree-sitter ERROR trees | B-01 |
+
+### 2.3 Performance audit snapshot
+
+- Documented budgets: cold start <150 ms, key→pixel p99 <8 ms, scroll
+  frame ≤16 ms, 100 MB open <1 s & RSS <3×, idle RSS <150 MB / 10 tabs.
+- Historical e2e miss (macOS CI run cited in prior backlog): cold start
+  ~706 ms, key→pixel p99 ~28.8 ms, 100 MB ~9 s, scroll ~51.6 ms — **must
+  be re-measured** after B-01/B-02; do not treat component benches as
+  product proof.
+- `macos-perf.yml` / `h2-present.yml` exist; gating on quiet hardware
+  (B-05) is still the missing institutional control.
+
+### 2.4 Product honesty audit
+
+- STATUS correctly marks Linux/Windows mostly ❌ and LSP advanced rows ❌.
+- Experimental plugins flagged — good.
+- Remaining honesty risks: marketing numbers on README/site must track
+  the latest gated PERFORMANCE rows; incomplete completion UX must not be
+  sold as “Zed-grade LSP.”
 
 ---
 
-## Track B — Performance budgets end to end (P0)
+## 3. Track B — Performance (P0) — category foundation
 
-*The reason Lux exists. Each item ends with an H-row of `macos-perf.yml`
-within budget on the reference machine.*
-
-### B-01 — Incremental highlighting and folding
+### B-01 — Incremental highlighting under error recovery
 - Priority: P0 · State: `IN_PROGRESS`
-- Scope: re-highlight only `changed_ranges` ∪ visible range after an edit;
-  keep tokens per line in a structure that shifts on line insert/delete;
-  recompute folds lazily from changed ranges. Intern capture names (no
-  `String` per token).
-- Acceptance: 20k-line reparse + highlight < 2 ms after one keystroke
-  (today 16.77 ms whole-doc); H2 p99 < 8 ms.
-- Done: `lux_syntax::Highlights` re-queries only the edited lines plus the
-  spans whose tree shape changed, each grown to the node around it (a
-  pattern can capture an unchanged node because a sibling changed) and
-  over the cached tokens it touches; the other tokens shift by the edit and
-  the changed slice is spliced in. Shape changes come from `tree_diff`,
-  which walks only the edited path; when either tree has a syntax error,
-  tree-sitter's whole-tree `changed_ranges` scan is added, because error
-  recovery rebuilds nodes away from the edit. Capture names are interned (`Token::kind` is
-  `&'static str`). The worker sends the colors first and the folds after,
-  and skips the fold walk while more edits are queued; the walk itself
-  skips one-line subtrees and no longer calls `Node::parent` (9.4 → 3.0 ms
-  on 20k lines). Markdown inline tokens are scoped to the paragraphs that
-  meet the range instead of copying the whole rope. Measured (dev machine,
-  not gated hardware): 1.71 ms after one keystroke on 20k lines, of which
-  the tree-sitter reparse is ~1.5 ms; whole-document highlight is 23.2 ms on
-  the same machine. Fuzz: tokens and folds equal a full highlight of the
-  same tree after random edit batches in Rust, Markdown, Python,
-  JavaScript and HTML, plus error-free edit runs in Rust and Python that
-  exercise the walk without the fallback (5000 seeds each when this
-  landed; `LUX_SYNTAX_FUZZ_SEEDS`).
-- Left: a keystroke that leaves a syntax error measures 2.47 ms on the same
-  file (2.95 ms when B-01 landed; B-02 removed a quadratic token check),
-  over the 2 ms budget: the whole-tree `changed_ranges` scan costs ~1 ms
-  there. Typing in the middle of code often passes through such states.
-  Bounding that scan needs a walk that is safe under error recovery;
-  nothing found so far is.
-- Deviations: tokens stay in one sorted list with absolute offsets rather
-  than per line; shifting 55k tokens costs ~0.09 ms, so a per-line
-  structure did not earn its complexity. Folds are recomputed whole (after
-  the colors are sent): an edit inside an error can move rows far from
-  any shape change, so limiting the walk was not safe.
-- H2 is measured on a plain-text file (`scripts/h2-key-frame.sh`), so it
-  does not exercise highlighting; it stays open under B-04 (the macos-15 run
-  measured 28.80 ms). A run of the same script on a 20k-line Rust file on
-  a developer machine measured 3.93-4.27 ms (B-02).
-- Found: opening a split parses and highlights each inactive pane's file
-  on the UI thread (`split.rs`, `session.rs::pane_tokens`); added to B-04.
-- Found (B-02): an error near the top of a long file can make tree-sitter's
-  Rust grammar recover the rest of the file as one deeply nested `ERROR`.
-  Each reparse then takes 1.65 s on 20k lines and 4.3 s on 100k (release;
-  a fresh parse costs the same), and until the error is fixed every `fn`
-  below loses its keyword color and every line gets a fold. The worker
-  now applies queued edits in one reparse and stays linear in that tree
-  (it used to overflow its stack and go quadratic), but the reparse
-  itself is tree-sitter's. Options: a parse timeout through
-  `parse_with_options` that keeps the last good tree's colors, or
-  limiting a reparse to the edited top-level items. Needs a decision.
+- Scope: finish the changed-range highlighter; bound whole-tree
+  `changed_ranges` cost when the grammar recovers into a giant `ERROR`;
+  consider parse timeout keeping last-good colors (ADR if needed).
+- Acceptance: 20k-line Rust keystroke reparse+highlight < 2 ms even through
+  transient syntax errors; fuzz tokens/folds ≡ full highlight.
 
 ### B-02 — No whole-buffer copies on the edit path
-- Priority: P0 · State: `DONE`
-- Scope: remove `buffer.text()` from `app/syntax.rs` edit sync; LSP sync sends
-  incremental `TextDocumentContentChangeEvent`s from the edit transaction
-  (UTF-16 ranges) and drops its `String` mirror; Find All / Cmd+D / tag
-  matching search the rope (chunked regex or `memchr` over chunks).
-- Acceptance: an allocation test proves no allocation proportional to buffer
-  size per keystroke or per Cmd+D on a 100k-line file.
-- Done: `DocumentSync::edit` sends one ranged change per edit of the
-  transaction, in order, from a rope mirror (an edit inside a `\r\n` is
-  widened over it, since LSP has no position there; a property test found
-  that); undo and redo send their edits too (`App::undo_step`/`redo_step`
-  replace four copies), so they no longer reparse from scratch either. The
-  syntax worker sends a patch per edit instead of its whole token list (a
-  `TokenMirror` on the UI applies it; empty tokens are kept by shifts so
-  indices stay valid) and applies queued edits in one reparse. Find All, the
-  search bar's live matches, Cmd+D, select all occurrences and
-  expand-to-tag search the rope with `regex-cursor` (ADR 0022). Allocation
-  tests on 100k lines / 4.9 MB: 37 KB on the UI thread per keystroke with
-  the syntax worker running, 1.1 KB of Rust allocations in the worker per
-  keystroke (was a 12 MB token clone), < 16 KB per `didChange`, 9-42 KB
-  per search. Checked in the release app (20k-line Rust file, 40 keys):
-  key to frame p99 3.93-4.27 ms on a developer machine; colors settle to
-  a full highlight.
-- Fixed on the way: multi-cursor (and Replace All, and undo) edits gave
-  tree-sitter offsets computed on the final text, wrong for every edit but
-  the last; expand-to-tag mixed byte and char offsets and copied the buffer
-  once per candidate tag (9.4 GB allocated, 142 s on 4.9 MB; now 42 KB).
-- Deviations: servers that negotiate full sync still get the whole text
-  per change (the protocol requires it). Fold ranges are still sent whole,
-  once typing pauses (they are recomputed whole, see B-01). Replace All
-  reads the document into a string to expand capture groups (an explicit
-  command). Lines are ropey's lines, which also break on U+2028, NEL, VT
-  and FF where LSP does not; the app's existing positions already did.
-- Not covered: the git gutter's worker copies the text to diff it
-  (debounced, off the UI thread); the rendered Markdown view copies and
-  reparses the document every frame it draws (added to B-04).
+- Priority: P0 · State: `DONE` (carry verification)
+- Re-verify allocation tests still green after L-02/L-03 land; keep git
+  gutter / Markdown preview copies off the keystroke path (see B-04).
 
-### B-03 — Huge files [carries H3/H4/H6]
+### B-03 — Huge files (beat Peeknext/Sublime narrative)
 - Priority: P0 · State: `OPEN`
-- Scope: load on a worker in chunks and show the first screen before the
-  whole file is decoded; editable above 10 MB with syntax off over a
-  threshold; peak RSS < 3× file; line index built incrementally.
-- Acceptance: open 100 MB < 1 s to first frame, extra RSS < 3×, typing works.
+- Scope: chunked worker load; first screen before full decode; editable
+  past 10 MB; syntax off over threshold; incremental line index; peak RSS
+  < 3×; binary/hex read-only viewer for non-text (CudaText parity wedge).
+- Acceptance: 100 MB < 1 s to first frame; typing works; published receipt
+  beside Sublime/Zed/Peeknext method.
 
-### B-04 — Cold start and scroll [carries H1/H5]
+### B-04 — Cold start and scroll
 - Priority: P0 · State: `OPEN`
-- Scope: profile the 706 ms / 246 ms cold start; defer everything not needed
-  for the first frame (grammars, themes beyond the active one, session tabs
-  beyond the active one, git, watchers). Highlight inactive split panes on
-  the syntax worker instead of the UI thread. Bound per-frame work while scrolling
-  (glyph cache warmup, minimap). The rendered Markdown view copies and
-  reparses the whole document every frame it draws (`render/markdown.rs`).
-  Opening a file waits on the UI thread for the first parse
-  (`App::start_highlighter` calls `recv`).
+- Scope: defer grammars/themes/session/git/watchers until after first
+  frame; inactive split panes highlight on worker; bound glyph/minimap
+  work while scrolling; stop Markdown full reparse every frame; never
+  `recv` the first parse on the UI thread.
 - Acceptance: cold start < 150 ms; no scroll frame > 16 ms on 50k lines.
 
 ### B-05 — Gate budgets on repeatable hardware
 - Priority: P0 · State: `OPEN`
-- Scope: a self-hosted macOS runner (or a documented manual protocol with
-  committed receipts if no runner is available — rule 3 forbids gating on
-  noisy hosted runners); `check-bench-regression.sh` runs there; Sublime
-  Text and Zed timed with the same method for the comparison table.
-- Acceptance: a failing budget fails the job on that runner.
+- Scope: self-hosted macOS runner or committed manual protocol; run
+  `check-bench-regression.sh`; same harness times Sublime and Zed for a
+  public comparison table on the site.
+- Acceptance: a failed budget fails the job.
+
+### B-06 — Idle RSS and binary size narrative
+- Priority: P1 · State: `OPEN`
+- Scope: idle RSS < 150 MB with 10 tabs; compressed desktop binary < 40 MB;
+  document vs VS Code / Zed / Lite XL in PERFORMANCE.md.
 
 ---
 
-## Track L — Language intelligence (P0/P1)
+## 4. Track L — Language intelligence (P0/P1) — beat Zed’s editor core
 
-*Zed's strongest advantage over Sublime. `lux-lsp` already implements most
-requests; the app must use them.*
-
-### L-01 — Wire the LSP session into the app (fixes F1)
+### L-01 — LSP session wiring
 - Priority: P0 · State: `DONE`
-- Done: session handed back and bound per document (shared `DocumentSync` per server), full-text `didChange`, `didSave`, `didClose` on last view, event-driven diagnostics (empty lists clear), UTF-16 positions, canonical server URLs, wait for `initialize`, start failures reported. Verified in the app against a real rust-analyzer (`lsp::real_server_tests`, ignored until Q-04 installs servers in CI). `jump_to_location` opens a file that is not open through the document worker and moves the caret when it lands; server locations under the canonical root map back to the app's spelling. The real-server test covers diagnostics, hover docs, same-file and cross-file F12. CI coverage is Q-04.
-- Scope: the spawn thread hands `(session, DocumentSync)` back through the
-  existing `LspEvent` channel; the app keeps one session per (language,
-  root) and routes every open buffer of that language to it; `didChange`
-  from B-02, `didSave`, `didClose`; diagnostics pushed through a channel +
-  waker instead of the 150 ms sleep loop; UTF-16 position conversion in one
-  place; `jump_to_location` opens files through the document worker.
-- Acceptance: against a real rust-analyzer (CI job that installs it):
-  diagnostics update while typing, F12 jumps across files, hover shows docs.
+- Keep regression tests; expand Q-04 CI.
 
 ### L-02 — Completion that feels native
 - Priority: P0 · State: `IN_PROGRESS`
-- Done: `auto_complete` module with `AutoCompleteState` tracking prefix, debounce,
-  trigger chars. Auto-trigger on identifier chars in `input.rs`. Prefix replacement
-  via `Edit::delete` + `Edit::insert` (not `insert_at_cursor`) in
-  `handle_completion_popup_key`. Snippet expansion via `lux_core::snippets::insert`
-  when `InsertTextFormat::SNIPPET`. `CompletionItem` resolve path for `textEdit` /
-  `InsertReplaceEdit`. Buffer-word completion fallback (`buffer_word_completion`)
-  with `#[expect(dead_code)]`. `completionItem/resolve` for docs. Tab/Enter accept.
-  Debounce by event (request_pending flag), not timer.
-- Left: LSP response handler wired to show popup items in the UI (completion_popup
-  state population from CompletionsReady event); completion popup visible rendering;
-  scroll/filter within popup; `completionItem/resolve` for docs on hover; buffer-word
-  completion merged into popup when no server present.
-- Acceptance: typing `std::col` in Rust lists `collections` within one frame
-  of the server reply and accepting replaces the prefix.
+- Left: reliably populate/render/filter/scroll the popup; resolve docs;
+  merge buffer-word fallback when no server; trigger-character polish;
+  Replace vs Insert modes (Sublime LSP parity).
+- Acceptance: `std::col` → `collections` within one frame of reply;
+  accepting replaces the prefix; works offline via buffer words.
 
 ### L-03 — References, rename, code actions, signature help
-- Priority: P1 · State: `OPEN`
-- Scope: references in a results list (reuse the Find Results tab format,
-  F4 navigation); rename with a preview of the workspace edit; code actions
-  via a lightbulb in the gutter and Cmd+.; signature help popup while
-  typing arguments; `workspace/applyEdit` from the server; every edit goes
-  through the undo history (no `app.buffer` replacement — fixes the format
-  bug).
-- Acceptance: rename a Rust function used in 3 files, undo restores all.
+- Priority: P0 · State: `OPEN`
+- Scope: references results list + F4; rename preview of `WorkspaceEdit`;
+  gutter lightbulb + Cmd+.; signature help while typing args;
+  `workspace/applyEdit`; every edit through undo history.
+- Acceptance: rename across 3 Rust files; undo restores all; verified with
+  rust-analyzer **and** typescript-language-server.
 
-### L-04 — Formatting with real options
+### L-04 — Formatting
 - Priority: P1 · State: `OPEN`
-- Scope: format document/selection with tab size and spaces from settings
-  and `.editorconfig`; format on save setting; edits as one undo step.
+- Scope: format doc/selection with tab/editorconfig options; format on
+  save; one undo step; never replace the buffer outside history.
 
 ### L-05 — Inlay hints and semantic tokens
 - Priority: P2 · State: `OPEN`
-- Scope: inlay hints rendered as dimmed virtual text that does not shift
-  caret math; semantic tokens layered over tree-sitter highlight, off by
-  default per language.
+- Scope: dimmed virtual text that does not shift caret math; semantic
+  tokens over tree-sitter, off by default per language.
 
-### L-06 — User-configurable language servers
+### L-06 — User-configurable language servers (Helix-grade defaults)
 - Priority: P1 · State: `OPEN`
-- Scope: `lsp.servers` in settings (command, args, languages,
-  initializationOptions, settings for `workspace/configuration`), more than
-  one server per language (e.g. pyright + ruff), `didChangeWatchedFiles` from
-  the workspace watcher, `workspace/symbol` merged into Goto Symbol in
-  Project, server status and restart in the palette.
+- Scope: `lsp.servers` settings; multiple servers per language; watched
+  files; workspace symbols in Goto; status/restart commands; curated
+  default map for popular languages (install instructions, not bundling
+  Node runtimes without ADR).
 
 ### L-07 — Tree-sitter depth
 - Priority: P1 · State: `OPEN`
-- Scope: injections (HTML ↔ JS/CSS, Markdown fences, Rust/JS template
-  strings where grammars allow); `folds.scm`/`indents.scm` replace the
-  hand-written node-kind lists; `locals.scm` for highlight of definitions;
-  golden token tests for all 54 grammars (27 today).
-- Acceptance: a fenced ```rust block in Markdown is highlighted as Rust.
+- Scope: injections (HTML↔JS/CSS, Markdown fences, template strings);
+  `folds.scm` / `indents.scm` / `locals.scm`; golden tokens for **all**
+  bundled grammars (27 → 54+).
+- Acceptance: fenced Rust in Markdown highlights as Rust.
 
 ### L-08 — Structural selection and navigation
 - Priority: P1 · State: `OPEN`
-- Scope: expand/shrink selection by syntax node (Zed `Alt+Up/Down`, Sublime
-  `Cmd+Shift+Space` semantics kept), jump to matching bracket/tag, select
-  enclosing brackets, move between sibling nodes.
+- Scope: expand/shrink by syntax node (Zed Alt+Up/Down); sibling moves;
+  select enclosing brackets/tags.
 
 ### L-09 — Outline and breadcrumbs
 - Priority: P1 · State: `OPEN`
-- Scope: breadcrumbs above the editor from the symbol tree (clickable); an
-  outline panel in the sidebar following the caret; both from tree-sitter
-  symbols, upgraded with `documentSymbol` when a server is present.
+- Scope: clickable breadcrumbs; outline sidebar following caret;
+  tree-sitter first, `documentSymbol` when available.
+
+### L-10 — Problems UX parity
+- Priority: P1 · State: `OPEN`
+- Scope: keyboard nav, severity filters, “next problem in file,” status
+  bar counts clickable into the panel (VS Code contract).
 
 ---
 
-## Track E — Editing parity (P1)
+## 5. Track E — Editing parity (P1) — beat Sublime muscle memory
 
-### E-01 — Expose core operations that have no command
+### E-01 — Expose core text operations
 - Priority: P1 · State: `OPEN`
-- Scope: Sort Lines (case-sensitive and not), Reverse, Unique, Shuffle;
-  Upper/Lower/Title/Swap case; snake/camel/kebab conversions; Wrap
-  Paragraph at Ruler (`Alt+Q`); Join; Indentation conversion
-  (tabs ↔ spaces); Line Endings conversion. Each in palette, menu and keymap.
+- Sort / Reverse / Unique / Shuffle; case transforms; snake/camel/kebab;
+  Wrap Paragraph; Join; tabs↔spaces; line-ending conversion — palette,
+  menu, keymap.
 
 ### E-02 — Jump history and marks
 - Priority: P1 · State: `OPEN`
-- Scope: Jump Back/Forward (`Ctrl+-` / `Ctrl+Shift+-`) across files, recorded
-  on goto, find, definition and large caret moves; Sublime marks
-  (`Cmd+K Space`, select to mark, swap with mark).
+- Jump Back/Forward across files; Sublime marks (`Cmd+K Space`, select to
+  mark, swap).
 
 ### E-03 — Whitespace and visual aids
 - Priority: P1 · State: `OPEN`
-- Scope: `editor.renderWhitespace` (none/selection/boundary/all), trailing
-  whitespace highlight, column rulers already exist — add per-language.
+- `editor.renderWhitespace` modes; trailing whitespace highlight;
+  per-language rulers.
 
 ### E-04 — Incremental find and quick find
 - Priority: P2 · State: `OPEN`
-- Scope: Cmd+I incremental find, Cmd+E use selection for find, Cmd+Shift+E
-  for replace, Alt+F3 / Ctrl+Cmd+G quick find all.
+- Cmd+I, Cmd+E / Cmd+Shift+E, Alt+F3 / Ctrl+Cmd+G.
 
 ### E-05 — Smooth scrolling and caret animation
 - Priority: P2 · State: `OPEN`
-- Scope: animated scroll for page/goto/minimap jumps (frame-driven by the
-  display link, not a timer); optional smooth caret
-  (`editor.caretAnimation`). Both respect "reduce motion".
+- Display-link driven; respect reduced motion.
+
+### E-06 — Snippets ecosystem
+- Priority: P2 · State: `OPEN`
+- User/project snippet files; Tab-trigger discoverability; HTML/CSS
+  convenience without becoming an IDE.
 
 ---
 
-## Track V — Views and navigation (P1)
+## 6. Track V — Views and navigation (P1)
 
-### V-01 — Transient preview tabs [ST-NAV-01]
+### V-01 — Transient preview tabs everywhere
 - Priority: P1 · State: `IN_PROGRESS`
-- Done on main (#150): a transient preview tab in Goto Anything. Left: the
-  sidebar single click, Find Results and references, per the scope below.
-- Scope: one italic preview tab per pane for Cmd+P navigation, single click
-  in the sidebar, Find Results jumps and references; it becomes permanent on
-  edit, double click or Enter; Escape in Cmd+P restores the previous tab,
-  carets and scroll.
-- Acceptance: arrowing through 10 files in Cmd+P then Escape leaves the tab
-  strip unchanged.
+- Done: Goto Anything preview. Left: sidebar single-click, Find Results,
+  references — Escape restores previous tab/carets/scroll.
 
-### V-02 — Syntax-colored minimap [ST-MAP-01]
-- Priority: P1 · State: `DONE`
-- Done on main (#155): syntax-colored word strokes keyed on the token
-  generation (`minimap/colors.rs`).
-- Scope: per-token micro-strokes colored from the active scheme, cached per
-  line and invalidated with the token cache; folded lines hidden; one
-  instanced draw.
-- Acceptance: the minimap shows function structure and colors; frame budget
-  holds on 50k lines.
+### V-02 / V-03 — Minimap
+- Priority: P1 · State: `DONE` (syntax color + drag)
+- Keep frame budget under B-04 load.
 
-### V-03 — Interactive minimap [ST-MAP-02]
-- Priority: P2 · State: `DONE`
-- Done on main (#155): draggable viewport box, git and bookmark marks.
-- Scope: drag the viewport box to scroll continuously; theme-derived match
-  ticks (not hardcoded gold), bookmarks, git change and diagnostic marks.
+### V-05 — Project symbol search timing
+- Priority: P1 · State: `IN_PROGRESS`
+- Cmd+Shift+R on 50k-line projects on gated hardware; index unsaved
+  buffers; lower indexer priority.
 
-### V-04 — Tab drag acceptance [ST-TAB-02]
-- Priority: P2 · State: `DONE`
-- Done on main (#170): each split group has its own tab strip; dropping a
-  tab on another group's strip moves it there.
-- Scope: finish drag between panes; verify on a Mac.
+### V-06 — Find in Files completeness
+- Priority: P1 · State: `IN_PROGRESS`
+- Match columns, whole word, context lines, result cap, unsaved buffers,
+  report non-UTF-8 instead of silent skip; frame budget on 5k files.
 
-### V-05 — Project symbol search timing [ST-NAV-03]
-- Priority: P1 · State: `IN_PROGRESS` (carry over)
-- Remaining: Cmd+Shift+R timing on a 50k-line project on gated hardware;
-  reduced indexer thread priority; index unsaved buffers.
+### V-07 — Multibuffer / multi-file edit surface (Zed-inspired, scoped)
+- Priority: P2 · State: `OPEN`
+- Optional results buffer that supports multi-file edits as one undo
+  group — ADR required; do not fake it.
 
-### V-06 — Find in Files remaining [ST-FIND-02]
-- Priority: P1 · State: `IN_PROGRESS` (carry over)
-- Remaining: frame budget in a real window on 5,000 files; add column/match
-  ranges, whole word, context lines, result cap; search unsaved buffers;
-  stop skipping non-UTF-8 files silently (report them).
+### V-08 — Distraction-free and zen polish
+- Priority: P2 · State: `OPEN`
+- Match Nova/Sublime focus modes: chrome fade, centered column, typewriter
+  scrolling option.
 
 ---
 
-## Track D — Visual design (P1)
+## 7. Track D — Visual design (P1) — win side-by-side screenshots
 
-*Lux is judged side by side with Sublime Text. Each item closes with a new
-`docs/compare/` capture beside Sublime and Zed on the same fixture.*
+Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 
-### D-01 — Scope selectors and font styles (fixes D1)
+### D-01 — Scope selectors and font styles
 - Priority: P1 · State: `OPEN`
-- Scope: map tree-sitter captures to TextMate scope names
-  (`variable.parameter`, `storage.type`, `support.type`,
-  `constant.other.placeholder`, …) per grammar; match scheme rules with real
-  scope-selector specificity instead of fixed buckets; carry `font_style`
-  (italic, bold, underline) and `background` to the renderer; load italic
-  and bold faces of the active family (synthetic oblique only as fallback).
-- Acceptance: the Monokai capture matches Sublime's colors and italics on
-  `monokai.rs` token for token.
+- Real TextMate-style specificity; `font_style` italic/bold/underline;
+  load real italic/bold faces (synthetic fallback only).
 
-### D-02 — UI typography (fixes D2)
+### D-02 — UI typography
 - Priority: P1 · State: `OPEN`
-- Scope: tabs, status bar, sidebar, goto rows and panels use the system UI
-  face at the platform size; code, line numbers and code previews stay
-  monospace.
+- System UI face for tabs, status, sidebar, goto, panels; mono for code
+  only.
 
-### D-03 — Gutter layout (fixes D3, D4)
+### D-03 — Gutter layout
 - Priority: P1 · State: `OPEN`
-- Scope: right-aligned numbers with left/right padding, caret-line number
-  highlighted from the scheme (`gutter_foreground_highlight`), fold markers
-  in their own column shown on hover or for folded regions, git marks
-  between numbers and text; indent guides start at the first indent level
-  and use the scheme's `guide` / `active_guide` colors.
+- Right-aligned numbers, padding, caret-line highlight, fold column,
+  git marks between numbers and text; indent guides not reading as carets.
 
-### D-04 — Overlay polish (rest of D5)
+### D-04 — Overlay polish
 - Priority: P2 · State: `OPEN`
-- Scope: density and icons are done (#163). Dim keybindings to the
-  scheme's muted foreground; icons only where they carry information (file
-  type, symbol kind).
+- Dim keybindings; informative icons only; selected-row action footer
+  (Zed-like).
 
-### D-05 — Sidebar icons and states (fixes D6)
+### D-05 — Sidebar icons and states
 - Priority: P2 · State: `OPEN`
-- Scope: a small bundled icon set (folder open/closed, common file types,
-  generic file) tinted from the theme; hover, selection and focused-row
-  treatment from the scheme; disclosure chevrons, not triangles.
+- Bundled file/folder icons; hover/selection/focus from scheme.
 
-### D-07 — No empty tab for a folder (fixes D9)
+### D-06 — Notices in-window
 - Priority: P2 · State: `OPEN`
-- Scope: `lux <folder>` and Open Folder show the sidebar and an empty
-  editor well with no tab; the first file opened takes the first tab; Cmd+N
-  still makes an Untitled tab.
+- Title = document + folder only; recovery/errors as dismissible banners.
 
-### D-06 — Notices in-window (fixes D7)
+### D-07 — No empty Untitled tab on Open Folder
 - Priority: P2 · State: `OPEN`
-- Scope: the title shows document and folder only; recovery, update and
-  error notices are a dismissible in-window banner with actions
-  (Restore / Discard).
+
+### D-08 — Theme fidelity pack
+- Priority: P2 · State: `OPEN`
+- Re-bless popular schemes after D-01; pixel diffs in CI for fixtures.
 
 ---
 
-## Track G — Git (P1)
+## 8. Track G — Git (P1)
 
-### G-01 — Commit and staging panel
+### G-01 — Staging panel + commit editor
 - Priority: P1 · State: `OPEN`
-- Scope: a sidebar Git view listing staged/unstaged files with stage,
-  unstage, discard (with confirmation); a commit message editor
-  (subject/body, amend toggle); identity from git config; hooks are not run
-  by gix — document that or run them through `git` (ADR).
+- Staged/unstaged list; discard confirm; subject/body; amend; hooks policy
+  ADR (gix vs system `git`).
 
 ### G-02 — Hunk actions and inline blame
-- Priority: P1 · State: `OPEN` · Carries [ST-SIDE-03] remainder
-- Scope: click a gutter mark for an inline diff popup with Revert/Stage
-  Hunk; inline blame for the caret line (author, relative date, summary)
-  toggled by setting; full blame view with authors and dates; decide and
-  document whether unsaved edits color the tree row.
-
-### G-03 — Side-by-side diff view
-- Priority: P2 · State: `OPEN`
-- Scope: file vs HEAD and staged vs HEAD in two synchronized panes reusing
-  the split view, with hunk navigation.
-
-### G-04 — Safety and compatibility
 - Priority: P1 · State: `OPEN`
-- Scope: refuse branch switch over uncommitted changes that would be
-  overwritten; make stash compatible with `git stash` or remove it;
-  remotes (fetch/pull/push) via the system `git` binary on a worker with an
-  ADR, since gix push is limited.
+- Inline diff popup Revert/Stage; caret-line blame; full blame view.
+
+### G-03 — Side-by-side diff
+- Priority: P2 · State: `OPEN`
+- File vs HEAD / staged vs HEAD; hunk navigation.
+
+### G-04 — Safety and remotes
+- Priority: P1 · State: `OPEN`
+- Refuse destructive branch switches; stash compatibility; fetch/pull/push
+  via system `git` on a worker (ADR); replace `git/live.rs` sleep with
+  event-driven updates.
+
+### G-05 — Conflict completeness
+- Priority: P1 · State: `OPEN`
+- Resolve rename and delete/modify conflicts (STATUS limitation); remove
+  `unimplemented!()` arms or hide UI.
 
 ---
 
-## Track C — Configuration and keymaps (P1)
+## 9. Track C — Configuration (P1)
 
-### C-01 — User keybindings file and contexts [ST-EXT-02]
+### C-01 — User keybindings + evaluated contexts
 - Priority: P1 · State: `OPEN`
-- Scope: `keymap.user.jsonc` layered over the preset; evaluate `context`
-  (`selection_empty`, `overlay_visible`, `auto_complete_visible`,
-  `panel_has_focus`, `setting.*`, `selector` by scope); move the hardcoded
-  keys in `lsp.rs` and `menu/chords.rs` into the keymap; "Keybindings" opens
-  default and user side by side; conflict report in the palette.
-- Acceptance: a Tab binding with `auto_complete_visible` only fires with the
-  popup open.
+- `keymap.user.jsonc`; evaluate `when` (`selection_empty`,
+  `overlay_visible`, `auto_complete_visible`, …); move hardcoded LSP/menu
+  chords into keymap; conflict report.
 
-### C-02 — Per-language, project and `.editorconfig` settings
+### C-02 — Per-language / project / `.editorconfig`
 - Priority: P1 · State: `OPEN`
-- Scope: use the Default/User/Project/Folder/Language layers that already
-  exist in `lux-config/src/layering`; wire `.editorconfig`; status bar shows
-  the effective indentation and its source.
+- Wire existing layering; status bar shows indent source.
 
-### C-03 — Side-by-side settings [ST-EXT-01]
+### C-03 — Side-by-side settings + JSONC comment preserve
 - Priority: P2 · State: `OPEN`
-- Scope: Cmd+, can open documented defaults (read-only) beside the user file
-  in addition to the Settings page; hot reload on save; writes from the
-  Settings page preserve JSONC comments (today `set_string_setting` deletes
-  them).
 
-### C-04 — `.sublime-build` and task files [ST-BUILD-01]
+### C-04 — Build systems interactive verify
 - Priority: P1 · State: `IN_PROGRESS`
-- Done on main (#151): `.sublime-build` files with variables, variants and
-  selectors, covered by app-level tests. Left: the interactive check in the
-  macOS window before `DONE`.
-- Scope: load `.sublime-build` from the project and user dirs (cmd, shell_cmd,
-  file_regex, line_regex, working_dir, selector, env, variants, variables
-  `${file}` `${file_path}` `${file_name}` `${file_base_name}` `${folder}`
-  `${project_path}`); Build With picks variants; F4/Shift+F4 from
-  `file_regex`.
-- Acceptance: Cmd+B on a file with a compile error, then F4 lands on the
-  error's file, line and column.
+- Loader done; verify Cmd+B → F4 in a real macOS window.
+
+### C-05 — Settings search and migration UX
+- Priority: P2 · State: `OPEN`
+- Fuzzy settings search (VS Code contract); importer coverage tests for
+  real VS Code / Sublime user files.
 
 ---
 
-## Track T — Terminal and output (P1)
+## 10. Track T — Terminal and tasks (P1/P2)
 
-### T-01 — Event-driven terminal output (fixes F6)
-- Priority: P0 · State: `DONE`
-- Scope: the PTY reader thread calls the event-loop waker on output.
-  (`visible_cells` buffer reuse moved to T-03.)
-- Acceptance: `yes | head -100000` repaints continuously without input.
-
-### T-02 — Build output panel [ST-BUILD-02]
-- Priority: P1 · State: `DONE`
-- Done on main (#153): build output dock with finish and cancel lines.
-- Scope: a dedicated output panel separate from the terminal, error/warning
-  coloring from `file_regex`, Cancel Build (`Ctrl+C` / menu) shows
-  `[Cancelled]`, exit code and elapsed time.
+### T-01 / T-02 — Event-driven PTY + build panel
+- State: `DONE` — protect with regression tests.
 
 ### T-03 — Terminal polish
 - Priority: P2 · State: `OPEN`
-- Scope: true color, OSC 8 hyperlinks, bracketed paste, configurable
-  scrollback, Cmd+click `file:line` opens in the editor; `visible_cells`
-  fills a reused buffer instead of allocating rows every frame.
+- True color, OSC 8, bracketed paste, configurable scrollback, Cmd+click
+  `file:line`, reuse `visible_cells` buffer.
+
+### T-04 — Task profiles
+- Priority: P2 · State: `OPEN`
+- Named tasks beyond `.sublime-build`; problem matchers; parallel tasks
+  without becoming a full task runner IDE.
 
 ---
 
-## Track X — Extensions (P1/P2)
+## 11. Track X — Extensions (P1) — without a marketplace
 
-### X-01 — Flag the plugin host (fixes F2 for now)
-- Priority: P0 · State: `DONE`
-- Done: every `plugin.*` command behind `experimental.plugins`; STATUS corrected. Sample install from bundle resources on a worker moved to X-02.
-- Scope: every plugin command behind `experimental.plugins`; STATUS downgraded.
+### X-01 — Experimental gate
+- State: `DONE`
 
-### X-02 — A real extension API (ADR first)
+### X-02 — Real WIT/plugin API
 - Priority: P1 · State: `OPEN`
-- Scope: WIT world with host imports: register commands, read buffer and
-  selections, apply edits as one undo step, subscribe to events (save,
-  open, selection change), show status messages and quick-pick lists.
-  Extensions contribute themes, grammars, snippets and language-server
-  definitions declaratively (Zed's model). Runs on a worker with fuel
-  limits; compiled components cached. Install (including the samples, read
-  from the app bundle, not `CARGO_MANIFEST_DIR`) runs on a worker.
-- Acceptance: a sample extension that sorts imports runs from the palette
-  and is undoable; a theme extension appears in the theme picker.
+- Host imports: commands, buffer R/W as one undo step, events, quick-pick,
+  status; declarative themes/grammars/snippets/LSP defs; fuel + grants;
+  install from bundle on worker; sample “sort imports” extension.
+- Acceptance: sample runs from palette; theme extension appears in picker.
+
+### X-03 — Local extension manager UX
+- Priority: P2 · State: `OPEN`
+- Install/enable/disable from disk/URL with trust prompts; no remote
+  discovery index (non-goal). Document Package Control → Lux migration
+  patterns.
 
 ---
 
-## Track P — Platforms (P1)
+## 12. Track P — Platforms and accessibility (P0/P1)
 
-### P-01 — Windows and Linux as first-class
-- Priority: P1 · State: `OPEN`
-- Scope: Windows CI job (build, test, ConPTY tests); a menu for Linux and
-  Windows (in-window menu bar or native via `muda`, ADR); verify IME,
-  clipboard, file dialogs and fonts on each; STATUS columns filled from those
-  runs.
+### P-01 — Windows and Linux first-class
+- Priority: P0 · State: `OPEN` (for a credible #1 claim)
+- Windows CI (build/test/ConPTY); Linux behavioral STATUS fills; menus
+  (muda or in-window, ADR); IME/clipboard/dialogs/fonts verified.
 
-### P-02 — macOS window polish [ST-MAC-02]
-- Priority: P1 · State: `DONE`
-- Done on main (#162, ADR 0021): unified title bar and native fullscreen.
-  Not checked: inactive traffic lights on a light theme.
-- Scope: transparent title bar with tabs inset after the traffic lights;
-  native fullscreen; proxy icon; window tabbing off.
+### P-02 — macOS craft
+- Priority: P1 · State: `DONE` (unified title bar / fullscreen)
+- Verify inactive traffic lights on light themes; proxy icon polish.
 
-### P-03 — Font fallback verification [ST-MAC-01]
+### P-03 — Font fallback
 - Priority: P1 · State: `IN_PROGRESS`
-- Done on main (#160): CoreText fallback faces resolved on a worker. Left:
-  a pixel check of box drawing, CJK and emoji.
-- Scope: coverage fallback exists; verify color emoji, CJK and box drawing at
-  1× and 2×, then close or fix with CoreText/DirectWrite/fontconfig lookup.
+- Pixel-check box drawing, CJK, emoji at 1×/2×.
 
-### P-04 — i18n and RTL, real or removed
+### P-04 — i18n and RTL: ship or delete
 - Priority: P2 · State: `OPEN`
-- Scope: either load UI strings from a catalog keyed by `chrome.locale` and
-  use `lux_ui::rtl` in layout, or delete both and say so in STATUS.
+- Wire `Locale` catalog into painted strings + `lux_ui::rtl`, or remove
+  dead modules and correct STATUS/IDEAS.
+
+### P-05 — Accessibility depth
+- Priority: P1 · State: `OPEN`
+- VoiceOver regression suite; NVDA/Orca plans for P-01; high-contrast and
+  reduced-motion audits on all 20 themes.
+
+### P-06 — Auto-update honesty
+- Priority: P2 · State: `OPEN`
+- Wire `lux-pack` verification into the update path or remove UI promises.
+
+### P-07 — Mobile capability profile (later phases)
+- Priority: P2 · State: `OPEN`
+- UIKit/JNI backends per ADR 0004/0006 — editor+Git+syntax only; no fake
+  terminal/LSP UI on iOS.
 
 ---
 
-## Track Q — Code health (continuous, P1)
+## 13. Track Q — Code health (continuous)
 
-### Q-01 — Break up `App` and `UiOverlays`
+### Q-01 — Break up god-adjacent state
 - Priority: P1 · State: `OPEN`
-- Scope: extract cohesive sub-states (editor session, workspace, language
-  services, panels) so no struct is at the 25-field cap; collapse the four
-  copy-pasted LSP action functions into one request helper.
+- Extract cohesive sub-states before any struct sits at the 25-field cap;
+  collapse duplicated LSP request helpers.
 
-### Q-02 — Remove UI-thread I/O (fixes F6)
+### Q-02 — Eliminate remaining UI-thread I/O / polling
 - Priority: P0 · State: `IN_PROGRESS`
-- Guard: `crates/lux/clippy.toml` denies blocking `std::fs`/`Path` calls and
-  `Buffer::open`/`save` in the app crate (CI runs clippy with `-D warnings`).
-  A runtime panic guard cannot intercept `std::fs`, so the lint is the
-  guard. Every remaining call carries `#[expect(clippy::disallowed_methods,
-  reason = …)]`: worker, startup and CLI sites say so; UI-thread sites say
-  "Q-02 debt" — `grep -rn "Q-02 debt" crates/lux/src` is the work left.
-- Done (#174): install/uninstall CLI commands migrated to `ui_io` workers
-  (`cli/install.rs`, `menu/mod.rs`); `InstallCommand`/`UninstallCommand`
-  variants added to `ui_io::Done`; `conflict.rs` Compare/Reload guarded;
-  `goto/search.rs` Goto Anything index guarded; `macros/macro_def.rs` save
-  guarded; `project.rs` load/save guarded; `menu/recent.rs` load_disk
-  guarded; `app_icon.rs` macOS AppKit icon read guarded.
-- Rebase onto main (2026-11-30): main's #156-#158 moved the same work to
-  workers with its own design (importers, conflict bar, build detection,
-  session restore, Quick Switch Project), so this branch's versions were
-  dropped and main's kept; every disk call left in the app crate runs on a
-  worker or before the event loop. Not covered by the lint and still on
-  the UI thread: Goto Anything builds the folder index
-  (`goto/search.rs`, `WorkspaceIndex::build`) and Revert Hunk reads git
-  and replaces the buffer outside the undo history (`git/mod.rs`,
-  `revert_gutter_hunk`); the dropped commits had fixed both.
-- Scope: `goto/search.rs` (`file@sym`, `file#term`), `conflict.rs`
-  Compare/Reload, build detection `exists()`, settings importers — all
-  through the existing worker + notification pattern (ADR 0017).
-- Acceptance: a debug-build guard that panics on blocking fs calls from the
-  UI thread, enabled in tests.
+- Finish Goto Anything workerization; `revert_gutter_hunk` undo-safe +
+  off UI thread; purge `Q-02 debt` expects; replace `git/live` sleep;
+  debug panic guard for blocking FS on UI thread in tests.
 
-### Q-03 — Dead code and file sizes
+### Q-03 — Dead code, `unimplemented!`, file pressure
 - Priority: P2 · State: `OPEN`
-- Scope: delete or use `lux-ui` `rtl`/`surfaces`/`motion`/`chrome`; remove the
-  29 `#[allow(dead_code)]`; split files ≥ 550 lines before they block work.
+- Use or delete rtl/surfaces/motion leftovers; clear dead_code expects;
+  split files approaching 550+ lines; replace or hide `unimplemented!`
+  arms in git/conflict/about.
 
-### Q-04 — Real-server tests in CI
+### Q-04 — Real integration tests in CI
 - Priority: P1 · State: `OPEN`
-- Scope: a CI job that installs rust-analyzer (and one more server) and runs
-  the ignored LSP tests; same for git and terminal integration tests.
+- Install rust-analyzer (+ one JS/Python server); run ignored LSP tests;
+  git/terminal integration where feasible.
+
+### Q-05 — Dependency and supply-chain hygiene
+- Priority: P2 · State: `OPEN`
+- Keep `cargo deny` green; wasmtime pin policy; grammar vendor audit
+  (`lux-syntax/vendor/SOURCES.md`); reproducible release builds.
+
+### Q-06 — Docs/STATUS/README/site single source of truth
+- Priority: P1 · State: `OPEN`
+- Automated check that README/site performance claims ⊆ PERFORMANCE.md ⊆
+  STATUS evidence; bilingual guide drift checks.
+
+### Q-07 — Internal API consistency
+- Priority: P2 · State: `OPEN`
+- One position/encoding story (bytes/chars/UTF-16) documented; shared
+  apply-edit path for LSP format/rename/actions; shared overlay motion.
 
 ---
 
-## 2.0 release criteria
+## 14. Track M — Distribution, trust, and adoption (P1)
 
-2.0 is tagged when all of these hold on macOS, and Windows/Linux rows in
-STATUS are filled with what was verified there:
+### M-01 — Windows release in CI
+- Priority: P1 · State: `OPEN`
+- Signed MSI (or documented equivalent) beside macOS DMG and Linux deb.
 
-1. Track A done: no simulated surface, STATUS true.
-2. Track B: H1–H6 within budget on the reference machine, gated (B-05).
-3. L-01, L-02, L-03 done against real rust-analyzer and typescript servers.
-4. T-01, Q-02 done: no polling, no UI-thread I/O.
-5. V-01, V-02, C-01, C-02, C-04, G-01, G-02 done.
-6. D-01, D-02, D-03 done, with fresh `docs/compare/` captures.
-7. X-01 done (X-02 may ship as experimental).
-8. `cargo run -p xtask` green; CHANGELOG and README promise nothing STATUS
-   does not confirm.
+### M-02 — Linux desktop integration
+- Priority: P1 · State: `OPEN`
+- `.desktop`, icon, MIME, Flatpak/AppImage evaluation ADR; Wayland/X11
+  smoke tests.
 
-## Still out of scope
+### M-03 — Onboarding
+- Priority: P1 · State: `OPEN`
+- First-run: keymap preset picker, font, theme, import from VS
+  Code/Sublime; “10 seconds to muscle memory” checklist in guides.
 
-Unchanged from `docs/NON-GOALS.md`: debugger/DAP, collaboration, hosted
-marketplace, cloud sync, telemetry, AI features, notebooks, Lux-specific
-refactorings, web build. Reopening any of them needs its own ADR and phase,
-not a line here. Ideas go to `docs/IDEAS.md`.
+### M-04 — Competitive benchmark page
+- Priority: P1 · State: `OPEN`
+- Public, reproducible methodology vs Sublime/Zed/Peeknext/VS Code on the
+  site — numbers only from B-05 receipts.
+
+### M-05 — Contributor / plugin docs
+- Priority: P2 · State: `OPEN`
+- Finish `docs/plugins/API.md` against X-02; example repo; ADR index
+  readability pass.
+
+---
+
+## 15. Priority roadmap (suggested sequencing)
+
+```
+Phase α (truth + speed):     Q-02, B-01, B-04, B-05, B-03, P-01(start)
+Phase β (language editor):   L-02, L-03, L-04, L-06, L-09, L-10, Q-04
+Phase γ (Sublime craft):     D-01..D-03, E-01..E-03, V-01, V-05, V-06, C-01, C-02
+Phase δ (git + build):       G-01..G-05, C-04, T-03
+Phase ε (extensibility):     X-02, X-03, L-07, L-08, L-05
+Phase ζ (platforms + love):  P-01 finish, P-03..P-06, M-01..M-04, B-06
+```
+
+---
+
+## 16. Release criteria — “Lux is #1 in category”
+
+Tag a leadership release only when **all** hold:
+
+1. **P0 tracks green:** B-01, B-03, B-04, B-05, L-02, L-03, Q-02, P-01
+   STATUS columns filled with verified evidence for macOS **and** at least
+   one of Windows/Linux at feature parity for Core editing + LSP + Git +
+   Terminal.
+2. **Performance:** H-budgets in PERFORMANCE.md pass on gated hardware;
+   public comparison table published (M-04).
+3. **Language:** completion, hover, definition, references, rename, code
+   actions, format verified against rust-analyzer and one web stack server.
+4. **Editing/visual:** D-01..D-03 and E-01..E-02 done with compare
+   captures; V-01 complete.
+5. **Git:** G-01 and G-02 done; no simulated git identity or messages.
+6. **Extensions:** X-02 usable behind `experimental.plugins` or promoted
+   with STATUS honesty.
+7. **Honesty:** `cargo run -p xtask` green; README/site ⊆ STATUS;
+   NON-GOALS untouched without ADR.
+8. **Independent narrative:** can open a ≥100 MB / ≥1M-line file and remain
+   editable with documented latency — closing the Peeknext/Sublime gap.
+
+---
+
+## 17. Explicitly out of scope (do not add here)
+
+From [`docs/NON-GOALS.md`](docs/NON-GOALS.md) — park in
+[`docs/IDEAS.md`](docs/IDEAS.md) only:
+
+- Debugging / DAP / breakpoints / call stacks
+- Real-time collaboration / presence / follow mode
+- Hosted, signed, remotely discoverable marketplace
+- Cloud settings sync / accounts / login
+- Telemetry (even opt-in)
+- AI assistants / model autocomplete / integrated chat
+- Notebooks / data preview / DB clients
+- Lux-specific refactorings beyond LSP
+- Web / WASM-in-browser editor
+
+Competitor features in those rows are **not** deficits for Lux’s #1 claim
+in this category; chasing them repeats the lux-edit failure mode
+(ADR 0001).
+
+---
+
+## 18. Assumptions for the reader
+
+- “#1” is defined in §0 (native ultra-fast GUI code editor), not “most
+  features of VS Code/Zed.”
+- macOS remains the craft reference; Windows/Linux must become evidence-
+  backed peers before leadership marketing.
+- Prior TODO items marked `DONE` were re-audited; obsolete findings (dead
+  LSP session, fake git identity) were dropped. Open items were refreshed
+  against the 2026-12 tree and competitor landscape.
+- Re-measure all PERFORMANCE claims before quoting them externally; some
+  historical failures may already be improved by B-01/B-02 work.
