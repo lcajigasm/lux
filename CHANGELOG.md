@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.5 — 2026-12-10
+
+### Documentation
+
+- Bilingual (EN+ES) STATUS-backed user guides under `docs/guide/{en,es}`,
+  Spanish README (`README.es.md`), and a Spanish website at `/es/` with
+  language switching (#202).
+- CONTRIBUTING and the docs index spell out the English-only living-doc
+  policy, with EN+ES product guides as the allowed locale exception.
+
 ## 1.8.4 — 2026-12-09
 
 ### Fixed
