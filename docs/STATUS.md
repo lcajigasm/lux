@@ -40,7 +40,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
 | Theme picker (Lux Dark default, Lux Light, HC + 17 more) | ✅ | ❌ | ❌ | ADR 0025; 7 built-in + 14 bundled schemes (20 themes), WCAG AA verified |
-| macOS chrome: floating sidebar, capsule tabs, grouped settings, polarity-aware elevation | ✅ | ❌ | ❌ | ADR 0024, ADR 0025; `scripts/theme_pixels.py` on 20 themes |
+| macOS chrome: flat full-height sidebar, capsule tabs, grouped settings, UI-face labels, polarity-aware elevation | ✅ | ❌ | ❌ | ADR 0024, ADR 0025; `chrome_text_tests`; `scripts/theme_pixels.py` on 20 themes |
 | Virtualized editor view | ✅ | ~ | ~ | `phase-02-luxui-vista-editor-scroll-virtualizado` receipt |
 
 ## Syntax & highlighting
@@ -73,7 +73,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Multi-root workspaces (`.lux-project`) | ✅ | ❌ | ❌ | Workspace tests in `lux` crate |
 | File tree explorer (lazy load, inline ops) | ✅ | ❌ | ❌ | `lux-ui::file_tree` tests |
 | Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | Platform-specific FS watcher backends |
-| Find in files (ripgrep, streaming) | ✅ | ❌ | ❌ | ripgrep integration in `lux` crate |
+| Find in files (ripgrep, streaming; Find Results header with root/case; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `find_in_files_tests`; `sidebar::follow`; `render/text/find_decor` |
 | Replace in project (preview, diff, confirm) | ✅ | ❌ | ❌ | Project-wide replace UI flow |
 | Sessions & crash recovery | ✅ | ❌ | ❌ | `phase-01` session restore; off-UI-thread async |
 | Huge/binary file handling | ~ | ❌ | ❌ | Detect works; enforcement deferred |
