@@ -420,9 +420,10 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
   load real italic/bold faces (synthetic fallback only).
 
 ### D-02 — UI typography
-- Priority: P1 · State: `OPEN`
-- System UI face for tabs, status, sidebar, goto, panels; mono for code
-  only.
+- Priority: P1 · State: `IN_PROGRESS`
+- Done: UI-face labels on flat sidebar chrome, settings, panel header
+  (`chrome_text`; STATUS macOS chrome row — #204). Left: goto/palette/
+  overlays fully on the system UI face; mono for code only.
 
 ### D-03 — Gutter layout
 - Priority: P1 · State: `OPEN`
