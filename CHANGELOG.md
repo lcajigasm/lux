@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.6 — 2026-12-11
+
+### Changed
+
+- Chrome labels (sidebar, status bar, panel tabs, settings) use the system UI
+  face; the sidebar is a flat full-height column with selection follow into
+  extra folders; Settings rows use theme selection fill with a title-row close
+  control (#204).
+- Find Results records the search root and case-sensitivity in the tab header,
+  and project find without an open folder stores an absolute search root (#204).
+
+### Documentation
+
+- Added `AGENTS.md` agent contract and UI review evidence captures under
+  `docs/evidence/ui-review/` (#204).
+
 ## 1.8.5 — 2026-12-10
 
 ### Documentation

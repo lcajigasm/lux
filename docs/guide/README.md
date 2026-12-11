@@ -1,6 +1,6 @@
 # User guides
 
-Bilingual product documentation for Lux **1.8.5**. Developer and repository
+Bilingual product documentation for Lux **1.8.6**. Developer and repository
 artifacts stay in English; these guides are an allowed EN+ES exception for
 product locales.
 
