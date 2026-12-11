@@ -377,8 +377,10 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 
 ### V-01 — Transient preview tabs everywhere
 - Priority: P1 · State: `IN_PROGRESS`
-- Done: Goto Anything preview. Left: sidebar single-click, Find Results,
-  references — Escape restores previous tab/carets/scroll.
+- Done: Goto Anything preview; Find Results tab follows active search
+  (header root/case; sidebar follow into extra folders — #204). Left:
+  sidebar single-click preview, references preview — Escape restores
+  previous tab/carets/scroll.
 
 ### V-02 / V-03 — Minimap
 - Priority: P1 · State: `DONE` (syntax color + drag)
@@ -391,8 +393,10 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 
 ### V-06 — Find in Files completeness
 - Priority: P1 · State: `IN_PROGRESS`
-- Match columns, whole word, context lines, result cap, unsaved buffers,
-  report non-UTF-8 instead of silent skip; frame budget on 5k files.
+- Done: streaming results, Find Results header (root/case), match decor,
+  sidebar follow (#204). Left: match columns, whole word, context lines,
+  result cap, unsaved buffers, report non-UTF-8 instead of silent skip;
+  frame budget on 5k files.
 
 ### V-07 — Multibuffer / multi-file edit surface (Zed-inspired, scoped)
 - Priority: P2 · State: `OPEN`
