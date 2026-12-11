@@ -10,6 +10,7 @@ use lux_ui::file_tree::{FileTree, NodeId, NodeKind, Row};
 
 pub(crate) mod drag;
 pub(crate) mod folders;
+pub(crate) mod follow;
 pub(crate) mod inline;
 pub(crate) mod menu;
 pub(crate) mod ops;
@@ -19,7 +20,7 @@ pub(crate) mod watch;
 pub(crate) mod worker;
 
 pub(crate) const DEFAULT_SIDEBAR_WIDTH: f32 = 224.0;
-pub(crate) const SIDEBAR_ROW_HEIGHT: f32 = 24.0;
+pub(crate) const SIDEBAR_ROW_HEIGHT: f32 = 22.0;
 pub(crate) const SIDEBAR_HEADER_HEIGHT: f32 = 26.0;
 
 pub(crate) struct SidebarState {
@@ -41,6 +42,12 @@ pub(crate) struct SidebarState {
     /// delete it.
     pub(crate) extra: Vec<folders::ExtraFolder>,
     pub(crate) resizing: bool,
+    /// Tab whose file the selection was last moved to.
+    pub(crate) followed_tab: Option<lux_ui::tabs::TabId>,
+    /// Row an extra folder's tree selected by following the active tab,
+    /// as (folder index from 1, node). `selected_node` only names header
+    /// folder rows; this one shows only while `selected_node` is `None`.
+    pub(crate) followed_extra: Option<(usize, NodeId)>,
 }
 
 impl Default for SidebarState {
@@ -59,6 +66,8 @@ impl Default for SidebarState {
             drag: None,
             extra: Vec::new(),
             resizing: false,
+            followed_tab: None,
+            followed_extra: None,
         }
     }
 }

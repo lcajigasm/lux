@@ -1,8 +1,8 @@
 //! Settings page. Painted in the overlay pass so editor glyphs stay under it.
 //! The settings are the lines of one grouped card, label on the left and
 //! control on the right, as macOS System Settings lays a pane out. The row
-//! the keyboard is on carries a focus ring in the accent; the selected
-//! category is filled with it.
+//! the keyboard is on is filled with the theme selection color, as is the
+//! selected category.
 
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
@@ -57,6 +57,7 @@ pub(crate) fn render_settings_panel(
     let label_on_page = super::panel::label_ink(theme, card);
     let hint_on_page = super::panel::hint_ink(theme, card);
     let label_on_row = super::panel::label_ink(theme, row_fill);
+    let hint_on_row = super::panel::hint_ink(theme, row_fill);
     let label_on_well = super::panel::label_ink(theme, well);
     let hint_on_well = super::panel::hint_ink(theme, well);
     let on_track = color(theme.accent);
@@ -92,7 +93,11 @@ pub(crate) fn render_settings_panel(
         let status_clip = [
             layout.search.x,
             layout.page.y,
-            layout.search.w,
+            layout
+                .search
+                .w
+                .min(layout.close.x - layout.search.x)
+                .max(0.0),
             layout.search.y - layout.page.y,
         ];
         let start = glyph_instances.len();
@@ -240,24 +245,35 @@ pub(crate) fn render_settings_panel(
         }
     }
 
+    // Close button at the right end of the title row.
+    let close = layout.close;
+    super::icons::push_icon_centered(
+        super::icons::Icon::Close,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        [close.x, close.y, close.w, close.h],
+        14.0 * scale,
+        hint_on_page,
+        glyph_instances,
+    );
+
     for row in &layout.rows {
         if row.index == panel.selected_index
             && let Some(selection) = layout.painted_selection(row)
         {
-            // Keyboard focus: a ring in the accent, the row itself unchanged.
-            super::ui_primitives::push_bordered_rect(
-                quad_instances,
+            // The selected row is filled with the theme selection color.
+            quad_instances.push(QuadInstance::rounded(
                 [selection.x, selection.y, selection.w, selection.h],
-                8.0 * scale,
-                card,
                 row_fill,
-                (2.0 * scale).max(2.0),
-            );
+                8.0 * scale,
+            ));
         }
         if !layout.row_is_visible(row) {
             continue;
         }
         let item = &panel.items[row.index];
+        let selected = row.index == panel.selected_index;
         let text_clip = [row.label.x, row.row.y, row.label.w, row.row.h];
         let start = glyph_instances.len();
         draw_line(
@@ -271,10 +287,14 @@ pub(crate) fn render_settings_panel(
             item.label,
             row.label.x,
             row.label.y,
-            label_on_page,
+            if selected {
+                label_on_row
+            } else {
+                label_on_page
+            },
             glyph_instances,
         );
-        let hint = hint_on_page;
+        let hint = if selected { hint_on_row } else { hint_on_page };
         if item.key == lux_config::font_settings::FONT_FAMILY_KEY {
             font_sample::draw_preview(
                 &editor_face,
