@@ -13,15 +13,12 @@ use crate::status_bar::{
 use lux_render::{GlyphAtlas, GlyphInstance, QuadInstance};
 use lux_ui::editor_view::EditorView;
 
-const STATUS_FONT_PT: f32 = 11.5;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_status_bar(
     window_width: f32,
     window_height: f32,
     scale_factor: f32,
     stroke: f32,
-    _font_size: f32,
     font: FontRef<'static>,
     editor_view: &mut EditorView,
     atlas: &mut GlyphAtlas,
@@ -38,12 +35,12 @@ pub(crate) fn render_status_bar(
 ) -> StatusBarLayout {
     let bar_height = STATUS_BAR_HEIGHT * scale_factor;
     let bar_y = window_height - bar_height;
-    let status_font = STATUS_FONT_PT * scale_factor;
+    let status_font = super::panel::chrome_text::STATUS_PT * scale_factor;
     let icon_size = 13.0 * scale_factor;
 
     let bg = color(theme.chrome.status_bar);
     let border = color(theme.chrome.border);
-    let foreground = super::panel::label_ink(theme, bg);
+    let foreground = super::panel::chrome_text::status_ink(theme);
     let subtle = [foreground[0], foreground[1], foreground[2], 0.85];
     let divider_color = [border[0], border[1], border[2], 0.65];
 

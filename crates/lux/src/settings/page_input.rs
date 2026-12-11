@@ -110,7 +110,7 @@ pub(crate) fn handle_click(
     };
     let hit = layout_settings(panel, bounds).hit(mouse_x, mouse_y);
     match hit {
-        SettingsHit::Outside => {
+        SettingsHit::Outside | SettingsHit::Close => {
             app.ui.settings.panel = None;
             crate::focus::focus_editor(app);
         }

@@ -43,149 +43,93 @@ pub(crate) fn render_term(
         color(active_theme().background),
     ));
 
-    // 2. Header background & border
+    // 2. Header: the tab well, a hairline under it, and flat labels. The
+    // active tab is foreground with a 2 pt accent underline; the others
+    // are muted. There are no per-tab fills.
+    let theme = active_theme();
+    let well = color(theme.chrome.tab_bar);
     quad_instances.push(QuadInstance::solid(
         [dock_x, dock_y, window_width, header_h],
-        color(active_theme().chrome.tab_bar),
+        well,
     ));
-    let top_border_color = if term.focused {
-        color(active_theme().accent)
-    } else {
-        color(active_theme().chrome.border)
-    };
+    let rule = color(theme.chrome.border);
     quad_instances.push(QuadInstance::solid(
         [dock_x, dock_y, window_width, stroke],
-        top_border_color,
+        rule,
     ));
     quad_instances.push(QuadInstance::solid(
         [dock_x, grid_y - stroke, window_width, stroke],
-        color(active_theme().chrome.border),
+        rule,
     ));
-
-    // 3. Header tabs (UI sans-serif typography, Codicons, and macOS capsules)
-    let theme = active_theme();
-    let header_bg = color(theme.chrome.tab_bar);
-    let border = color(theme.chrome.border);
-    let active_color = if super::ui_primitives::is_light_theme(&theme) {
-        color(theme.chrome.panel_input)
-    } else {
-        super::ui_primitives::mix_rgb(header_bg, color(theme.foreground), 0.12)
-    };
-    let text_fg = super::panel::label_ink(&theme, active_color);
-    let muted_fg = super::panel::hint_ink(&theme, header_bg);
-    let ui_font_size = 11.5 * scale_factor;
+    let slots = dock::header_slots(rect, term.session_names.len(), scale_factor);
+    let active_ink = super::panel::label_ink(&theme, well);
+    let muted_ink = super::panel::hint_ink(&theme, well);
+    let size = super::panel::chrome_text::PANEL_TAB_PT * scale_factor;
     let icon_size = 12.0 * scale_factor;
-    let pad_y = 3.0 * scale_factor;
-    let pill_h = (header_h - 2.0 * pad_y - stroke).max(1.0);
-    let pill_y = dock_y + pad_y;
-    let pill_r = pill_h * 0.5;
-    let mut tab_x = dock_x + 8.0 * scale_factor;
-    let tab_w = 90.0 * scale_factor;
-
+    let mid = dock_y + header_h * 0.5;
+    let label_x = |slot: [f32; 4]| slot[0] + 8.0 * scale_factor;
+    let mut underline = None;
     {
-        let mut ui = super::ui_primitives::UiPainter::new(
-            font,
+        let mut pen = super::panel::chrome_text::ChromePen::new(
             editor_view,
             atlas,
             atlas_dirty,
             scale_cx,
+            font,
             glyph_instances,
         );
-        for (i, name) in term.session_names.iter().enumerate() {
-            let is_active = !term.show_tasks && term.active_tab == i;
-            if is_active {
-                super::ui_primitives::push_bordered_rect(
-                    quad_instances,
-                    [tab_x, pill_y, tab_w, pill_h],
-                    pill_r,
-                    active_color,
-                    border,
-                    stroke,
-                );
-            }
-            let ink = if is_active { text_fg } else { muted_fg };
-            ui.icon(
-                super::icons::Icon::Terminal,
-                tab_x + 8.0 * scale_factor,
-                dock_y + (header_h - icon_size) * 0.5,
+        let icon = |pen: &mut super::panel::chrome_text::ChromePen<'_>,
+                    icon: super::icons::Icon,
+                    rect: [f32; 4],
+                    ink: [f32; 4]| {
+            super::icons::push_icon_centered(
+                icon,
+                pen.atlas,
+                pen.atlas_dirty,
+                pen.scale_cx,
+                rect,
                 icon_size,
-                if is_active {
-                    color(theme.accent)
-                } else {
-                    muted_fg
-                },
+                ink,
+                pen.glyphs,
             );
-            let title_x = tab_x + 8.0 * scale_factor + icon_size + 5.0 * scale_factor;
-            let title_w = (tab_w - (title_x - tab_x) - 20.0 * scale_factor).max(1.0);
-            let start = ui.glyphs.len();
-            ui.draw_in_band(name, ui_font_size, title_x, dock_y, header_h, ink);
-            clip_glyphs(ui.glyphs, start, [title_x, dock_y, title_w, header_h]);
-            ui.icon_centered(
+        };
+        for (i, name) in term.session_names.iter().enumerate() {
+            let slot = slots.tabs[i];
+            let active = !term.show_tasks && term.active_tab == i;
+            let ink = if active { active_ink } else { muted_ink };
+            let close_w = 20.0 * scale_factor;
+            let title_x = label_x(slot);
+            let title_w = (slot[0] + slot[2] - close_w - title_x).max(1.0);
+            let start = pen.glyphs.len();
+            let width = pen.draw(size, name, title_x, mid, ink);
+            clip_glyphs(pen.glyphs, start, [title_x, dock_y, title_w, header_h]);
+            if active {
+                underline = Some((title_x, width.min(title_w)));
+            }
+            icon(
+                &mut pen,
                 super::icons::Icon::Close,
-                [
-                    tab_x + tab_w - 20.0 * scale_factor,
-                    dock_y,
-                    18.0 * scale_factor,
-                    header_h,
-                ],
-                11.0 * scale_factor,
-                muted_fg,
+                [slot[0] + slot[2] - close_w, dock_y, close_w, header_h],
+                muted_ink,
             );
-            tab_x += tab_w + 4.0 * scale_factor;
         }
-
-        // '+' New tab button (matches `term::input` 24 pt width + 4 pt gap)
-        let add_w = 24.0 * scale_factor;
-        let add_rect = [tab_x, pill_y, add_w, pill_h];
-        super::ui_primitives::push_bordered_rect(
-            quad_instances,
-            add_rect,
-            pill_r,
-            color(theme.chrome.panel),
-            border,
-            stroke,
-        );
-        ui.icon_centered(
-            super::icons::Icon::Add,
-            add_rect,
-            12.0 * scale_factor,
-            muted_fg,
-        );
-        tab_x += 28.0 * scale_factor;
-
-        // 'Tasks' button (matches `term::input` 55 pt width)
-        let tasks_w = 55.0 * scale_factor;
-        let tasks_rect = [tab_x, pill_y, tasks_w, pill_h];
+        icon(&mut pen, super::icons::Icon::Add, slots.plus, muted_ink);
+        let tasks_ink = if term.show_tasks {
+            active_ink
+        } else {
+            muted_ink
+        };
+        let width = pen.draw(size, "Tasks", label_x(slots.tasks), mid, tasks_ink);
         if term.show_tasks {
-            super::ui_primitives::push_bordered_rect(
-                quad_instances,
-                tasks_rect,
-                pill_r,
-                active_color,
-                border,
-                stroke,
-            );
+            underline = Some((label_x(slots.tasks), width));
         }
-        ui.draw_centered(
-            "Tasks",
-            ui_font_size,
-            tasks_rect,
-            if term.show_tasks { text_fg } else { muted_fg },
-        );
-
-        // Close panel button on far right
-        let close_rect = [
-            dock_x + window_width - 28.0 * scale_factor,
-            dock_y,
-            24.0 * scale_factor,
-            header_h,
-        ];
-        ui.icon_centered(
-            super::icons::Icon::Close,
-            close_rect,
-            13.0 * scale_factor,
-            muted_fg,
-        );
+        icon(&mut pen, super::icons::Icon::Close, slots.close, muted_ink);
+    }
+    if let Some((x, width)) = underline {
+        quad_instances.push(QuadInstance::solid(
+            [x, grid_y - 2.0 * stroke, width, 2.0 * stroke],
+            color(theme.accent),
+        ));
     }
 
     // 4. Content: the shell grid, the active task's output, or the
