@@ -377,8 +377,10 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 
 ### V-01 — Transient preview tabs everywhere
 - Priority: P1 · State: `IN_PROGRESS`
-- Done: Goto Anything preview. Left: sidebar single-click, Find Results,
-  references — Escape restores previous tab/carets/scroll.
+- Done: Goto Anything preview; Find Results tab follows active search
+  (header root/case; sidebar follow into extra folders — #204). Left:
+  sidebar single-click preview, references preview — Escape restores
+  previous tab/carets/scroll.
 
 ### V-02 / V-03 — Minimap
 - Priority: P1 · State: `DONE` (syntax color + drag)
@@ -391,8 +393,10 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 
 ### V-06 — Find in Files completeness
 - Priority: P1 · State: `IN_PROGRESS`
-- Match columns, whole word, context lines, result cap, unsaved buffers,
-  report non-UTF-8 instead of silent skip; frame budget on 5k files.
+- Done: streaming results, Find Results header (root/case), match decor,
+  sidebar follow (#204). Left: match columns, whole word, context lines,
+  result cap, unsaved buffers, report non-UTF-8 instead of silent skip;
+  frame budget on 5k files.
 
 ### V-07 — Multibuffer / multi-file edit surface (Zed-inspired, scoped)
 - Priority: P2 · State: `OPEN`
@@ -416,9 +420,10 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
   load real italic/bold faces (synthetic fallback only).
 
 ### D-02 — UI typography
-- Priority: P1 · State: `OPEN`
-- System UI face for tabs, status, sidebar, goto, panels; mono for code
-  only.
+- Priority: P1 · State: `IN_PROGRESS`
+- Done: UI-face labels on flat sidebar chrome, settings, panel header
+  (`chrome_text`; STATUS macOS chrome row — #204). Left: goto/palette/
+  overlays fully on the system UI face; mono for code only.
 
 ### D-03 — Gutter layout
 - Priority: P1 · State: `OPEN`
