@@ -494,3 +494,58 @@ fn a_project_build_system_with_a_string_cmd_runs_through_the_shell() {
     assert_eq!(listed[0].name, "Str");
     assert_eq!(listed[0].args.last().map(String::as_str), Some("make all"));
 }
+
+#[test]
+fn menu_f4_steps_build_errors_focuses_editor_and_reuses_normalized_tab() {
+    let config = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let file = work.path().join("a.rs");
+    std::fs::write(&file, "line1\n    let x = 1;\n").unwrap();
+
+    let ctx = Context::new();
+    let mut app = app_with(config.path(), &file, &ctx);
+    app.buffer = Buffer::from_bytes(b"line1\n    let x = 1;\n").unwrap();
+    app.documents.entries[0].buffer = app.buffer.clone();
+    app.open_workspace(work.path().to_path_buf());
+
+    let variant = BuildVariant {
+        name: "Check".into(),
+        command: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            "printf './a.rs:2:5: error: one\\n./a.rs:1:2: error: two\\n'".into(),
+        ],
+        file_regex: Some(r"^([^:]+):(\d+):(\d+):".into()),
+        working_dir: Some(work.path().to_path_buf()),
+        ..Default::default()
+    };
+    assert!(app.execute_build_variant(variant, Some(&ctx)));
+    assert!(app.ui.term.focused);
+    wait_for_output(&app, "error: two");
+
+    let tabs_before = app.documents.tabs.tabs().len();
+    // Native macOS menu bar dispatches MenuAction::FindNextResult for F4.
+    crate::menu::handle_menu_action(&mut app, &ctx, crate::menu::MenuAction::FindNextResult);
+    assert!(
+        !app.ui.term.focused,
+        "F4 must return focus from the build dock to the editor"
+    );
+    assert_eq!(
+        app.chrome.focus.current(),
+        lux_ui::focus::FocusTarget::Editor
+    );
+    assert_eq!(
+        app.documents.tabs.tabs().len(),
+        tabs_before,
+        "`./a.rs` must reuse the open `a.rs` tab"
+    );
+    assert_eq!(
+        app.cursors.primary().head.char,
+        10,
+        "line 2 col 5 in `line1\\n    let x = 1;\\n` is char 10"
+    );
+
+    // Shift+F4 (MenuAction::FindPrevResult) wraps back to the second error.
+    crate::menu::handle_menu_action(&mut app, &ctx, crate::menu::MenuAction::FindPrevResult);
+    assert_eq!(app.cursors.primary().head.char, 1);
+}

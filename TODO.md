@@ -494,8 +494,8 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 - Priority: P2 · State: `OPEN`
 
 ### C-04 — Build systems interactive verify
-- Priority: P1 · State: `IN_PROGRESS`
-- Loader done; verify Cmd+B → F4 in a real macOS window.
+- Priority: P1 · State: `DONE`
+- Verified Cmd+B → F4 / Shift+F4 in a real macOS window (`scripts/build-f4-e2e.sh`, `macos-ui-suite.sh`); fixed macOS menu bar `F4`/`Shift+F4` routing to build errors, editor focus return on jump, lexical `./` path tab reuse, and viewport resize on build dock open.
 
 ### C-05 — Settings search and migration UX
 - Priority: P2 · State: `OPEN`
@@ -553,8 +553,8 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 - Verify inactive traffic lights on light themes; proxy icon polish.
 
 ### P-03 — Font fallback
-- Priority: P1 · State: `IN_PROGRESS`
-- Pixel-check box drawing, CJK, emoji at 1×/2×.
+- Priority: P1 · State: `DONE`
+- Pixel-checked box drawing, CJK (Han/kana/Hangul), color emoji (including variation selectors), and dynamic CoreText fallback at 1× and 2× on dark (system SF Mono) and light (bundled JetBrains Mono) themes (`scripts/font-fallback.sh`, `scripts/font_fallback_pixels.py`, `macos-ui-suite.sh`, `font::fallback::tests::box_drawing_cjk_and_emoji_rasterize_cleanly_at_1x_and_2x`).
 
 ### P-04 — i18n and RTL: ship or delete
 - Priority: P2 · State: `OPEN`
