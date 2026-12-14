@@ -16,6 +16,6 @@ pub use session::{
     CursorState, RecoverySnapshot, RecoveryStore, SESSION_FILE_NAME, Session, TabState,
 };
 pub use session_store::{LayoutState, PaneState};
-pub use symbol_worker::{SymbolEntry, SymbolIndexer, SymbolSnapshot};
+pub use symbol_worker::{SymbolEntry, SymbolIndexer, SymbolSnapshot, UnsavedBuffer};
 pub use symbols::{SymbolIndex, WorkspaceSymbol};
 pub use watcher::{ChangeKind, FileChange, FileWatcher, WatchBatch, is_watch_limit_reached};

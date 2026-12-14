@@ -98,9 +98,17 @@ impl SymbolIndex {
         );
     }
 
+    /// Indexes or updates symbols for an unsaved (untitled or dirty) buffer,
+    /// returning the key it was stored under.
+    pub fn index_unsaved_content(&mut self, path: &Path, content: &str) -> PathBuf {
+        let key = self.key_for(path);
+        self.index_file_content(&key, content, None);
+        key
+    }
+
     /// The key a file is stored under: relative to the root when it lies
     /// inside it, otherwise the path as given.
-    fn key_for(&self, path: &Path) -> PathBuf {
+    pub(crate) fn key_for(&self, path: &Path) -> PathBuf {
         match &self.root {
             Some(root) => path.strip_prefix(root).unwrap_or(path).to_path_buf(),
             None => path.to_path_buf(),

@@ -385,9 +385,13 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 - Keep frame budget under B-04 load.
 
 ### V-05 — Project symbol search timing
-- Priority: P1 · State: `IN_PROGRESS`
-- Cmd+Shift+R on 50k-line projects on gated hardware; index unsaved
-  buffers; lower indexer priority.
+- Priority: P1 · State: `DONE`
+- Cmd+Shift+R indexes unsaved (untitled and dirty) buffers off the UI
+  thread (`lux-workspace::SymbolIndexer::index_unsaved`, `goto/symbols.rs`);
+  background indexer runs at lowered OS thread priority (`QOS_CLASS_UTILITY`
+  on macOS, `setpriority` on Linux, `THREAD_PRIORITY_BELOW_NORMAL` on
+  Windows); verified on a 50k-line multi-file Rust fixture
+  (`fifty_thousand_line_project_indexes_and_searches_within_budget`).
 
 ### V-06 — Find in Files completeness
 - Priority: P1 · State: `IN_PROGRESS`

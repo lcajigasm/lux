@@ -219,10 +219,42 @@ fn escape_restores_the_tab_and_caret_after_a_symbol_preview() {
 
 #[test]
 fn with_nothing_to_index_the_panel_says_so() {
-    let mut app = test_app("fn unsaved() {}\n");
+    let mut app = test_app("");
     app.open_goto_project_symbols();
     let goto = app.ui.goto_anything.as_ref().unwrap();
     assert_eq!(goto.notice, Some(NO_FOLDER_NOTICE));
     assert!(goto.items.is_empty());
     assert!(app.ui.session.symbols.is_none());
+}
+
+#[test]
+fn unsaved_and_dirty_buffers_are_indexed_in_project_symbols() {
+    // 1. An untitled buffer with symbols is indexed off the UI thread.
+    let mut app = test_app("\nfn unsaved_scratch_fn() {}\n");
+    let woke = with_waker(&mut app);
+    app.open_goto_project_symbols();
+    wait_until(&mut app, &woke, |g| {
+        g.notice.is_none() && !g.items.is_empty()
+    });
+    assert_eq!(labels(&app), ["unsaved_scratch_fn"]);
+    press_key(&mut app, NamedKey::Enter);
+    assert_eq!(app.cursors.primary().head.line, 1);
+
+    // 2. A dirty saved tab indexes its unsaved in-memory edits instead of disk.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _tab1, _tab2) = open_two_tabs(dir.path());
+    let woke = with_waker(&mut app);
+    // Edit active tab in memory without saving to disk.
+    let cursors = app.cursors.clone();
+    app.apply_edit_operation(cursors, |buf, sel| {
+        lux_core::edit_ops::insert_text(buf, sel, "pub fn dirty_memory_only() {}\n")
+    });
+    assert!(app.document_dirty());
+
+    app.open_goto_project_symbols();
+    wait_until(&mut app, &woke, |g| {
+        g.notice.is_none() && g.items.iter().any(|it| it.label == "dirty_memory_only")
+    });
+    type_str(&mut app, "dirty_memory");
+    assert_eq!(labels(&app), ["dirty_memory_only"]);
 }
