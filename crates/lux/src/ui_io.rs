@@ -20,6 +20,45 @@ type Task = Box<dyn FnOnce() + Send>;
 /// One unit of work for [`spawn_each`].
 pub(crate) type Job = Box<dyn FnOnce() -> Option<Done> + Send>;
 
+#[cfg(debug_assertions)]
+thread_local! {
+    static ON_UI_THREAD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Marks the current scope as executing on the UI thread in debug/test builds.
+#[cfg(debug_assertions)]
+pub(crate) struct UiThreadGuard;
+
+#[cfg(debug_assertions)]
+impl Drop for UiThreadGuard {
+    fn drop(&mut self) {
+        ON_UI_THREAD.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
+/// Enters a UI-thread scope in debug/test builds so worker-only FS helpers
+/// panic immediately if accidentally invoked on the UI thread.
+#[cfg(debug_assertions)]
+pub(crate) fn enter_ui_thread() -> UiThreadGuard {
+    ON_UI_THREAD.with(|depth| depth.set(depth.get() + 1));
+    UiThreadGuard
+}
+
+/// Panics in debug/test builds if called while inside a UI-thread scope.
+#[inline]
+pub(crate) fn assert_off_ui_thread(op: &str) {
+    #[cfg(debug_assertions)]
+    ON_UI_THREAD.with(|depth| {
+        assert_eq!(
+            depth.get(),
+            0,
+            "blocking filesystem I/O `{op}` called on the UI thread (CLAUDE.md rule 6)"
+        );
+    });
+    #[cfg(not(debug_assertions))]
+    let _ = op;
+}
+
 /// A finished job, applied on the UI thread.
 pub(crate) enum Done {
     /// Open Folder picked a directory.
@@ -84,6 +123,10 @@ pub(crate) enum Done {
     Recovery(Option<PathBuf>),
     /// A Goto Anything preview read finished.
     Preview(Box<crate::goto::preview::Loaded>),
+    /// Goto Anything workspace candidate walk finished.
+    GotoCandidates(Box<crate::goto::worker::CandidatesLoaded>),
+    /// Goto Anything off-tab `file@symbol` or `file#term` search finished.
+    GotoSearch(Box<crate::goto::worker::SearchLoaded>),
     /// `.sublime-build` files read from disk.
     BuildSystems(Box<crate::build::systems::Loaded>),
     /// Build marker files probed for `Cmd+B` / Build With.
@@ -444,6 +487,8 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
             app.ui.announcement = Some(message);
         }
         Done::Preview(loaded) => crate::goto::preview::apply(app, *loaded),
+        Done::GotoCandidates(loaded) => crate::goto::worker::apply_candidates(app, *loaded),
+        Done::GotoSearch(loaded) => crate::goto::worker::apply_search(app, *loaded),
     }
 }
 

@@ -13,6 +13,7 @@ pub(crate) mod display;
 pub(crate) mod preview;
 mod search;
 pub(crate) mod symbols;
+pub(crate) mod worker;
 
 /// Classification of a Goto Anything result item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +100,8 @@ pub(crate) struct GotoState {
     pub(crate) motion: crate::overlay_motion::OverlayMotion,
     /// The preview read the panel waits for; any other result is stale.
     pub(crate) preview: Option<preview::Ticket>,
+    pub(crate) candidates_ticket: Option<u64>,
+    pub(crate) search_ticket: Option<u64>,
 }
 
 impl Default for GotoState {
@@ -115,47 +118,29 @@ impl Default for GotoState {
             notice: None,
             motion: crate::overlay_motion::OverlayMotion::open(),
             preview: None,
+            candidates_ticket: None,
+            search_ticket: None,
         }
     }
 }
 
 impl GotoState {
     pub(crate) fn new(app: &crate::app::App) -> Self {
-        let snapshot = GotoSnapshot::take(app);
-        let cached_candidates = search::collect_candidates(app);
         let mut state = Self {
             mode: GotoMode::Anything,
-            query: crate::field::QueryField::new(),
-            selected_index: 0,
-            recent_files: RecentFiles::new(),
-            history: Vec::new(),
-            snapshot: Some(snapshot),
-            cached_candidates,
-            items: Vec::new(),
-            notice: None,
-            motion: crate::overlay_motion::OverlayMotion::open(),
-            preview: None,
+            snapshot: Some(GotoSnapshot::take(app)),
+            cached_candidates: search::collect_candidates(app),
+            ..Self::default()
         };
         state.refresh_results(app);
         state
     }
 
     pub(crate) fn new_project_symbols(app: &crate::app::App) -> Self {
-        let snapshot = GotoSnapshot::take(app);
-        // Symbols come from the background index; no file list is needed.
-        let cached_candidates = Vec::new();
         let mut state = Self {
             mode: GotoMode::ProjectSymbols,
-            query: crate::field::QueryField::new(),
-            selected_index: 0,
-            recent_files: RecentFiles::new(),
-            history: Vec::new(),
-            snapshot: Some(snapshot),
-            cached_candidates,
-            items: Vec::new(),
-            notice: None,
-            motion: crate::overlay_motion::OverlayMotion::open(),
-            preview: None,
+            snapshot: Some(GotoSnapshot::take(app)),
+            ..Self::default()
         };
         state.refresh_results(app);
         state
@@ -174,13 +159,25 @@ impl GotoState {
     }
 
     pub(crate) fn refresh_results(&mut self, app: &crate::app::App) {
-        (self.items, self.notice) = compute(
+        if self.mode == GotoMode::ProjectSymbols {
+            (self.items, self.notice) = symbols::items(app, &self.query);
+            return;
+        }
+        match search::compute_items(
             app,
-            self.mode,
             &self.query,
             &self.cached_candidates,
             &self.recent_files,
-        );
+        ) {
+            search::SearchResult::Ready(items) => {
+                self.items = items;
+                self.notice = None;
+            }
+            search::SearchResult::Pending(_) => {
+                self.items.clear();
+                self.notice = Some(worker::SEARCHING_NOTICE);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -297,41 +294,43 @@ pub(crate) fn handle_goto_key(
 }
 
 pub(crate) fn refresh_and_preview(app: &mut crate::app::App) {
-    let (mode, query, candidates) = if let Some(goto) = &app.ui.goto_anything {
+    let (mode, query, candidates, recent_files) = if let Some(goto) = &app.ui.goto_anything {
         (
             goto.mode,
             goto.query.clone(),
             goto.cached_candidates.clone(),
+            goto.recent_files.clone(),
         )
     } else {
         return;
     };
-    let recent_files = if let Some(goto) = &app.ui.goto_anything {
-        goto.recent_files.clone()
-    } else {
-        RecentFiles::new()
-    };
 
-    let (items, notice) = compute(app, mode, &query, &candidates, &recent_files);
-    if let Some(goto) = app.ui.goto_anything.as_mut() {
-        goto.items = items;
-        goto.notice = notice;
-    }
-    update_live_preview(app);
-}
-
-fn compute(
-    app: &crate::app::App,
-    mode: GotoMode,
-    query: &str,
-    candidates: &[String],
-    recent_files: &RecentFiles,
-) -> (Vec<GotoItem>, Option<&'static str>) {
+    worker::cancel_search(app);
     if mode == GotoMode::ProjectSymbols {
-        return symbols::items(app, query);
+        let (items, notice) = symbols::items(app, &query);
+        if let Some(goto) = app.ui.goto_anything.as_mut() {
+            goto.items = items;
+            goto.notice = notice;
+        }
+        update_live_preview(app);
+        return;
     }
-    let items = search::compute_items(app, query, candidates, recent_files);
-    (items, None)
+
+    match search::compute_items(app, &query, &candidates, &recent_files) {
+        search::SearchResult::Ready(items) => {
+            if let Some(goto) = app.ui.goto_anything.as_mut() {
+                goto.items = items;
+                if goto.notice == Some(worker::SEARCHING_NOTICE) {
+                    goto.notice = None;
+                }
+            }
+            update_live_preview(app);
+        }
+        search::SearchResult::Pending(pending) => {
+            preview::cancel(app);
+            worker::request_search(app, pending);
+        }
+    }
 }
 
 pub(crate) fn update_live_preview(app: &mut crate::app::App) {
@@ -578,7 +577,10 @@ mod tests {
         // The open file spells the folder differently (`/private/var` for
         // `/var` on macOS); a plain prefix would list it twice.
         app.documents.initial_path = Some(dir.canonicalize().unwrap().join("src/status_bar.rs"));
-        let candidates = search::collect_candidates(&app);
+        let mut candidates = search::collect_candidates(&app);
+        let index = lux_workspace::WorkspaceIndex::build(&dir).unwrap();
+        let files: Vec<PathBuf> = index.files().map(|p| p.to_path_buf()).collect();
+        search::merge_workspace_files(&mut candidates, &dir, &files);
         let hits: Vec<_> = candidates
             .iter()
             .filter(|c| c.ends_with("status_bar.rs"))

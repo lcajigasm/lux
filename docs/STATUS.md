@@ -58,7 +58,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Goto Anything (file/symbol/line/term) | ✅ | ❌ | ❌ | `phase-03-goto-anything` receipt |
+| Goto Anything (file/symbol/line/term) | ✅ | ❌ | ❌ | `phase-03-goto-anything` receipt; off-UI-thread worker search (`goto::worker` tests) |
 | Command palette (fuzzy, all commands) | ✅ | ❌ | ❌ | `phase-03-paleta-comandos` receipt |
 | Modal isolation: one overlay at a time, field editing (Space/Delete/←/→/⌘←/⌘→) and clicks never reach the editor underneath, context menus stay inside the window | ✅ | ❌ | ❌ | `crates/lux/src/modal/ui_regression_tests.rs` |
 | Search/replace bar (docked, live matches) | ✅ | ❌ | ❌ | `phase-03-barra-busqueda-reemplazo` receipt |
@@ -94,7 +94,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Gutter diff indicators (green/orange/red) | ✅ | ❌ | ❌ | `lux-git` gutter markers wired into UI |
+| Gutter diff indicators (green/orange/red) | ✅ | ❌ | ❌ | `lux-git` gutter markers wired into UI; off-UI-thread undo-safe hunk revert (`git::tests`) & event-driven live worker |
 | Status summary (branch / dirty / count) | ✅ | ❌ | ❌ | Git status UI panel |
 | Diff panel (side-by-side) | ✅ | ❌ | ❌ | Side-by-side diff view |
 | Stage / unstage / commit / amend | ✅ | ❌ | ❌ | Git commands with UI integration |

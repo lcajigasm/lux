@@ -201,8 +201,8 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 | AF-04 | Format applies outside undo contract (STATUS) | STATUS LSP formatting ~ | L-04 |
 | AF-05 | Tree-sitter golden tokens 27/54; no injections module | STATUS; `lux-syntax` sources | L-07 |
 | AF-06 | Huge-file detect without streaming edit path | `lux-core/src/huge_file.rs`; STATUS ~ | B-03 |
-| AF-07 | UI-thread / sync FS debt still annotated | `goto/search.rs`, `git/mod.rs` Q-02 comments | Q-02 |
-| AF-08 | `git/live.rs` uses `thread::sleep` | polling smell vs rule 5 | G / Q |
+| AF-07 | UI-thread / sync FS debt still annotated | Resolved in Q-02 (`goto/worker.rs`, `git/snapshot.rs`, `menu/recent.rs`, `ui_io::assert_off_ui_thread`) | Q-02 |
+| AF-08 | `git/live.rs` uses `thread::sleep` | Resolved in Q-02 (replaced test sleep with `Condvar` gate) | G / Q |
 | AF-09 | `unimplemented!()` arms in git/conflict/about paths | `git/mod.rs`, `conflict.rs`, `about.rs` | Q-03 / G |
 | AF-10 | `when` clauses on keymaps not fully evaluated in dispatch | config has `when`; C-01 still open | C-01 |
 | AF-11 | `lux-ui` RTL / i18n catalog unused in painted strings | STATUS i18n/RTL ❌ | P-04 |
@@ -582,10 +582,14 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
   collapse duplicated LSP request helpers.
 
 ### Q-02 — Eliminate remaining UI-thread I/O / polling
-- Priority: P0 · State: `IN_PROGRESS`
-- Finish Goto Anything workerization; `revert_gutter_hunk` undo-safe +
-  off UI thread; purge `Q-02 debt` expects; replace `git/live` sleep;
-  debug panic guard for blocking FS on UI thread in tests.
+- Priority: P0 · State: `DONE`
+- Workerized Goto Anything candidate walk and off-tab `file@symbol` /
+  `file#term` search (`goto/worker.rs`); moved `revert_gutter_hunk` off
+  the UI thread and into undo history (`git/snapshot.rs`, `git/job.rs`);
+  moved `menu/recent.rs` initial load onto `lux-recent`; purged `Q-02`
+  debt expects; replaced `git/live.rs` test sleep with a `Condvar` gate;
+  added debug/test UI-thread FS panic guard (`ui_io::enter_ui_thread` /
+  `assert_off_ui_thread`).
 
 ### Q-03 — Dead code, `unimplemented!`, file pressure
 - Priority: P2 · State: `OPEN`

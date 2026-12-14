@@ -31,6 +31,7 @@ pub(super) enum Event {
         name: String,
         bytes: Option<Vec<u8>>,
     },
+    RevertHunk(snapshot::RevertedHunk),
     Again,
     Failed(String),
 }
@@ -266,6 +267,22 @@ pub(crate) fn defer_stage_hunk(app: &mut App, hunk: Hunk) {
     );
 }
 
+pub(crate) fn request_revert_hunk(app: &mut App, hunk: Hunk) -> bool {
+    let Some((root, file)) = root_and_file(app) else {
+        return false;
+    };
+    let old = app.buffer.clone();
+    app.ui.git.active_popup = None;
+    app.scheduler.invalidate_all();
+    spawn(
+        move || match snapshot::revert_hunk(&root, &file, &old, &hunk) {
+            Ok(reverted) => Event::RevertHunk(reverted),
+            Err(error) => Event::Failed(error),
+        },
+    );
+    true
+}
+
 pub(crate) fn request_unstage_cursor_hunk(app: &mut App) {
     let Some((root, file)) = root_and_file(app) else {
         app.ui.announcement = Some("Open a repository file first".into());
@@ -352,6 +369,9 @@ pub(crate) fn poll(app: &mut App) {
                 }
                 super::refresh_git_state(app);
                 super::live::refresh_status(app);
+            }
+            Event::RevertHunk(reverted) => {
+                super::apply_reverted_hunk(app, reverted);
             }
             Event::Again => {
                 super::refresh_git_state(app);

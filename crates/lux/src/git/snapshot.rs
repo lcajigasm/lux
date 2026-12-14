@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use lux_core::buffer::Buffer;
+use lux_core::edit::{Edit, replace_edits};
 use lux_git::diff_panel::{ChangedFile, worktree_status};
 use lux_git::diff_view::{InlineDiffLineKind, inline_diff};
 use lux_git::gutter::{GutterMarker, Hunk, gutter_markers, hunks_against_head};
@@ -231,6 +233,70 @@ fn head_blob(repo: &lux_git::gix::Repository, file: &Path) -> Option<String> {
     let entry = tree.lookup_entry_by_path(file).ok()??;
     let object = entry.object().ok()?;
     String::from_utf8(object.data.clone()).ok()
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RevertedHunk {
+    pub(crate) path: PathBuf,
+    pub(crate) base_revision: u64,
+    pub(crate) buffer: Buffer,
+    pub(crate) edits: Vec<Edit>,
+}
+
+/// Computes the buffer state and minimal undoable edits for reverting `hunk`
+/// against `HEAD`. Runs on a worker thread so `gix` never blocks the UI.
+pub(crate) fn revert_hunk(
+    root: &Path,
+    file: &Path,
+    old: &Buffer,
+    hunk: &Hunk,
+) -> Result<RevertedHunk, String> {
+    let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
+    let rel = path_in_repo(root, file);
+    let head_text = head_blob(&repo, &rel).unwrap_or_default();
+
+    let head_lines: Vec<&str> = head_text.lines().collect();
+    let before_content = if hunk.before_len > 0 {
+        let start = (hunk.before_start.saturating_sub(1)) as usize;
+        let end = (start + hunk.before_len as usize).min(head_lines.len());
+        let mut text = head_lines[start..end].join("\n");
+        text.push('\n');
+        text
+    } else {
+        String::new()
+    };
+
+    let full_text = old.text();
+    let lines: Vec<&str> = full_text.split('\n').collect();
+    let mut result_lines = Vec::new();
+    let start_line = hunk.after_start.saturating_sub(1) as usize;
+    let end_line = start_line + hunk.after_len as usize;
+
+    for (i, line) in lines.iter().enumerate() {
+        if i == start_line {
+            let rep_trimmed = before_content.trim_end_matches('\n');
+            if !rep_trimmed.is_empty() {
+                result_lines.push(rep_trimmed);
+            }
+            if hunk.after_len == 0 {
+                result_lines.push(line);
+            }
+        } else if i > start_line && i < end_line {
+            continue;
+        } else {
+            result_lines.push(line);
+        }
+    }
+
+    let new_text = result_lines.join("\n");
+    let buffer = Buffer::from_bytes(new_text.as_bytes()).map_err(|error| error.to_string())?;
+    let edits = replace_edits(old, &buffer);
+    Ok(RevertedHunk {
+        path: file.to_path_buf(),
+        base_revision: old.revision(),
+        buffer,
+        edits,
+    })
 }
 
 /// Unstages the staged hunk whose new side covers 1-based `line`.

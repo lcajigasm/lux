@@ -107,11 +107,9 @@ impl GitState {
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Q-02 debt: also called from revert_gutter_hunk on the UI thread (TODO.md Q-02)"
-)]
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn discover_repo(start: &Path) -> Option<lux_git::gix::Repository> {
+    crate::ui_io::assert_off_ui_thread("git::discover_repo");
     let start = if start.is_file() {
         start.parent().unwrap_or(start)
     } else {
@@ -289,83 +287,44 @@ pub(crate) fn resolve_conflict(app: &mut App, block_index: usize, resolution: Re
     }
 }
 
+/// Schedules a gutter hunk revert on the git worker. When the worker finishes,
+/// [`apply_reverted_hunk`] applies it as a single undoable transaction.
 pub(crate) fn revert_gutter_hunk(app: &mut App, hunk: &Hunk) -> bool {
-    let Some(repo_root) = &app.ui.git.repo_root else {
-        return false;
-    };
-    let Some(doc_path) = &app.documents.path else {
-        return false;
-    };
-    let Ok(rel_path) = doc_path.strip_prefix(repo_root) else {
-        return false;
-    };
-    let Some(repo) = discover_repo(repo_root) else {
-        return false;
-    };
+    job::request_revert_hunk(app, *hunk)
+}
 
-    let head_text = match lux_git::gutter::hunks_against_head(&repo, rel_path, &app.buffer.text()) {
-        Ok(_) => {
-            let tree_id = match repo.head_tree_id_or_empty() {
-                Ok(id) => id,
-                Err(_) => return false,
-            };
-            let tree = match repo.find_tree(tree_id) {
-                Ok(t) => t,
-                Err(_) => return false,
-            };
-            match tree.lookup_entry_by_path(rel_path) {
-                Ok(Some(entry)) => match entry.object() {
-                    Ok(obj) => String::from_utf8(obj.data.clone()).unwrap_or_default(),
-                    Err(_) => String::new(),
-                },
-                _ => String::new(),
-            }
-        }
-        Err(_) => return false,
-    };
-
-    let head_lines: Vec<&str> = head_text.lines().collect();
-    let before_content = if hunk.before_len > 0 {
-        let start = (hunk.before_start.saturating_sub(1)) as usize;
-        let end = (start + hunk.before_len as usize).min(head_lines.len());
-        let mut text = head_lines[start..end].join("\n");
-        text.push('\n');
-        text
-    } else {
-        String::new()
-    };
-
-    let full_text = app.buffer.text();
-    let lines: Vec<&str> = full_text.split('\n').collect();
-    let mut result_lines = Vec::new();
-    let start_line = hunk.after_start.saturating_sub(1) as usize;
-    let end_line = start_line + hunk.after_len as usize;
-
-    for (i, line) in lines.iter().enumerate() {
-        if i == start_line {
-            let rep_trimmed = before_content.trim_end_matches('\n');
-            if !rep_trimmed.is_empty() {
-                result_lines.push(rep_trimmed);
-            }
-            if hunk.after_len == 0 {
-                result_lines.push(line);
-            }
-        } else if i > start_line && i < end_line {
-            continue;
-        } else {
-            result_lines.push(line);
-        }
+/// Applies a worker-computed hunk revert as one undoable transaction,
+/// dropping it if the user switched tabs or edited the buffer meanwhile.
+pub(super) fn apply_reverted_hunk(app: &mut App, reverted: snapshot::RevertedHunk) {
+    if app.documents.path.as_deref() != Some(reverted.path.as_path())
+        || app.buffer.revision() != reverted.base_revision
+        || app.buffer.is_huge_file_mode()
+    {
+        return;
     }
-
-    let new_text = result_lines.join("\n");
-    if let Ok(new_buf) = Buffer::from_bytes(new_text.as_bytes()) {
-        app.buffer = new_buf;
+    if reverted.edits.is_empty() {
+        return;
     }
-    app.ui.git.active_popup = None;
+    let before = app.cursors.cursors().to_vec();
+    let end = reverted.buffer.len_chars();
+    let clamp = |c: usize| lux_core::position::Position::from_char(&reverted.buffer, c.min(end));
+    let after: Vec<lux_core::selection::Selection> = before
+        .iter()
+        .map(|s| lux_core::selection::Selection::new(clamp(s.anchor.char), clamp(s.head.char)))
+        .collect();
+    app.history.checkpoint();
+    app.history.record(lux_core::history::Transaction::new(
+        reverted.edits,
+        before,
+        after.clone(),
+    ));
+    app.buffer = reverted.buffer;
+    app.cursors = lux_core::multicursor::MultiCursor::from_cursors(after);
+    app.reset_goal_columns();
+    app.sync_active_document_to_entry();
     app.update_syntax_on_open();
     refresh_git_state(app);
     app.scheduler.invalidate_all();
-    true
 }
 
 pub(crate) fn open_text_tab(app: &mut App, title: &str, body: &str) {
@@ -550,5 +509,48 @@ mod tests {
         let handled = handle_git_click(&mut app, &dummy_ctx, 260.0, 150.0);
         assert!(handled);
         assert!(app.ui.git.active_popup.is_none());
+    }
+
+    #[test]
+    fn revert_gutter_hunk_runs_off_ui_thread_and_is_undoable() {
+        let _mailbox = MAILBOX_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let repo = lux_git::gix::init(&root).unwrap();
+        let file = root.join("sample.txt");
+        std::fs::write(&file, "line1\nline2\nline3\n").unwrap();
+        lux_git::staging::stage(&repo, Path::new("sample.txt")).unwrap();
+        lux_git::commit::commit(&repo, "init", "Lux Test", "lux@example.com").unwrap();
+
+        let modified = "line1\nCHANGED\nline3\n";
+        let hunks =
+            lux_git::gutter::hunks_against_head(&repo, Path::new("sample.txt"), modified).unwrap();
+        assert_eq!(hunks.len(), 1);
+
+        let mut app =
+            App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+        app.documents.path = Some(file);
+        app.ui.git.repo_root = Some(root);
+        app.buffer = Buffer::from_bytes(modified.as_bytes()).unwrap();
+
+        // Must schedule off the UI thread without panicking under the UI-thread guard.
+        {
+            let _ui = crate::ui_io::enter_ui_thread();
+            assert!(revert_gutter_hunk(&mut app, &hunks[0]));
+        }
+        assert_eq!(app.buffer.text(), modified, "revert does not block UI");
+
+        // Wait for the worker result to land.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.buffer.text() == modified && std::time::Instant::now() < deadline {
+            poll(&mut app);
+            std::thread::yield_now();
+        }
+        assert_eq!(app.buffer.text(), "line1\nline2\nline3\n");
+
+        // Undo restores the pre-revert text cleanly.
+        assert!(app.history.can_undo());
+        assert!(app.undo_step());
+        assert_eq!(app.buffer.text(), modified);
     }
 }
