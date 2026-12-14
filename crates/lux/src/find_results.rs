@@ -120,11 +120,20 @@ pub(crate) fn open_find_results_tab(app: &mut crate::app::App, content: &str) {
     }
 }
 
-/// Shows `matched` in an editor tab. An already open file is switched to
-/// at once; any other file goes through the document worker's open queue
-/// (no disk access here), and the CLI location gate places the cursor on
-/// the matched line once the worker has loaded it. Without a platform
-/// context there is no worker to open it, so nothing happens.
+/// Shows `matched` in a transient preview tab (V-01), recording the previous
+/// tab, carets, and scroll so Escape restores them.
+pub(crate) fn preview_match_in_editor(app: &mut crate::app::App, matched: &SearchMatch) {
+    crate::goto::preview::preview_file(
+        app,
+        matched.path.clone(),
+        Some(matched.line_number as u32),
+        None,
+    );
+}
+
+/// Shows `matched` in a permanent editor tab. If the file is already the
+/// transient preview tab, it is promoted; if already open, it is switched to
+/// at once; any other file goes through the document worker's open queue.
 pub(crate) fn open_match_in_editor(
     app: &mut crate::app::App,
     ctx: Option<&dyn PlatformContext>,
@@ -132,6 +141,13 @@ pub(crate) fn open_match_in_editor(
 ) {
     let path = matched.path.clone();
     let line_num = matched.line_number as u32;
+
+    if crate::goto::preview::promote_if_path(app, &path) {
+        crate::goto::jump_to_line(app, line_num);
+        return;
+    }
+
+    crate::goto::preview::clear_origin(app);
 
     let existing_tab = app
         .documents
@@ -248,7 +264,8 @@ pub(crate) fn next_result(app: &mut crate::app::App, ctx: Option<&dyn PlatformCo
     };
     app.ui.find_results_nav.active_index = Some(next_idx);
     let matched = app.ui.find_results_nav.matches[next_idx].clone();
-    open_match_in_editor(app, ctx, &matched);
+    preview_match_in_editor(app, &matched);
+    let _ = ctx;
     crate::accessibility::announce(
         app,
         format!(
@@ -277,7 +294,8 @@ pub(crate) fn prev_result(app: &mut crate::app::App, ctx: Option<&dyn PlatformCo
     };
     app.ui.find_results_nav.active_index = Some(prev_idx);
     let matched = app.ui.find_results_nav.matches[prev_idx].clone();
-    open_match_in_editor(app, ctx, &matched);
+    preview_match_in_editor(app, &matched);
+    let _ = ctx;
     crate::accessibility::announce(
         app,
         format!(

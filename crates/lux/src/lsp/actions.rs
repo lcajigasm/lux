@@ -176,6 +176,23 @@ pub(crate) fn format_document(app: &mut App, ctx: &dyn PlatformContext) {
         .ok();
 }
 
+/// Previews `target_line` (0-based) and `target_col` (0-based) of `target_path`
+/// in a transient preview tab (V-01), recording the previous tab, carets, and
+/// scroll so Escape restores them.
+pub(crate) fn preview_location(
+    app: &mut App,
+    target_path: &Path,
+    target_line: usize,
+    target_col: usize,
+) {
+    crate::goto::preview::preview_file(
+        app,
+        target_path.to_path_buf(),
+        Some(target_line as u32 + 1),
+        Some(target_col as u32 + 1),
+    );
+}
+
 /// Moves to `target_line` of `target_path`. A file that is not open yet is
 /// read on the document worker; the cursor moves when it lands.
 pub(crate) fn jump_to_location(

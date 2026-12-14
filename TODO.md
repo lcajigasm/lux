@@ -376,9 +376,11 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 ## 6. Track V — Views and navigation (P1)
 
 ### V-01 — Transient preview tabs everywhere
-- Priority: P1 · State: `IN_PROGRESS`
-- Done: Goto Anything preview. Left: sidebar single-click, Find Results,
-  references — Escape restores previous tab/carets/scroll.
+- Priority: P1 · State: `DONE`
+- Done: Goto Anything, sidebar single-click, Find Results (F4/Shift+F4/panel
+  clicks), and LSP references all reuse the window's single transient
+  preview tab; Escape restores previous tab/carets/scroll; editing or
+  double-clicking promotes to a permanent tab (`v01_preview_tests`).
 
 ### V-02 / V-03 — Minimap
 - Priority: P1 · State: `DONE` (syntax color + drag)

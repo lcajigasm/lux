@@ -377,7 +377,9 @@ fn f4_and_shift_f4_navigate_sequentially_through_matches() {
     assert_eq!(app.ui.find_results_nav.active_index, None);
 
     let settle = |app: &mut App| {
-        drive(app, &ctx, |app| !crate::document::open_queue::busy(app));
+        drive(app, &ctx, |app| {
+            !crate::document::open_queue::busy(app) && !crate::goto::preview::is_pending(app)
+        });
     };
     crate::find_results::next_result(&mut app, Some(&ctx));
     settle(&mut app);
@@ -447,7 +449,7 @@ fn a_restored_tab_resolves_against_its_recorded_root_after_a_restart() {
         assert!(restored.ui.find_results_nav.matches.is_empty());
         crate::find_results::next_result(&mut restored, Some(&ctx));
         drive(&mut restored, &ctx, |app| {
-            !crate::document::open_queue::busy(app)
+            !crate::document::open_queue::busy(app) && !crate::goto::preview::is_pending(app)
         });
         assert_eq!(restored.ui.find_results_nav.matches[0].path, expected);
         assert_eq!(restored.documents.path.as_ref(), Some(&expected));

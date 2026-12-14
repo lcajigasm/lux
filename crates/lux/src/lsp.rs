@@ -456,11 +456,11 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                 if let Some(loc) = locations.first()
                     && let Ok(target_path) = app.ui.lsp.bindings.app_url(&loc.uri).to_file_path()
                 {
-                    actions::jump_to_location(
+                    actions::preview_location(
                         app,
-                        Some(ctx),
                         &target_path,
                         loc.range.start.line as usize,
+                        loc.range.start.character as usize,
                     );
                     needs_redraw = true;
                 }
