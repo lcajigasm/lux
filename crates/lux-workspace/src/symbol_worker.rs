@@ -10,6 +10,7 @@
 //! a flag between files, and no snapshot is published or waker called
 //! after the drop returns.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -22,6 +23,57 @@ use crate::symbols::{SymbolIndex, SymbolKind};
 use crate::watcher::{ChangeKind, FileChange};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// An open unsaved or dirty buffer whose in-memory text should be indexed
+/// off the UI thread alongside workspace files.
+#[derive(Debug, Clone)]
+pub struct UnsavedBuffer {
+    /// File path for a dirty saved tab, or the tab title for an untitled buffer.
+    pub path: PathBuf,
+    pub content: String,
+}
+
+enum WorkerMessage {
+    Changes(Vec<FileChange>),
+    Unsaved(Vec<UnsavedBuffer>),
+}
+
+/// Lowers the symbol-indexing thread's OS scheduling priority so background
+/// scans never contend with interactive UI/rendering threads.
+fn lower_thread_priority() {
+    #[cfg(target_os = "macos")]
+    {
+        // QOS_CLASS_UTILITY = 0x11 from <sys/qos.h>.
+        const QOS_CLASS_UTILITY: u32 = 0x11;
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        // SAFETY: Setting the current thread's QoS class is a standard,
+        // thread-local libSystem call with no pointer arguments.
+        let _ = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // PRIO_PROCESS = 0; positive nice value lowers priority.
+        const PRIO_PROCESS: i32 = 0;
+        unsafe extern "C" {
+            fn setpriority(which: i32, who: u32, prio: i32) -> i32;
+        }
+        // SAFETY: Lowering priority of the calling thread (who = 0).
+        let _ = unsafe { setpriority(PRIO_PROCESS, 0, 10) };
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // THREAD_PRIORITY_BELOW_NORMAL = -1.
+        const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+        unsafe extern "system" {
+            fn GetCurrentThread() -> *mut core::ffi::c_void;
+            fn SetThreadPriority(thread: *mut core::ffi::c_void, priority: i32) -> i32;
+        }
+        // SAFETY: Standard Win32 calls targeting the calling thread.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
+}
 
 /// Files indexed before the first progress snapshot of the first scan.
 /// Each later interval doubles, so rebuilding the snapshot costs about
@@ -140,14 +192,14 @@ fn score(name_lower: &str, sym_part: &str) -> Option<i64> {
 
 /// Owns the background indexing thread for one workspace root.
 pub struct SymbolIndexer {
-    changes: Sender<Vec<FileChange>>,
+    messages: Sender<WorkerMessage>,
     published: Arc<Mutex<Option<Arc<SymbolSnapshot>>>>,
     waker: Arc<Mutex<Option<Wake>>>,
     current: Arc<SymbolSnapshot>,
     cancelled: Arc<AtomicBool>,
     /// Never joined outside tests: dropping must not block the UI thread.
     #[cfg_attr(not(test), allow(dead_code))]
-    thread: Option<JoinHandle<()>>,
+    pub(crate) thread: Option<JoinHandle<()>>,
 }
 
 impl Drop for SymbolIndexer {
@@ -183,7 +235,7 @@ impl SymbolIndexer {
         Self {
             cancelled,
             thread: Some(thread),
-            changes: tx,
+            messages: tx,
             published,
             waker,
             current: Arc::new(SymbolSnapshot {
@@ -211,13 +263,19 @@ impl SymbolIndexer {
                 is_dir: false,
             })
             .collect();
-        let _ = self.changes.send(batch);
+        let _ = self.messages.send(WorkerMessage::Changes(batch));
+    }
+
+    /// Hands unsaved (untitled or dirty) open buffers to the background thread
+    /// so their in-memory symbols appear in project symbol search.
+    pub fn index_unsaved(&self, buffers: Vec<UnsavedBuffer>) {
+        let _ = self.messages.send(WorkerMessage::Unsaved(buffers));
     }
 
     /// Hands watcher changes to the thread. Never touches the disk.
     pub fn apply_changes(&self, changes: &[FileChange]) {
         if !changes.is_empty() {
-            let _ = self.changes.send(changes.to_vec());
+            let _ = self.messages.send(WorkerMessage::Changes(changes.to_vec()));
         }
     }
 
@@ -259,9 +317,11 @@ struct Worker {
 }
 
 impl Worker {
-    fn run(&self, root: Option<&Path>, rx: &Receiver<Vec<FileChange>>) {
+    fn run(&self, root: Option<&Path>, rx: &Receiver<WorkerMessage>) {
+        lower_thread_priority();
         let mut ready = false;
         let mut index = SymbolIndex::new();
+        let mut unsaved_keys: HashSet<PathBuf> = HashSet::new();
         if let Some(root) = root {
             // The watcher reports canonical paths; key the index the same way.
             let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -273,18 +333,51 @@ impl Worker {
             ready = true;
         }
 
-        while let Ok(mut batch) = rx.recv() {
+        while let Ok(first) = rx.recv() {
+            let mut messages = vec![first];
             while let Ok(more) = rx.try_recv() {
-                batch.extend(more);
+                messages.push(more);
             }
             let mut changed = false;
-            for change in &batch {
-                if change.kind == ChangeKind::Removed {
-                    index.remove_file(&change.path);
-                    changed = true;
-                } else {
-                    let path = keyed_path(&index, &change.path);
-                    changed |= index.index_file_path(&path);
+            for msg in messages {
+                match msg {
+                    WorkerMessage::Changes(batch) => {
+                        for change in &batch {
+                            if change.kind == ChangeKind::Removed {
+                                index.remove_file(&change.path);
+                                unsaved_keys.remove(&index.key_for(&change.path));
+                                changed = true;
+                            } else {
+                                let path = keyed_path(&index, &change.path);
+                                let key = index.key_for(&path);
+                                if !unsaved_keys.contains(&key) {
+                                    changed |= index.index_file_path(&path);
+                                }
+                            }
+                        }
+                    }
+                    WorkerMessage::Unsaved(buffers) => {
+                        let mut next_keys = HashSet::with_capacity(buffers.len());
+                        for buf in buffers {
+                            let path = keyed_path(&index, &buf.path);
+                            let key = index.index_unsaved_content(&path, &buf.content);
+                            next_keys.insert(key);
+                            changed = true;
+                        }
+                        for old_key in unsaved_keys.difference(&next_keys) {
+                            let disk_path = match index.root() {
+                                Some(root) if old_key.is_relative() => root.join(old_key),
+                                _ => old_key.clone(),
+                            };
+                            if disk_path.is_file() {
+                                index.index_file_path(&disk_path);
+                            } else {
+                                index.remove_file(old_key);
+                            }
+                            changed = true;
+                        }
+                        unsaved_keys = next_keys;
+                    }
                 }
             }
             if self.is_cancelled() {
@@ -348,160 +441,5 @@ impl Worker {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-    use std::sync::mpsc::RecvTimeoutError;
-    use std::time::Duration;
-
-    fn wait_for(
-        indexer: &mut SymbolIndexer,
-        woke: &Receiver<()>,
-        done: impl Fn(&SymbolSnapshot) -> bool,
-    ) {
-        loop {
-            match woke.recv_timeout(Duration::from_secs(10)) {
-                Ok(()) => {}
-                Err(RecvTimeoutError::Timeout) => panic!("the indexer never woke the UI"),
-                Err(RecvTimeoutError::Disconnected) => panic!("waker dropped"),
-            }
-            indexer.refresh();
-            if done(indexer.snapshot()) {
-                return;
-            }
-        }
-    }
-
-    #[test]
-    fn the_thread_scans_then_follows_watcher_changes() {
-        let dir = std::env::temp_dir().join(format!("lux-symbol-worker-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/a.rs"), "fn alpha_one() {}\n").unwrap();
-        std::fs::write(dir.join("b.py"), "def beta_two():\n    pass\n").unwrap();
-
-        let (tx, woke) = mpsc::channel();
-        let mut indexer = SymbolIndexer::start(
-            Some(dir.clone()),
-            Some(Arc::new(move || {
-                let _ = tx.send(());
-            })),
-        );
-        assert!(
-            indexer.snapshot().is_indexing(),
-            "nothing is claimed before the scan"
-        );
-        wait_for(&mut indexer, &woke, |s| !s.is_indexing());
-        let snap = Arc::clone(indexer.snapshot());
-        assert_eq!(snap.len(), 2);
-        let hit = snap.search("alpha", 10);
-        assert_eq!(hit[0].path, Path::new("src/a.rs"));
-
-        let root = std::fs::canonicalize(&dir).unwrap();
-        std::fs::write(root.join("c.rs"), "struct GammaThree;\n").unwrap();
-        std::fs::remove_file(root.join("b.py")).unwrap();
-        indexer.apply_changes(&[
-            FileChange {
-                path: root.join("c.rs"),
-                kind: ChangeKind::Created,
-                is_dir: false,
-            },
-            FileChange {
-                path: root.join("b.py"),
-                kind: ChangeKind::Removed,
-                is_dir: false,
-            },
-        ]);
-        wait_for(&mut indexer, &woke, |s| s.search("gamma", 10).len() == 1);
-        assert!(indexer.snapshot().search("beta", 10).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn dropping_mid_scan_stops_the_thread_and_its_wakes() {
-        let dir = std::env::temp_dir().join(format!("lux-symbol-cancel-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        for d in 0..10 {
-            let sub = dir.join(format!("d{d}"));
-            std::fs::create_dir_all(&sub).unwrap();
-            for f in 0..500 {
-                std::fs::write(
-                    sub.join(format!("f{f}.txt")),
-                    format!("fn s{d}_{f}() {{}}\n"),
-                )
-                .unwrap();
-            }
-        }
-        // A full scan of 5,000 files publishes at 400, 1,200 and 2,800
-        // files and once at the end: four wakes.
-        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (tx, woke) = mpsc::channel();
-        let counter = Arc::clone(&wakes);
-        let mut indexer = SymbolIndexer::start(
-            Some(dir.clone()),
-            Some(Arc::new(move || {
-                counter.fetch_add(1, Ordering::SeqCst);
-                let _ = tx.send(());
-            })),
-        );
-        woke.recv_timeout(Duration::from_secs(10))
-            .expect("the first progress snapshot");
-        indexer.refresh();
-        assert!(indexer.snapshot().is_indexing(), "still mid-scan");
-
-        let thread = indexer.thread.take().unwrap();
-        drop(indexer);
-        let at_drop = wakes.load(Ordering::SeqCst);
-        thread.join().unwrap();
-        assert_eq!(
-            wakes.load(Ordering::SeqCst),
-            at_drop,
-            "no wake after the indexer is dropped"
-        );
-        assert!(at_drop < 4, "the scan stopped before finishing");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn without_a_root_only_the_requested_files_are_indexed() {
-        let dir = std::env::temp_dir().join(format!("lux-symbol-loose-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("open.rs"), "fn open_tab_fn() {}\n").unwrap();
-        std::fs::write(dir.join("closed.rs"), "fn closed_fn() {}\n").unwrap();
-
-        let (tx, woke) = mpsc::channel();
-        let mut indexer = SymbolIndexer::start(
-            None,
-            Some(Arc::new(move || {
-                let _ = tx.send(());
-            })),
-        );
-        indexer.index_files([dir.join("open.rs")]);
-        wait_for(&mut indexer, &woke, |s| !s.is_indexing());
-        assert_eq!(indexer.snapshot().search("open_tab", 10).len(), 1);
-        assert!(indexer.snapshot().search("closed", 10).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn search_ranks_exact_then_prefix_then_substring_and_limits() {
-        let mut index = SymbolIndex::new();
-        index.index_file_content(
-            Path::new("src/lib.rs"),
-            "fn parse() {}\nfn parse_args() {}\nfn reparse() {}\nfn other() {}\n",
-            None,
-        );
-        let snap = SymbolSnapshot::from_index(&index, false);
-        let names: Vec<&str> = snap
-            .search("parse", 10)
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
-        assert_eq!(names, ["parse", "parse_args", "reparse"]);
-        assert_eq!(snap.search("parse", 2).len(), 2);
-        assert_eq!(snap.search("lib@other", 10)[0].name, "other");
-        assert!(snap.search("main@other", 10).is_empty());
-        assert_eq!(snap.search("", 3).len(), 3);
-    }
-}
+#[path = "symbol_worker_tests.rs"]
+mod tests;

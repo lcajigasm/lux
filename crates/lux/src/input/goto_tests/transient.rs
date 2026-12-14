@@ -181,6 +181,7 @@ fn requests_the_selection_left_before_the_worker_took_them_are_never_read() {
     let from = reads_so_far();
 
     app.open_goto_anything("");
+    land_reads(&mut app, &woke);
     let hold = app.ui.dialogs.jobs.hold();
     type_str(&mut app, "peek");
     press_key(&mut app, NamedKey::ArrowDown);

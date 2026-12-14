@@ -5,7 +5,9 @@
 //! and filters it, so a keystroke in the panel never reads a file or
 //! parses one.
 
-use lux_workspace::FileChange;
+use std::path::PathBuf;
+
+use lux_workspace::{FileChange, UnsavedBuffer};
 
 use super::{GotoItem, GotoItemKind, GotoMode};
 use crate::app::App;
@@ -18,31 +20,104 @@ pub(crate) const INDEXING_NOTICE: &str = "Indexing…";
 /// Shown when no folder and no saved file is open: nothing to index.
 pub(crate) const NO_FOLDER_NOTICE: &str = "Open a folder to index symbols";
 
-/// Runs as the panel opens. Asks the indexing thread to read the open
-/// tabs' files, so a saved file outside the folder (or any file, when no
-/// folder is open) is listed too. Only paths cross the channel; the
-/// thread reads the files, and skips any whose mtime is unchanged.
+/// Runs as the panel opens. Asks the indexing thread to read clean open
+/// tabs from disk and indexes dirty or untitled open buffers from memory
+/// off the UI thread (V-05).
 pub(crate) fn index_open_documents(app: &mut App) {
-    let mut paths: Vec<_> = app
-        .documents
-        .entries
-        .iter()
-        .filter_map(|e| e.path.clone())
-        .collect();
-    if let Some(path) = &app.documents.path
-        && !paths.contains(path)
-    {
-        paths.push(path.clone());
+    let mut clean_paths: Vec<PathBuf> = Vec::new();
+    let mut unsaved: Vec<UnsavedBuffer> = Vec::new();
+    let active_tab = app.documents.active_tab;
+    let mut saw_active = false;
+
+    for entry in &app.documents.entries {
+        let is_active = Some(entry.tab_id) == active_tab;
+        saw_active |= is_active;
+        let is_dirty = if is_active {
+            app.document_dirty()
+        } else {
+            entry.is_dirty()
+        };
+        let buffer = if is_active {
+            &app.buffer
+        } else {
+            &entry.buffer
+        };
+        let path = if is_active {
+            app.documents.path.as_ref().or(entry.path.as_ref())
+        } else {
+            entry.path.as_ref()
+        };
+        match path {
+            Some(path) if is_dirty => {
+                unsaved.push(UnsavedBuffer {
+                    path: path.clone(),
+                    content: buffer.text(),
+                });
+            }
+            Some(path) => {
+                if !clean_paths.contains(path) {
+                    clean_paths.push(path.clone());
+                }
+            }
+            None if buffer.len_bytes() > 0 => {
+                let title = app
+                    .documents
+                    .tabs
+                    .tabs()
+                    .iter()
+                    .find(|t| t.id == entry.tab_id)
+                    .map(|t| t.title.clone())
+                    .unwrap_or_else(|| "Untitled".to_string());
+                unsaved.push(UnsavedBuffer {
+                    path: PathBuf::from(title),
+                    content: buffer.text(),
+                });
+            }
+            None => {}
+        }
     }
+
+    if let Some(path) = &app.documents.path {
+        let already = clean_paths.contains(path) || unsaved.iter().any(|u| &u.path == path);
+        if !already {
+            if app.document_dirty() {
+                unsaved.push(UnsavedBuffer {
+                    path: path.clone(),
+                    content: app.buffer.text(),
+                });
+            } else {
+                clean_paths.push(path.clone());
+            }
+        }
+    } else if !saw_active && app.buffer.len_bytes() > 0 {
+        let title = active_tab
+            .and_then(|id| {
+                app.documents
+                    .tabs
+                    .tabs()
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.title.clone())
+            })
+            .unwrap_or_else(|| "Untitled".to_string());
+        unsaved.push(UnsavedBuffer {
+            path: PathBuf::from(title),
+            content: app.buffer.text(),
+        });
+    }
+
     let session = &mut app.ui.session;
     if session.symbols.is_none() {
-        if paths.is_empty() {
+        if clean_paths.is_empty() && unsaved.is_empty() {
             return;
         }
         session.symbols = Some(lux_workspace::SymbolIndexer::start(None, session.waker()));
     }
     if let Some(indexer) = &session.symbols {
-        indexer.index_files(paths);
+        if !clean_paths.is_empty() {
+            indexer.index_files(clean_paths);
+        }
+        indexer.index_unsaved(unsaved);
     }
 }
 

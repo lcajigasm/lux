@@ -223,12 +223,10 @@ fn opening_a_folder_reads_its_status_once_without_a_command() {
 
 #[test]
 fn continuous_typing_shows_marks_even_when_the_diff_is_slower_than_the_keys() {
-    use std::sync::atomic::Ordering;
-
     struct ResetDelay;
     impl Drop for ResetDelay {
         fn drop(&mut self) {
-            super::live::GUTTER_TEST_DELAY_MS.store(0, Ordering::Relaxed);
+            super::live::GUTTER_TEST_DELAY.set(0);
         }
     }
 
@@ -242,7 +240,7 @@ fn continuous_typing_shows_marks_even_when_the_diff_is_slower_than_the_keys() {
     app.ui.git.repo_root = Some(root.clone());
     // Each diff outlasts several keystrokes, so every result arrives after
     // newer edits were queued.
-    super::live::GUTTER_TEST_DELAY_MS.store(600, Ordering::Relaxed);
+    super::live::GUTTER_TEST_DELAY.set(600);
     let _reset = ResetDelay;
 
     let start = Instant::now();
