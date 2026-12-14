@@ -395,3 +395,124 @@ fn an_error_early_in_a_long_flat_file_stays_linear() {
         assert_eq!(highlights.folds(), folding::folding_ranges(&doc).as_slice());
     }
 }
+
+fn insert_at(rope: &mut Rope, byte: usize, text: &str) -> InputEdit {
+    let start_position = point(rope, byte);
+    rope.insert(rope.byte_to_char(byte), text);
+    let new_end_byte = byte + text.len();
+    InputEdit {
+        start_byte: byte,
+        old_end_byte: byte,
+        new_end_byte,
+        start_position,
+        old_end_position: start_position,
+        new_end_position: point(rope, new_end_byte),
+    }
+}
+
+fn delete_range(rope: &mut Rope, start_byte: usize, end_byte: usize) -> InputEdit {
+    let start_position = point(rope, start_byte);
+    let old_end_position = point(rope, end_byte);
+    rope.remove(rope.byte_to_char(start_byte)..rope.byte_to_char(end_byte));
+    InputEdit {
+        start_byte,
+        old_end_byte: end_byte,
+        new_end_byte: start_byte,
+        start_position,
+        old_end_position,
+        new_end_position: start_position,
+    }
+}
+
+/// An edit far away from a pre-existing syntax error must still keep tokens
+/// and folds identical to a full highlight, and clearing that error later
+/// must clear the cached error anchors too.
+#[test]
+fn distant_preexisting_error_stays_exact_across_edits() {
+    let text = "fn f() -> i32 {\n    let x = 1;\n    x + 1\n}\n".repeat(400);
+    let mut rope = Rope::from_str(&text);
+    let mut doc = Document::new(LanguageId::Rust);
+    let mut highlights = Highlights::full(&mut doc, &rope);
+
+    // Introduce a syntax error near the top (line 1).
+    let err_pos = rope.line_to_byte(1) + 12;
+    let e1 = insert_at(&mut rope, err_pos, "(");
+    highlights.apply(&mut doc, &[e1], &rope);
+    highlights.refresh_folds(&doc);
+    assert_eq!(highlights.tokens(), doc.highlight_rope(&rope).as_slice());
+    assert_eq!(highlights.folds(), folding::folding_ranges(&doc).as_slice());
+
+    // Edit far away near the bottom while the top error still exists.
+    let far_pos = rope.line_to_byte(1_401) + 12;
+    let e2 = insert_at(&mut rope, far_pos, "0");
+    highlights.apply(&mut doc, &[e2], &rope);
+    highlights.refresh_folds(&doc);
+    assert_eq!(highlights.tokens(), doc.highlight_rope(&rope).as_slice());
+    assert_eq!(highlights.folds(), folding::folding_ranges(&doc).as_slice());
+
+    // Fix the top error and verify exact parity again.
+    let e3 = delete_range(&mut rope, err_pos, err_pos + 1);
+    highlights.apply(&mut doc, &[e3], &rope);
+    highlights.refresh_folds(&doc);
+    assert_eq!(highlights.tokens(), doc.highlight_rope(&rope).as_slice());
+    assert_eq!(highlights.folds(), folding::folding_ranges(&doc).as_slice());
+}
+
+/// When an incremental parse exceeds `parse_timeout`, shifted last-good
+/// colors and folds are preserved (never cleared), `TokenMirror` stays in
+/// sync, and the next edit that parses within budget converges to exact
+/// full-highlight parity.
+#[test]
+fn parse_timeout_keeps_last_good_colors_and_converges_on_recovery() {
+    let text = "fn f() -> i32 {\n    let x = 1;\n    x + 1\n}\n".repeat(100);
+    let mut rope = Rope::from_str(&text);
+    let mut doc = Document::new(LanguageId::Rust);
+    let mut highlights = Highlights::full(&mut doc, &rope);
+    let mut mirror = TokenMirror::default();
+    assert!(mirror.apply(VersionedUpdate {
+        version: 0,
+        update: highlights.update(),
+    }));
+
+    let mut expected_shifted = highlights.tokens().to_vec();
+    let expected_folds = highlights.folds().to_vec();
+    assert!(!expected_shifted.is_empty());
+    assert!(!expected_folds.is_empty());
+
+    // Force timeout on a giant-comment opener (`/*`) near the top.
+    highlights.set_parse_timeout(Some(std::time::Duration::ZERO));
+    let at = rope.line_to_byte(1) + 4;
+    let open = insert_at(&mut rope, at, "/* ");
+    shift_tokens(&mut expected_shifted, &open);
+    mirror.edit(1, vec![open]);
+    let dirty = highlights.apply(&mut doc, &[open], &rope);
+
+    assert!(dirty.is_empty());
+    assert!(highlights.has_pending_reparse());
+    assert_eq!(highlights.tokens(), expected_shifted.as_slice());
+    assert_eq!(highlights.folds(), expected_folds.as_slice());
+    assert!(mirror.apply(VersionedUpdate {
+        version: 1,
+        update: highlights.update(),
+    }));
+    assert_eq!(&*mirror, expected_shifted.as_slice());
+
+    // Now close the comment with an unbounded timeout: must converge to exact
+    // full highlight and folds, with mirror matching.
+    highlights.set_parse_timeout(None);
+    let close = insert_at(&mut rope, at + 3, "*/ ");
+    mirror.edit(2, vec![close]);
+    highlights.apply(&mut doc, &[close], &rope);
+    assert!(!highlights.has_pending_reparse());
+    assert!(mirror.apply(VersionedUpdate {
+        version: 2,
+        update: highlights.update(),
+    }));
+    highlights.refresh_folds(&doc);
+
+    let full_tokens = doc.highlight_rope(&rope);
+    let full_folds = folding::folding_ranges(&doc);
+    assert_eq!(highlights.tokens(), full_tokens.as_slice());
+    assert_eq!(&*mirror, full_tokens.as_slice());
+    assert_eq!(highlights.folds(), full_folds.as_slice());
+}

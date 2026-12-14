@@ -3,8 +3,16 @@
 //! channels only (rule 5). After the first parse each edit is highlighted
 //! incrementally ([`Highlights::apply`]).
 
+use std::time::Duration;
+
 use crate::folding::FoldRange;
 use crate::{Document, Highlights, InputEdit, LanguageId, VersionedUpdate};
+
+/// Default wall-clock budget for one incremental edit round on the background
+/// syntax worker (ADR 0027). Normal and local-error edits on 20k-line files
+/// finish in < 2 ms; only pathological giant-`ERROR` recovery hits this cap,
+/// keeping shifted last-good colors until a later edit parses within budget.
+pub const DEFAULT_INCREMENTAL_PARSE_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Result returned by the background parse worker to the UI thread: one
 /// token update per job it ran, in order, for a [`crate::TokenMirror`].
@@ -46,11 +54,23 @@ pub struct BackgroundHighlighter {
 impl BackgroundHighlighter {
     #[must_use]
     pub fn spawn(language: LanguageId, waker: Option<Waker>) -> Self {
+        Self::spawn_with_timeout(language, waker, Some(DEFAULT_INCREMENTAL_PARSE_TIMEOUT))
+    }
+
+    /// Like [`Self::spawn`], with an explicit incremental parse timeout
+    /// (`None` disables the timeout).
+    #[must_use]
+    pub fn spawn_with_timeout(
+        language: LanguageId,
+        waker: Option<Waker>,
+        parse_timeout: Option<Duration>,
+    ) -> Self {
         let (job_tx, job_rx) = crossbeam_channel::unbounded::<Job>();
         let (result_tx, result_rx) = crossbeam_channel::unbounded::<HighlightResult>();
         let worker = std::thread::spawn(move || {
             let mut doc = Document::new(language);
             let mut highlights = Highlights::default();
+            highlights.set_parse_timeout(parse_timeout);
             while let Ok(job) = job_rx.recv() {
                 // Everything queued is handled in one round: the edits of
                 // consecutive jobs are applied together, one reparse for
@@ -163,7 +183,9 @@ fn run_all(
             Job::SetRope { rope, version } => {
                 edits.clear();
                 last = None;
+                let timeout = highlights.parse_timeout();
                 *highlights = Highlights::full(doc, &rope);
+                highlights.set_parse_timeout(timeout);
                 updates.push(VersionedUpdate {
                     version,
                     update: highlights.update(),
@@ -207,7 +229,7 @@ mod tests {
     fn queued_edits_reach_the_mirror_in_one_reparse_and_match_a_full_highlight() {
         // Large enough that the edits queue up while the first parse runs.
         let mut rope = ropey::Rope::from_str(&"fn item() -> u8 { 1 }\n".repeat(5_000));
-        let highlighter = BackgroundHighlighter::spawn(LanguageId::Rust, None);
+        let highlighter = BackgroundHighlighter::spawn_with_timeout(LanguageId::Rust, None, None);
         let mut mirror = TokenMirror::default();
         assert!(highlighter.submit(Job::SetRope {
             rope: rope.clone(),
@@ -252,5 +274,50 @@ mod tests {
         let mut doc = Document::new(LanguageId::Rust);
         doc.set_rope(&rope);
         assert_eq!(&*mirror, doc.highlight_rope(&rope).as_slice());
+    }
+
+    #[test]
+    fn timed_out_worker_edit_keeps_last_good_colors_in_mirror() {
+        let mut rope = ropey::Rope::from_str("fn a() -> i32 {\n    let x = 1;\n    x\n}\n");
+        let highlighter =
+            BackgroundHighlighter::spawn_with_timeout(LanguageId::Rust, None, Some(Duration::ZERO));
+        let mut mirror = TokenMirror::default();
+        assert!(highlighter.submit(Job::SetRope {
+            rope: rope.clone(),
+            version: 0,
+        }));
+        let initial = highlighter.recv().expect("initial parse");
+        for update in initial.updates {
+            assert!(mirror.apply(update));
+        }
+        assert!(!mirror.is_empty());
+        let mut expected = mirror.to_vec();
+
+        // Submit an edit while parse_timeout is zero: the worker times out
+        // and emits a no-op splice so the mirror keeps shifted last-good colors.
+        let at = rope.line_to_byte(1) + 12;
+        rope.insert(rope.byte_to_char(at), "(");
+        let start = Point { row: 1, column: 12 };
+        let edit = InputEdit {
+            start_byte: at,
+            old_end_byte: at,
+            new_end_byte: at + 1,
+            start_position: start,
+            old_end_position: start,
+            new_end_position: Point { row: 1, column: 13 },
+        };
+        crate::shift_tokens(&mut expected, &edit);
+        mirror.edit(1, vec![edit]);
+        assert!(highlighter.submit(Job::Edit {
+            edits: vec![edit],
+            rope: rope.clone(),
+            version: 1,
+        }));
+        let res = highlighter.recv().expect("timed-out result");
+        assert_eq!(res.version, 1);
+        for update in res.updates {
+            assert!(mirror.apply(update));
+        }
+        assert_eq!(&*mirror, expected.as_slice());
     }
 }
