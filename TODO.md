@@ -491,8 +491,8 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 - Priority: P2 · State: `OPEN`
 
 ### C-04 — Build systems interactive verify
-- Priority: P1 · State: `IN_PROGRESS`
-- Loader done; verify Cmd+B → F4 in a real macOS window.
+- Priority: P1 · State: `DONE`
+- Verified Cmd+B → F4 / Shift+F4 in a real macOS window (`scripts/build-f4-e2e.sh`, `macos-ui-suite.sh`); fixed macOS menu bar `F4`/`Shift+F4` routing to build errors, editor focus return on jump, lexical `./` path tab reuse, and viewport resize on build dock open.
 
 ### C-05 — Settings search and migration UX
 - Priority: P2 · State: `OPEN`

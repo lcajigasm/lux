@@ -16,6 +16,7 @@ fi
 scenarios=(
   app-icon-shot.sh
   buffer-menu.sh
+  build-f4-e2e.sh
   close-folder.sh
   close-root.sh
   compare-captures.sh

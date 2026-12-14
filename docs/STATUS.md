@@ -141,6 +141,7 @@ moves all rows above to `~` or `✅`.
 | `.sublime-build` file loading | ✅ | ❌ | ❌ | `lux-config::build_system` tests |
 | Build variables, variants, selectors | ✅ | ❌ | ❌ | `phase-01-build` receipt; `lux-build` crate |
 | Build-error link detection in terminal | ✅ | ❌ | ❌ | Wired into terminal link parser |
+| Interactive Cmd+B → F4 / Shift+F4 error jump | ✅ | ❌ | ❌ | Real macOS window E2E (`scripts/build-f4-e2e.sh`); `build::tests::menu_f4_*` |
 | Task panel with cancel | ✅ | ❌ | ❌ | Wired into terminal task system |
 
 ## Accessibility
