@@ -459,6 +459,7 @@ impl App {
                         self.cursors = MultiCursor::new(self.cursors.primary().collapse_to_head());
                         self.chrome.focus.escape_to_editor();
                         self.reset_goal_columns();
+                    } else if crate::goto::preview::dismiss_standalone(self) {
                     } else if self.is_distraction_free() {
                         self.exit_distraction_free();
                         #[cfg(target_os = "macos")]

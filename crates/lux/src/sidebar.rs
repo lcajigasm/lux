@@ -48,6 +48,8 @@ pub(crate) struct SidebarState {
     /// as (folder index from 1, node). `selected_node` only names header
     /// folder rows; this one shows only while `selected_node` is `None`.
     pub(crate) followed_extra: Option<(usize, NodeId)>,
+    /// Last file row click `(time, root_index, node_id)` for double-click promotion.
+    pub(crate) last_click: Option<(std::time::Instant, usize, NodeId)>,
 }
 
 impl Default for SidebarState {
@@ -68,6 +70,7 @@ impl Default for SidebarState {
             resizing: false,
             followed_tab: None,
             followed_extra: None,
+            last_click: None,
         }
     }
 }
@@ -471,7 +474,10 @@ pub(crate) fn handle_sidebar_key(
                     app.scheduler.invalidate_all();
                 }
                 NodeKind::File => {
-                    if let Some(file_path) = tree.node_path(row.id).map(Path::to_path_buf) {
+                    if let Some(file_path) = tree.node_path(row.id).map(Path::to_path_buf)
+                        && !crate::goto::preview::promote_if_path(app, &file_path)
+                    {
+                        crate::goto::preview::clear_origin(app);
                         app.request_document(ctx, crate::document::Request::Open(Some(file_path)));
                     }
                 }

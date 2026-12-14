@@ -12,7 +12,10 @@ fn a_results_buffer_is_split_into_header_number_and_text_runs() {
         &[lux_search::find_in_files::SearchMatch {
             path: "/w/src/main.rs".into(),
             line_number: 17,
+            column: 9,
             line: "    let counts = count_words(counts);".into(),
+            before_context: Vec::new(),
+            after_context: Vec::new(),
         }],
         13,
     );
