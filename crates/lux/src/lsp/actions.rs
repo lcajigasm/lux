@@ -26,7 +26,17 @@ fn report_no_server(app: &mut App) {
 }
 
 pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
-    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
+    request_completion_with_trigger(app, Some(ctx), None, true);
+}
+
+pub(crate) fn request_completion_with_trigger(
+    app: &mut App,
+    ctx: Option<&dyn PlatformContext>,
+    trigger_character: Option<String>,
+    explicit: bool,
+) {
+    let head = app.cursors.primary().head;
+    let lsp_pos = super::lsp_position(&app.buffer, head);
 
     if let Some(doc_path) = app.documents.active_entry().and_then(|e| e.path.as_ref())
         && app.ui.settings.is_settings_path(doc_path)
@@ -39,28 +49,66 @@ pub(crate) fn request_completion(app: &mut App, ctx: &dyn PlatformContext) {
         }
     }
 
-    let Some(session) = app.ui.lsp.session() else {
+    let (prefix_start, prefix) = super::auto_complete::word_prefix_at(&app.buffer, head.char);
+    let generation = app.ui.lsp.auto_complete.next_generation();
+
+    if let Some(session) = app.ui.lsp.session()
+        && let Some(url) = app.ui.lsp.server_url()
+        && let Some(ctx) = ctx
+    {
+        app.ui.lsp.auto_complete.mark_pending(prefix_start);
+        let sender = app.ui.lsp.sender.clone();
+        let waker = ctx.background_waker();
+
+        thread::Builder::new()
+            .name("lux-lsp-complete".into())
+            .spawn(move || {
+                let comp = Completion::new(session);
+                let event = match pollster::block_on(comp.complete_list(
+                    &url,
+                    lsp_pos,
+                    trigger_character,
+                )) {
+                    Ok(batch) => LspEvent::CompletionsReady {
+                        generation,
+                        items: batch.items,
+                        is_incomplete: batch.is_incomplete,
+                        anchor_char: prefix_start,
+                    },
+                    Err(_) => LspEvent::CompletionsFailed { generation },
+                };
+                if sender.send(event).is_ok() {
+                    waker();
+                }
+            })
+            .ok();
+        return;
+    }
+
+    // Offline / no active LSP server: fall back to buffer-word completion.
+    if trigger_character.is_some() && !explicit {
+        return;
+    }
+    let items = super::auto_complete::buffer_word_completion(&app.buffer, head.char, &prefix);
+    if !items.is_empty() {
+        let popup = super::CompletionPopupState::new(
+            items,
+            prefix,
+            generation,
+            false,
+            super::CompletionSource::BufferWords,
+            prefix_start,
+        );
+        if !popup.is_empty() {
+            app.ui.lsp.completion_popup = Some(popup);
+            app.scheduler.invalidate_all();
+            return;
+        }
+    }
+    app.ui.lsp.completion_popup = None;
+    if explicit {
         report_no_server(app);
-        return;
-    };
-    let Some(url) = app.ui.lsp.server_url() else {
-        return;
-    };
-
-    let sender = app.ui.lsp.sender.clone();
-    let waker = ctx.background_waker();
-
-    thread::Builder::new()
-        .name("lux-lsp-complete".into())
-        .spawn(move || {
-            let comp = Completion::new(session);
-            if let Ok(items) = pollster::block_on(comp.complete(&url, lsp_pos, None))
-                && sender.send(LspEvent::CompletionsReady { items }).is_ok()
-            {
-                waker();
-            }
-        })
-        .ok();
+    }
 }
 
 pub(crate) fn request_hover(app: &mut App, ctx: &dyn PlatformContext) {
