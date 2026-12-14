@@ -117,3 +117,104 @@ fn scripts_outside_the_coverage_list_get_real_glyphs_from_a_worker() {
     assert!(after.is_empty(), "still .notdef after fallback: {after:?}");
     assert!(take_job(&mut layout).is_none());
 }
+
+/// P-03: box drawing, CJK (Han/kana/Hangul), and color emoji must shape
+/// without `.notdef` and rasterize to non-empty atlas bitmaps at both 1×
+/// (14 px) and 2× (28 px), with color emoji packed into the Polychrome
+/// plane at the requested size rather than an unscaled strike.
+#[cfg(target_os = "macos")]
+#[test]
+fn box_drawing_cjk_and_emoji_rasterize_cleanly_at_1x_and_2x() {
+    use lux_render::{GlyphAtlas, GlyphKey, GlyphKind, LineStyle, TextRenderingMode};
+    use swash::scale::ScaleContext;
+
+    let Some((_, bytes)) = crate::font::load_system_monospace_font() else {
+        panic!("macOS has a system monospace face");
+    };
+    let primary = swash::FontRef::from_index(&bytes, 0).expect("primary font");
+    let mut layout = lux_render::TextLayoutContext::new();
+    let family = layout.register_font(&bytes).expect("editor face");
+    let coverage = std::thread::spawn(crate::font::read_coverage_faces)
+        .join()
+        .unwrap();
+    crate::font::install_coverage_faces(&mut layout, &coverage);
+
+    let samples: &[(&str, &str, GlyphKind)] = &[
+        (
+            "box",
+            "┌─┬─┐│├─┼─┤└─┴─┘╔═╦═╗║╠═╬═╣╚═╩═╝",
+            GlyphKind::Monochrome,
+        ),
+        (
+            "cjk",
+            "日本語テスト漢字ひらがなカタカナ한글",
+            GlyphKind::Monochrome,
+        ),
+        ("emoji", "🚀🔥✅🎉🦀💻☀️❤️", GlyphKind::Polychrome),
+    ];
+
+    let mut atlas = GlyphAtlas::new(1024);
+    let mut scale_cx = ScaleContext::new();
+
+    for font_size in [14.0f32, 28.0f32] {
+        let style = LineStyle {
+            family: &family,
+            font_size,
+            ligatures: false,
+        };
+        for &(label, text, expected_kind) in samples {
+            let shaped = layout.layout_line(&style, text, &[]);
+            let mut rasterized = 0usize;
+            for cluster in shaped.clusters() {
+                let slice = &text[cluster.byte_range.clone()];
+                if slice.trim().is_empty() {
+                    continue;
+                }
+                let Some(glyph_id) = cluster.glyph_id else {
+                    // Invisible format characters (e.g. U+FE0F variation selector)
+                    // produce no glyph to rasterize.
+                    continue;
+                };
+                assert_ne!(
+                    glyph_id, 0,
+                    "{label} at {font_size}px shaped {slice:?} to .notdef"
+                );
+                let face = shaped.face(cluster.font_id).unwrap_or(primary);
+                let key = GlyphKey::new(
+                    face.key.value(),
+                    glyph_id as u16,
+                    font_size,
+                    0.0,
+                    TextRenderingMode::Grayscale,
+                );
+                let entry = atlas
+                    .rasterize(&mut scale_cx, face, key)
+                    .unwrap_or_else(|| {
+                        panic!("{label} {slice:?} at {font_size}px produced no bitmap")
+                    });
+                assert_eq!(
+                    entry.kind, expected_kind,
+                    "{label} {slice:?} at {font_size}px landed in {:?}, expected {:?}",
+                    entry.kind, expected_kind
+                );
+                assert!(
+                    entry.width > 0 && entry.height > 0,
+                    "{label} {slice:?} at {font_size}px has empty bitmap"
+                );
+                if expected_kind == GlyphKind::Polychrome {
+                    let max_h = (font_size * 1.5).ceil() as u32;
+                    assert!(
+                        entry.height <= max_h,
+                        "emoji {slice:?} at {font_size}px height {} exceeds {max_h}",
+                        entry.height
+                    );
+                }
+                rasterized += 1;
+            }
+            assert!(
+                rasterized >= 8,
+                "{label} at {font_size}px rasterized only {rasterized} clusters"
+            );
+        }
+    }
+}

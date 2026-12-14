@@ -24,6 +24,7 @@ scenarios=(
   evidence-macos.sh
   file-drop.sh
   file-menu.sh
+  font-fallback.sh
   git-branch-e2e.sh
   git-status-e2e.sh
   gutter-clip.sh

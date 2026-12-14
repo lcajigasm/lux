@@ -37,6 +37,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 |---|---|---|---|---|
 | Window / input / IME platform trait | ✅ | ~ | ~ | `phase-02-luxplatform-trait-impl-winit` receipt |
 | GPU text rendering (glyph atlas, subpixel AA) | ✅ | ~ | ~ | `phase-02-atlas-glifos`, `phase-02-loop-render` receipts |
+| Font fallback (box drawing, CJK, color emoji, dynamic CoreText) at 1×/2× | ✅ | ~ | ~ | `scripts/font-fallback.sh` + `scripts/font_fallback_pixels.py` (1×/2× dark & light); `font::fallback::tests` |
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
 | Theme picker (Lux Dark default, Lux Light, HC + 17 more) | ✅ | ❌ | ❌ | ADR 0025; 7 built-in + 14 bundled schemes (20 themes), WCAG AA verified |
