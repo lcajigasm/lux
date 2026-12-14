@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.9.0 — 2026-12-14
+
+### Added
+
+- **Native LSP completion (`L-02`):** live fuzzy-filtered completion popup with
+  match highlights, viewport clamping/flipping, lazy off-UI-thread
+  `completionItem/resolve` documentation side-card, server `triggerCharacters`,
+  Replace vs Insert modes (`editor.completionMode`, `Shift+Tab`/`Shift+Enter`,
+  `InsertReplaceEdit`), atomic undo-safe acceptance, and offline buffer-word
+  fallback (#207).
+- **Transient preview tabs everywhere (`V-01`):** single-click sidebar rows,
+  Find Results (`F4`/`Shift+F4` and modal clicks), and LSP references now open
+  in a transient preview tab; `Escape` restores the previous tab, carets, and
+  scroll position, while editing or double-clicking promotes it to permanent
+  (#211).
+- **Find in Files completeness (`V-06`):** 1-based match columns, whole-word
+  matching (`Alt+W`), context lines (`Alt+K`), `10,000`-result cap, in-memory
+  search across unsaved/dirty buffers, explicit non-UTF-8/binary file reporting,
+  and frame-budgeted off-UI-thread streaming (#211).
+- **Project symbol search for unsaved buffers (`V-05`):** `Cmd+Shift+R` indexes
+  dirty and untitled buffers off the UI thread with lowered OS indexer priority
+  and verified `< 50 ms` search timing on 50k-line projects (#209).
+
+### Changed
+
+- **Bounded incremental syntax error recovery (`B-01`):** error-anchored
+  `tree_diff` + scoped `error_spans` and a 250 ms parse/query timeout keep
+  shifted last-good tokens and folds during transient syntax errors and keep
+  20k-line keystroke highlighting under 2 ms (`1.64 ms` normal / `1.78 ms`
+  transient error), documented in ADR 0027 (#210).
+- **Off-UI-thread I/O and event-driven Git updates (`Q-02`):** workerized Goto
+  Anything candidate walks and off-tab searches, undo-safe `revert_gutter_hunk`,
+  and recent-files loading; replaced `thread::sleep` in `git/live.rs` with a
+  `Condvar` gate and added a debug/test UI-thread FS panic guard (#209).
+
+### Fixed
+
+- **Build systems `Cmd+B` → `F4` routing (`C-04`):** unified `F4`/`Shift+F4`
+  menu, palette, and keymap routing to build errors, restored editor focus on
+  jump, normalized `./`/`..` paths to reuse open tabs, and added real macOS
+  CGEvent E2E coverage (`scripts/build-f4-e2e.sh`) (#208).
+- **Font fallback verification at 1× and 2× (`P-03`):** pixel-verified box
+  drawing, CJK, color emoji, and dynamic CoreText fallback across dark and light
+  themes with automated `scripts/font-fallback.sh` coverage (#208).
+
 ## 1.8.6 — 2026-12-11
 
 ### Changed

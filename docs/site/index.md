@@ -9,5 +9,5 @@ Marketing site (English + Spanish):
 
 Switch language with the **EN | ES** control in the navbar (relative links work for local file open too).
 
-- **Downloads:** [GitHub Releases v1.8.6](https://github.com/lcajigasm/lux/releases/tag/v1.8.6)
+- **Downloads:** [GitHub Releases v1.9.0](https://github.com/lcajigasm/lux/releases/tag/v1.9.0)
 - **Status & Receipts:** [docs/STATUS.md](../STATUS.md)
