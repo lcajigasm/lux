@@ -11,7 +11,7 @@ mod html_view;
 mod icons;
 mod ime;
 mod language_picker;
-mod lsp;
+pub(crate) mod lsp;
 pub(crate) mod markdown;
 pub(crate) mod minimap;
 mod modals;

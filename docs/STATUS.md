@@ -37,6 +37,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 |---|---|---|---|---|
 | Window / input / IME platform trait | ✅ | ~ | ~ | `phase-02-luxplatform-trait-impl-winit` receipt |
 | GPU text rendering (glyph atlas, subpixel AA) | ✅ | ~ | ~ | `phase-02-atlas-glifos`, `phase-02-loop-render` receipts |
+| Font fallback (box drawing, CJK, color emoji, dynamic CoreText) at 1×/2× | ✅ | ~ | ~ | `scripts/font-fallback.sh` + `scripts/font_fallback_pixels.py` (1×/2× dark & light); `font::fallback::tests` |
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
 | Theme picker (Lux Dark default, Lux Light, HC + 17 more) | ✅ | ❌ | ❌ | ADR 0025; 7 built-in + 14 bundled schemes (20 themes), WCAG AA verified |
@@ -112,7 +113,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Server lifecycle management | ✅ | ❌ | ❌ | `crates/lux-lsp` session/runtime tests |
 | Document sync (full text) | ~ | ❌ | ❌ | `lux-lsp` sync; ranges: TODO pending |
 | Diagnostics panel (squiggles, problems dock) | ✅ | ❌ | ❌ | Verified with rust-analyzer, clangd, gopls |
-| Autocomplete (Ctrl+Space; no prefix replace) | ~ | ❌ | ❌ | Basic completion; prefix replace not yet |
+| Autocomplete (LSP + offline buffer-word fallback, live fuzzy filter, lazy doc resolve, Replace/Insert modes, undo-safe prefix replace) | ✅ | ❌ | ❌ | `crates/lux/src/lsp/completion_tests.rs`; `lux-lsp::completion` tests |
 | Navigation (def, refs, symbol; first result only) | ~ | ❌ | ❌ | `lux-lsp::navigation` tests |
 | Hover / signature / inlay hints | ~ | ❌ | ❌ | Hover only (in-app); signature+inlay: headless |
 | Code actions + `WorkspaceEdit` | ❌ | ❌ | ❌ | In `lux-lsp` headless crate only |
@@ -141,6 +142,7 @@ moves all rows above to `~` or `✅`.
 | `.sublime-build` file loading | ✅ | ❌ | ❌ | `lux-config::build_system` tests |
 | Build variables, variants, selectors | ✅ | ❌ | ❌ | `phase-01-build` receipt; `lux-build` crate |
 | Build-error link detection in terminal | ✅ | ❌ | ❌ | Wired into terminal link parser |
+| Interactive Cmd+B → F4 / Shift+F4 error jump | ✅ | ❌ | ❌ | Real macOS window E2E (`scripts/build-f4-e2e.sh`); `build::tests::menu_f4_*` |
 | Task panel with cancel | ✅ | ❌ | ❌ | Wired into terminal task system |
 
 ## Accessibility

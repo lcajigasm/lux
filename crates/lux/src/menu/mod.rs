@@ -294,10 +294,10 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             app.open_project_replace();
         }
         MenuAction::FindNextResult => {
-            crate::find_results::next_result(app, Some(ctx));
+            app.next_result(Some(ctx));
         }
         MenuAction::FindPrevResult => {
-            crate::find_results::prev_result(app, Some(ctx));
+            app.prev_result(Some(ctx));
         }
         MenuAction::ToggleSidebar => {
             app.toggle_sidebar();

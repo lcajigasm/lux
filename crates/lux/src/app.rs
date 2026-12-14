@@ -302,7 +302,7 @@ impl App {
             && !crate::goto::handle_goto_key(self, ctx, key_event)
             && !crate::search::handle_search_key(self, ctx, key_event)
             && !crate::project_search::handle_project_search_key(self, ctx, key_event)
-            && !crate::lsp::handle_completion_popup_key(self, key_event)
+            && !crate::lsp::handle_completion_popup_key(self, Some(ctx), key_event)
             && !crate::focus::handle_focus_key(self, ctx, key_event)
             && !self.document_key(ctx, key_event)
             && !crate::lsp::handle_lsp_key(self, ctx, key_event)
