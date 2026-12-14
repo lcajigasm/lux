@@ -66,11 +66,12 @@ impl Context {
         }
     }
 
-    /// Waits until the document worker has finished, then applies it.
+    /// Waits until the document worker and any pending preview read have finished, then applies them.
     pub(super) fn complete(&self, app: &mut crate::app::App) {
-        while crate::document::open_queue::busy(app) {
+        while crate::document::open_queue::busy(app) || crate::goto::preview::is_pending(app) {
             self.next_wake();
             app.finish_document_operation(self);
+            crate::ui_io::poll(app, self);
         }
     }
 

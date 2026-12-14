@@ -200,7 +200,7 @@ pub(crate) fn activate(
         }
     };
     if let Some(path) = path {
-        app.request_document(ctx, crate::document::Request::Open(Some(path)));
+        super::drag::open_or_preview_file(app, ctx, root, id, path);
     }
     app.scheduler.invalidate_all();
 }

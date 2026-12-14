@@ -3,8 +3,12 @@
 use lux_platform::event::KeyEvent;
 use lux_platform::{Key, NamedKey, PlatformContext};
 use lux_search::find_in_files::{
-    Notify, SearchMatch, SearchOptions, SearchStream, find_in_files_notify,
+    Notify, SearchMatch, SearchOptions, SearchStream, UnsavedBuffer, find_in_files_notify,
 };
+
+/// Default upper bound on results for project-wide searches so runaway
+/// queries (e.g. matching a single letter across 50k files) stay responsive.
+pub(crate) const DEFAULT_MAX_RESULTS: usize = 10_000;
 use lux_search::replace_preview::{FileApplyResult, ReplacementPreview, build_preview};
 use std::path::{Path, PathBuf};
 
@@ -35,6 +39,9 @@ pub(crate) struct ProjectSearchState {
     pub(crate) preview: Option<ReplacementPreview>,
     pub(crate) focused_field: SearchField,
     pub(crate) case_insensitive: bool,
+    pub(crate) whole_word: bool,
+    pub(crate) context_lines: usize,
+    pub(crate) max_results: Option<usize>,
     pub(crate) status_message: Option<String>,
     /// Platform loop waker: the live result list drains on a wake, not a key.
     pub(crate) waker: Option<Notify>,
@@ -78,6 +85,9 @@ impl ProjectSearchState {
             preview: None,
             focused_field: SearchField::Find,
             case_insensitive: true,
+            whole_word: false,
+            context_lines: 0,
+            max_results: Some(DEFAULT_MAX_RESULTS),
             status_message: None,
             waker: None,
         }
@@ -102,20 +112,33 @@ impl ProjectSearchState {
         excludes.extend(split(&self.files_to_exclude));
         let options = SearchOptions {
             case_insensitive: self.case_insensitive,
+            whole_word: self.whole_word,
+            context_lines: self.context_lines,
+            max_results: self.max_results,
             includes,
             excludes,
+            unsaved_buffers: Vec::new(),
         };
         Some((trimmed.to_string(), options))
     }
 
     pub(crate) fn start_search(&mut self, root: &Path) {
-        let Some((query, options)) = self.search_request() else {
+        self.start_search_with_buffers(root, Vec::new());
+    }
+
+    pub(crate) fn start_search_with_buffers(
+        &mut self,
+        root: &Path,
+        unsaved_buffers: Vec<UnsavedBuffer>,
+    ) {
+        let Some((query, mut options)) = self.search_request() else {
             self.stream = None;
             self.matches.clear();
             self.preview = None;
             self.status_message = None;
             return;
         };
+        options.unsaved_buffers = unsaved_buffers;
         match find_in_files_notify(root, &query, &options, self.waker.clone()) {
             Ok(stream) => {
                 self.stream = Some(stream);
@@ -196,6 +219,52 @@ pub(crate) fn workspace_root(app: &crate::app::App) -> PathBuf {
         .unwrap_or_else(|| std::path::absolute(".").unwrap_or_else(|_| PathBuf::from(".")))
 }
 
+/// Snapshots open dirty or untitled buffers so Find in Files searches live
+/// unsaved edits on the worker thread instead of stale disk contents.
+pub(crate) fn collect_unsaved_buffers(app: &crate::app::App) -> Vec<UnsavedBuffer> {
+    let mut out = Vec::new();
+    for entry in &app.documents.entries {
+        let title = app
+            .documents
+            .tabs
+            .tabs()
+            .iter()
+            .find(|t| t.id == entry.tab_id)
+            .map(|t| t.title.as_str())
+            .unwrap_or("Untitled");
+        if title == crate::find_results::TAB_TITLE {
+            continue;
+        }
+        let is_active = app.documents.active_tab == Some(entry.tab_id);
+        let (path, is_dirty) = if is_active {
+            (
+                app.documents.path.as_ref(),
+                app.history.state_id() != app.documents.saved_version,
+            )
+        } else {
+            (
+                entry.path.as_ref(),
+                entry.history.state_id() != entry.saved_version,
+            )
+        };
+        if is_dirty || path.is_none() {
+            let text = if is_active {
+                app.buffer.text()
+            } else {
+                entry.buffer.text()
+            };
+            if text.is_empty() && path.is_none() {
+                continue;
+            }
+            out.push(UnsavedBuffer {
+                path: path.cloned().unwrap_or_else(|| PathBuf::from(title)),
+                text,
+            });
+        }
+    }
+    out
+}
+
 /// Closes the panel and streams a fresh search into the `Find Results` tab.
 /// The panel's own preview stream is dropped (and so cancelled); a run
 /// already filling the tab is replaced.
@@ -203,11 +272,12 @@ pub(crate) fn execute_find_in_files(app: &mut crate::app::App, _ctx: Option<&dyn
     let Some(state) = app.ui.project_search.take() else {
         return;
     };
-    let Some((query, options)) = state.search_request() else {
+    let Some((query, mut options)) = state.search_request() else {
         app.ui.project_search = Some(state);
         return;
     };
     drop(state);
+    options.unsaved_buffers = collect_unsaved_buffers(app);
     let root = workspace_root(app);
     crate::find_stream::start(app, &root, &query, &options);
     crate::focus::focus_editor(app);
@@ -292,6 +362,29 @@ pub(crate) fn handle_project_search_key(
                 true
             }
         }
+        Key::Character(s) if app.modifiers.alt && !app.modifiers.control && !app.modifiers.meta => {
+            match s.to_ascii_lowercase().as_str() {
+                "c" => {
+                    state.case_insensitive = !state.case_insensitive;
+                    state.start_search(&root);
+                    app.scheduler.invalidate_all();
+                    true
+                }
+                "w" => {
+                    state.whole_word = !state.whole_word;
+                    state.start_search(&root);
+                    app.scheduler.invalidate_all();
+                    true
+                }
+                "k" => {
+                    state.context_lines = if state.context_lines == 0 { 2 } else { 0 };
+                    state.start_search(&root);
+                    app.scheduler.invalidate_all();
+                    true
+                }
+                _ => false,
+            }
+        }
         Key::Character(s) => {
             if !app.modifiers.meta && !app.modifiers.control {
                 match state.focused_field {
@@ -319,9 +412,12 @@ pub(crate) fn handle_project_search_key(
 
 pub(crate) fn sync_after_field_edit(app: &mut crate::app::App) {
     let root = workspace_root(app);
+    let unsaved = collect_unsaved_buffers(app);
     if let Some(state) = app.ui.project_search.as_mut() {
         match state.focused_field {
-            SearchField::Find | SearchField::Where => state.start_search(&root),
+            SearchField::Find | SearchField::Where => {
+                state.start_search_with_buffers(&root, unsaved)
+            }
             SearchField::Replace => state.build_replace_preview(),
         }
     }
@@ -338,7 +434,7 @@ pub(crate) fn open_project_find(app: &mut crate::app::App) {
     state.find_query = crate::field::QueryField::from_text(initial_query);
     state.waker = app.ui.session.waker();
     let root = workspace_root(app);
-    state.start_search(&root);
+    state.start_search_with_buffers(&root, collect_unsaved_buffers(app));
     app.ui.project_search = Some(state);
     app.scheduler.invalidate_all();
 }
@@ -354,7 +450,7 @@ pub(crate) fn open_project_replace(app: &mut crate::app::App) {
     state.find_query = crate::field::QueryField::from_text(initial_query);
     state.waker = app.ui.session.waker();
     let root = workspace_root(app);
-    state.start_search(&root);
+    state.start_search_with_buffers(&root, collect_unsaved_buffers(app));
     app.ui.project_search = Some(state);
     app.scheduler.invalidate_all();
 }
@@ -443,17 +539,26 @@ mod tests {
             SearchMatch {
                 path: PathBuf::from("/path/to/file1.rs"),
                 line_number: 10,
+                column: 8,
                 line: "pub fn test1() {}".to_string(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
             },
             SearchMatch {
                 path: PathBuf::from("/path/to/file1.rs"),
                 line_number: 25,
+                column: 1,
                 line: "test1();".to_string(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
             },
             SearchMatch {
                 path: PathBuf::from("/path/to/file2.rs"),
                 line_number: 5,
+                column: 5,
                 line: "use test1;".to_string(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
             },
         ];
 

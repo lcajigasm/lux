@@ -73,22 +73,29 @@ pub(crate) fn escape_to_editor(app: &mut App) -> bool {
         sync_surface_focus(app, FocusTarget::Editor);
         changed = true;
     }
+    let mut popup_dismissed = false;
     if crate::modal::dismiss_all_modals(app) {
-        changed = true;
+        popup_dismissed = true;
     }
     if app.ui.search_bar.take().is_some() {
-        changed = true;
+        popup_dismissed = true;
     }
     if app.ui.git.active_popup.take().is_some() {
-        changed = true;
+        popup_dismissed = true;
     }
     if app.ui.lsp.hover_popup.take().is_some() {
-        changed = true;
+        popup_dismissed = true;
     }
     if app.ui.lsp.completion_popup.take().is_some() {
-        changed = true;
+        popup_dismissed = true;
     }
     if app.ui.settings.panel.take().is_some() {
+        popup_dismissed = true;
+    }
+    if popup_dismissed
+        || (crate::goto::preview::has_standalone_origin(app)
+            && crate::goto::preview::dismiss_standalone(app))
+    {
         changed = true;
     }
     if changed {

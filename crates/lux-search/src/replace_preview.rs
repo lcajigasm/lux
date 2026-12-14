@@ -251,7 +251,10 @@ mod tests {
         SearchMatch {
             path: path.to_path_buf(),
             line_number,
+            column: 1,
             line: line.to_string(),
+            before_context: Vec::new(),
+            after_context: Vec::new(),
         }
     }
 

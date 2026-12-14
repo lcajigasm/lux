@@ -113,7 +113,21 @@ pub(crate) fn handle_mouse_click_on_chrome(
                     app.documents.strip.drag = None;
                 }
                 MouseButton::Left => {
+                    let now = std::time::Instant::now();
+                    let double_click = app.documents.strip.last_click.is_some_and(|(t, id)| {
+                        id == tab_id && now.duration_since(t).as_millis() < 400
+                    });
+                    app.documents.strip.last_click = if double_click {
+                        None
+                    } else {
+                        Some((now, tab_id))
+                    };
                     crate::split::tabs::select(app, group, tab_id);
+                    if double_click && crate::goto::preview::is_transient(&app.documents, tab_id) {
+                        crate::goto::preview::promote(app);
+                    } else if !crate::goto::preview::is_transient(&app.documents, tab_id) {
+                        crate::goto::preview::clear_origin(app);
+                    }
                     crate::tab_strip::press_tab(app, tab_id, index, mouse_x);
                 }
                 MouseButton::Middle => {

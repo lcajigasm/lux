@@ -211,10 +211,41 @@ fn activate(app: &mut App, ctx: &dyn PlatformContext, id: NodeId) {
         }
         Some(NodeKind::File) => {
             if let Some(path) = path {
-                app.request_document(ctx, crate::document::Request::Open(Some(path)));
+                open_or_preview_file(app, ctx, 0, id, path);
             }
         }
         None => {}
+    }
+}
+
+/// Single-clicking a sidebar file opens it in the transient preview tab;
+/// double-clicking within 400ms promotes it (or opens it permanently).
+pub(super) fn open_or_preview_file(
+    app: &mut App,
+    ctx: &dyn PlatformContext,
+    root: usize,
+    id: NodeId,
+    path: PathBuf,
+) {
+    let now = std::time::Instant::now();
+    let double_click = app.ui.sidebar.as_mut().is_some_and(|sidebar| {
+        let is_double = sidebar.last_click.is_some_and(|(t, r, n)| {
+            r == root && n == id && now.duration_since(t).as_millis() < 400
+        });
+        sidebar.last_click = if is_double {
+            None
+        } else {
+            Some((now, root, id))
+        };
+        is_double
+    });
+    if double_click {
+        if !crate::goto::preview::promote_if_path(app, &path) {
+            crate::goto::preview::clear_origin(app);
+            app.request_document(ctx, crate::document::Request::Open(Some(path)));
+        }
+    } else {
+        crate::goto::preview::preview_file(app, path, None, None);
     }
 }
 
