@@ -18,7 +18,7 @@ use async_lsp::lsp_types::{
     ClientCapabilities, CodeActionCapabilityResolveSupport, CodeActionClientCapabilities,
     CodeActionKindLiteralSupport, CodeActionLiteralSupport, CompletionClientCapabilities,
     CompletionItemCapability, CompletionItemCapabilityResolveSupport, Diagnostic, InitializeParams,
-    InitializedParams, NumberOrString, ProgressParams, ProgressParamsValue,
+    InitializedParams, MarkupKind, NumberOrString, ProgressParams, ProgressParamsValue,
     PublishDiagnosticsParams, ServerCapabilities, TextDocumentClientCapabilities, Url,
     WindowClientCapabilities, WorkDoneProgress, WorkspaceFolder,
 };
@@ -306,8 +306,17 @@ async fn supervise(
                         completion: Some(CompletionClientCapabilities {
                             completion_item: Some(CompletionItemCapability {
                                 snippet_support: Some(true),
+                                insert_replace_support: Some(true),
+                                documentation_format: Some(vec![
+                                    MarkupKind::PlainText,
+                                    MarkupKind::Markdown,
+                                ]),
                                 resolve_support: Some(CompletionItemCapabilityResolveSupport {
-                                    properties: vec!["documentation".into(), "detail".into()],
+                                    properties: vec![
+                                        "documentation".into(),
+                                        "detail".into(),
+                                        "additionalTextEdits".into(),
+                                    ],
                                 }),
                                 ..Default::default()
                             }),

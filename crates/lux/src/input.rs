@@ -409,6 +409,9 @@ impl App {
                     {
                         self.delete_at_cursors(true);
                     }
+                    if self.ui.lsp.completion_popup.is_some() {
+                        crate::lsp::on_backspace(self, ctx);
+                    }
                 }
                 NamedKey::Delete => {
                     crate::macros::dispatch::record_delete(self);
@@ -493,18 +496,6 @@ impl App {
         if !self.command_modifier()
             && let Some(text) = &event.text
         {
-            if text.chars().count() == 1
-                && !self.ui.lsp.completion_popup.is_some()
-                && !self.ui.lsp.auto_complete.request_pending()
-                && let Some(_prefix) = self
-                    .ui
-                    .lsp
-                    .auto_complete
-                    .on_char_typed(self.cursors.primary().head.char, text)
-                && let Some(ctx) = ctx
-            {
-                crate::lsp::request_completion(self, ctx);
-            }
             let handled = text.chars().count() == 1
                 && text
                     .chars()
@@ -512,6 +503,11 @@ impl App {
                     .is_some_and(|ch| autopair::handle_char_typed(self, ch));
             if !handled {
                 self.insert_at_cursor(text);
+            }
+            if text.chars().count() == 1
+                && let Some(ch) = text.chars().next()
+            {
+                crate::lsp::on_char_inserted(self, ctx, ch);
             }
         }
     }

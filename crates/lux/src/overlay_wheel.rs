@@ -74,7 +74,12 @@ pub(crate) fn scroll_open_overlay(app: &mut App, delta: ScrollDelta) -> bool {
     if app.ui.lsp.completion_popup.is_some() {
         let steps = wheel_steps(11, delta, 28.0 * app.scale_factor.max(1.0));
         if let Some(popup) = app.ui.lsp.completion_popup.as_mut() {
-            nudge(&mut popup.selected_index, popup.items.len(), steps);
+            let before = popup.selected_index;
+            let len = popup.filtered_len();
+            nudge(&mut popup.selected_index, len, steps);
+            if popup.selected_index != before {
+                popup.resolved_index = None;
+            }
         }
         app.scheduler.invalidate_all();
         return true;

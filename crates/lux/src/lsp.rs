@@ -3,6 +3,10 @@
 
 mod actions;
 mod auto_complete;
+mod completion_accept;
+mod completion_popup;
+#[cfg(test)]
+mod completion_tests;
 mod document_sync;
 #[cfg(test)]
 mod real_server_tests;
@@ -11,8 +15,12 @@ mod session;
 mod tests;
 
 pub(crate) use actions::{
-    find_references, format_document, goto_definition, jump_to_location, request_completion,
-    request_hover,
+    find_references, format_document, goto_definition, jump_to_location, request_hover,
+};
+pub(crate) use auto_complete::CompletionMode;
+pub(crate) use completion_popup::{
+    CompletionPopupState, CompletionSource, handle_completion_popup_key, on_backspace,
+    on_char_inserted,
 };
 
 use std::path::Path;
@@ -65,25 +73,6 @@ pub(crate) fn lsp_position(
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct CompletionPopupState {
-    pub(crate) items: Vec<CompletionItem>,
-    pub(crate) selected_index: usize,
-    pub(crate) rect: [f32; 4],
-    pub(crate) motion: crate::overlay_motion::OverlayMotion,
-}
-
-impl CompletionPopupState {
-    pub(crate) fn showing(items: Vec<CompletionItem>) -> Self {
-        Self {
-            items,
-            selected_index: 0,
-            rect: [0.0; 4],
-            motion: crate::overlay_motion::OverlayMotion::open(),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub(crate) struct HoverPopupState {
     pub(crate) text: String,
     pub(crate) rect: [f32; 4],
@@ -112,7 +101,18 @@ pub(crate) enum LspEvent {
         diagnostics: Vec<DiagnosticItem>,
     },
     CompletionsReady {
+        generation: u64,
         items: Vec<CompletionItem>,
+        is_incomplete: bool,
+        anchor_char: usize,
+    },
+    CompletionsFailed {
+        generation: u64,
+    },
+    CompletionItemResolved {
+        generation: u64,
+        item_index: usize,
+        item: Box<CompletionItem>,
     },
     HoverReady {
         text: Option<String>,
@@ -422,9 +422,47 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                         .retain(|(candidate, _)| candidate != &url);
                 }
             }
-            LspEvent::CompletionsReady { items } => {
-                if !items.is_empty() {
-                    app.ui.lsp.completion_popup = Some(CompletionPopupState::showing(items));
+            LspEvent::CompletionsReady {
+                generation,
+                items,
+                is_incomplete,
+                anchor_char,
+            } => {
+                if !app.ui.lsp.auto_complete.finish_request(generation) {
+                    continue;
+                }
+                let head_char = app.cursors.primary().head.char;
+                let (prefix_start, prefix) = auto_complete::word_prefix_at(&app.buffer, head_char);
+                let popup = CompletionPopupState::new(
+                    items,
+                    prefix,
+                    generation,
+                    is_incomplete,
+                    CompletionSource::Lsp,
+                    anchor_char.min(prefix_start),
+                );
+                if popup.is_empty() {
+                    if app.ui.lsp.completion_popup.take().is_some() {
+                        needs_redraw = true;
+                    }
+                } else {
+                    app.ui.lsp.completion_popup = Some(popup);
+                    completion_popup::maybe_resolve_selected(app, Some(ctx));
+                    needs_redraw = true;
+                }
+            }
+            LspEvent::CompletionsFailed { generation } => {
+                app.ui.lsp.auto_complete.finish_request(generation);
+            }
+            LspEvent::CompletionItemResolved {
+                generation,
+                item_index,
+                item,
+            } => {
+                if let Some(popup) = app.ui.lsp.completion_popup.as_mut()
+                    && popup.generation == generation
+                    && popup.apply_resolved(item_index, *item)
+                {
                     needs_redraw = true;
                 }
             }
@@ -480,87 +518,11 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
     }
 }
 
-pub(crate) fn handle_completion_popup_key(app: &mut App, event: &KeyEvent) -> bool {
-    if event.state != ElementState::Pressed {
-        return false;
-    }
-
-    let total = app
-        .ui
-        .lsp
-        .completion_popup
-        .as_ref()
-        .map(|popup| popup.items.len());
-
-    // Compute metrics before taking the mutable borrow.
-    let total_val = total.unwrap_or(0);
-    let metrics = crate::modal::ModalMetrics::from_app(app);
-    let visible = crate::overlay_list::visible_rows(
-        metrics.vp_height,
-        metrics.tab_bar_height,
-        metrics.status_bar,
-        metrics.scale,
-        total_val,
-    );
-
-    if let Some(popup) = app.ui.lsp.completion_popup.as_mut() {
-        if let Key::Character(text) = &event.key
-            && total.is_some_and(|t| t > 0)
-            && let Some(ch) = text.chars().next()
-        {
-            app.ui.lsp.auto_complete.prefix_mut().push(ch);
-            app.ui.lsp.auto_complete.request_pending = true;
-            return true;
-        }
-
-        match &event.key {
-            key if crate::overlay_list::nudge(
-                &mut popup.selected_index,
-                total_val,
-                visible,
-                key,
-            ) =>
-            {
-                app.scheduler.invalidate_all();
-                return true;
-            }
-            Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Tab) => {
-                if let Some(item) = popup.items.get(popup.selected_index).cloned() {
-                    let (insert_text, fmt) = app.ui.lsp.auto_complete.on_accept(&item);
-                    let prefix_len = app.ui.lsp.auto_complete.prefix().chars().count();
-                    let prefix_start = app.ui.lsp.auto_complete.prefix_start();
-                    app.ui.lsp.auto_complete.on_cancel();
-                    if fmt == lux_lsp::async_lsp::lsp_types::InsertTextFormat::SNIPPET {
-                        let (_edit, session) =
-                            lux_core::snippets::insert(&mut app.buffer, prefix_start, &insert_text);
-                        app.snippet_session = Some(session);
-                    } else {
-                        let delete =
-                            lux_core::edit::Edit::delete(&app.buffer, prefix_start, prefix_len);
-                        delete.apply(&mut app.buffer);
-                        let insert = lux_core::edit::Edit::insert(prefix_start, &insert_text);
-                        insert.apply(&mut app.buffer);
-                    }
-                    app.scheduler.invalidate_all();
-                    return true;
-                }
-            }
-            Key::Named(NamedKey::Escape) => {
-                app.ui.lsp.auto_complete.on_cancel();
-                app.ui.lsp.completion_popup = None;
-                app.scheduler.invalidate_all();
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
-}
 pub(crate) fn handle_lsp_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
     if event.state != ElementState::Pressed {
         return false;
     }
-    if handle_completion_popup_key(app, event) {
+    if handle_completion_popup_key(app, Some(ctx), event) {
         return true;
     }
 

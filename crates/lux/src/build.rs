@@ -293,7 +293,11 @@ impl App {
                 self.ui.build.current_error_idx = None;
                 self.ui.build.picker = None;
                 self.ui.term.visible = true;
-                self.ui.term.focused = true;
+                self.chrome
+                    .focus
+                    .set_focus(lux_ui::focus::FocusTarget::Terminal);
+                crate::focus::sync_surface_focus(self, lux_ui::focus::FocusTarget::Terminal);
+                self.update_viewport_dimensions();
                 self.ui.announcement = Some(format!("Running {}", task_name));
                 self.scheduler.invalidate_all();
                 true
@@ -315,6 +319,22 @@ impl App {
             if !errors.is_empty() {
                 self.ui.build.detected_errors = errors;
             }
+        }
+    }
+
+    /// Shared `F4` / `Find: Next Result` routing across keymap, menu bar,
+    /// and command palette: Find Results wins when its tab is active;
+    /// otherwise build errors step first, falling back to Find Results.
+    pub(crate) fn next_result(&mut self, ctx: Option<&dyn PlatformContext>) {
+        if self.is_find_results_active() || !self.next_build_error(ctx) {
+            crate::find_results::next_result(self, ctx);
+        }
+    }
+
+    /// Shared `Shift+F4` / `Find: Previous Result` routing.
+    pub(crate) fn prev_result(&mut self, ctx: Option<&dyn PlatformContext>) {
+        if self.is_find_results_active() || !self.prev_build_error(ctx) {
+            crate::find_results::prev_result(self, ctx);
         }
     }
 
@@ -380,27 +400,34 @@ impl App {
             .as_ref()
             .and_then(|v| v.working_dir.clone())
             .or_else(|| self.workspace_root());
-        let path = if loc.path.is_absolute() {
+        let path = normalize_lexical(if loc.path.is_absolute() {
             loc.path.clone()
         } else if let Some(root) = base {
             root.join(&loc.path)
         } else {
             loc.path.clone()
-        };
-
-        let existing_tab = self.documents.entries.iter().find(|e| {
-            e.path.as_ref().is_some_and(|p| p == &path)
-                || self
-                    .documents
-                    .tabs
-                    .tabs()
-                    .iter()
-                    .find(|t| t.id == e.tab_id)
-                    .is_some_and(|t| t.title == path.display().to_string())
         });
 
-        if let Some(entry) = existing_tab {
-            let tab_id = entry.tab_id;
+        let existing_tab = self
+            .documents
+            .entries
+            .iter()
+            .find(|e| {
+                e.path
+                    .as_ref()
+                    .is_some_and(|p| normalize_lexical(p.clone()) == path)
+                    || self
+                        .documents
+                        .tabs
+                        .tabs()
+                        .iter()
+                        .find(|t| t.id == e.tab_id)
+                        .is_some_and(|t| t.title == path.display().to_string())
+            })
+            .map(|e| e.tab_id);
+
+        crate::focus::focus_editor(self);
+        if let Some(tab_id) = existing_tab {
             self.switch_to_tab(tab_id);
             crate::goto::jump_to_line_and_col(self, loc.line, loc.column);
         } else {
@@ -408,6 +435,25 @@ impl App {
             crate::document::open_queue::open_at(self, ctx, path, Some(loc.line), loc.column);
         }
     }
+}
+
+/// Pure in-memory lexical normalization (collapses `.` and `..` segments
+/// without touching the filesystem — CLAUDE.md rule 6).
+fn normalize_lexical(path: PathBuf) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(component.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
