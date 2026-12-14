@@ -7,8 +7,11 @@
 //! grammar crates).
 
 use std::borrow::Cow;
-use std::ops::Range;
-use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator, Tree};
+use std::ops::{ControlFlow, Range};
+use std::time::{Duration, Instant};
+use tree_sitter::{
+    ParseOptions, Parser, Query, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
+};
 
 pub mod brackets;
 pub mod folding;
@@ -34,7 +37,7 @@ pub use symbols::{
     extract_symbols_from_source,
 };
 pub use tree_sitter::{InputEdit, Point};
-pub use worker::{BackgroundHighlighter, HighlightResult, Job};
+pub use worker::{BackgroundHighlighter, DEFAULT_INCREMENTAL_PARSE_TIMEOUT, HighlightResult, Job};
 
 /// One highlighted span: a byte range plus the highlight query capture name
 /// that matched it (e.g. `"keyword"`, `"function"`, `"string"`).
@@ -61,6 +64,7 @@ pub struct Document {
     parser: Parser,
     tree: Option<Tree>,
     highlight_query: Query,
+    query_cursor: std::cell::RefCell<QueryCursor>,
     capture_kinds: Vec<&'static str>,
     markdown_inline: Option<std::cell::RefCell<markdown::InlineHighlighter>>,
 }
@@ -85,6 +89,7 @@ impl Document {
             parser,
             tree: None,
             highlight_query,
+            query_cursor: std::cell::RefCell::new(QueryCursor::new()),
         }
     }
 
@@ -182,10 +187,22 @@ impl Document {
     /// Scoped highlight over `rope` chunks without intermediate string allocations.
     #[must_use]
     pub fn highlight_range_rope(&self, rope: &ropey::Rope, byte_range: Range<usize>) -> Vec<Token> {
+        self.highlight_range_rope_until(rope, byte_range, None)
+            .unwrap_or_default()
+    }
+
+    /// Like [`Self::highlight_range_rope`], aborting and returning `None` if
+    /// `deadline` expires before the query finishes.
+    pub(crate) fn highlight_range_rope_until(
+        &self,
+        rope: &ropey::Rope,
+        byte_range: Range<usize>,
+        deadline: Option<Instant>,
+    ) -> Option<Vec<Token>> {
         let Some(tree) = self.tree.as_ref() else {
-            return Vec::new();
+            return Some(Vec::new());
         };
-        let mut cursor = QueryCursor::new();
+        let mut cursor = self.query_cursor.borrow_mut();
         cursor.set_byte_range(byte_range.clone());
         let mut tokens = Vec::new();
         let mut text_provider = |node: tree_sitter::Node<'_>| {
@@ -199,18 +216,54 @@ impl Document {
             };
             rope.byte_slice(slice_range).chunks()
         };
-        let mut captures =
-            cursor.captures(&self.highlight_query, tree.root_node(), &mut text_provider);
-        while let Some((mat, index)) = captures.next() {
-            let capture = mat.captures[*index];
-            if capture.node.end_byte() <= capture.node.start_byte() {
-                continue;
+        if let Some(limit) = deadline {
+            let mut timed_out = false;
+            let mut ticks = 0u32;
+            let mut progress = |_: &tree_sitter::QueryCursorState| {
+                ticks = ticks.wrapping_add(1);
+                if ticks & 31 == 0 && Instant::now() >= limit {
+                    timed_out = true;
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            };
+            let options = QueryCursorOptions::new().progress_callback(&mut progress);
+            let mut captures = cursor.captures_with_options(
+                &self.highlight_query,
+                tree.root_node(),
+                &mut text_provider,
+                options,
+            );
+            while let Some((mat, index)) = captures.next() {
+                let capture = mat.captures[*index];
+                if capture.node.end_byte() <= capture.node.start_byte() {
+                    continue;
+                }
+                tokens.push(Token {
+                    start_byte: capture.node.start_byte(),
+                    end_byte: capture.node.end_byte(),
+                    kind: self.capture_kinds[capture.index as usize],
+                });
             }
-            tokens.push(Token {
-                start_byte: capture.node.start_byte(),
-                end_byte: capture.node.end_byte(),
-                kind: self.capture_kinds[capture.index as usize],
-            });
+            drop(captures);
+            if timed_out {
+                return None;
+            }
+        } else {
+            let mut captures =
+                cursor.captures(&self.highlight_query, tree.root_node(), &mut text_provider);
+            while let Some((mat, index)) = captures.next() {
+                let capture = mat.captures[*index];
+                if capture.node.end_byte() <= capture.node.start_byte() {
+                    continue;
+                }
+                tokens.push(Token {
+                    start_byte: capture.node.start_byte(),
+                    end_byte: capture.node.end_byte(),
+                    kind: self.capture_kinds[capture.index as usize],
+                });
+            }
         }
         if let Some(inline) = &self.markdown_inline {
             let mut text = |range: Range<usize>| {
@@ -227,7 +280,7 @@ impl Document {
             );
         }
         tokens.sort_by_key(|t| (t.start_byte, t.end_byte));
-        tokens
+        Some(tokens)
     }
 
     /// The current parse tree, for modules (`brackets`, `folding`,
@@ -250,17 +303,43 @@ pub(crate) fn parse_rope(
     rope: &ropey::Rope,
     old: Option<&Tree>,
 ) -> Option<Tree> {
-    parser.parse_with_options(
-        &mut |offset, _| {
-            if offset >= rope.len_bytes() {
-                return &[] as &[u8];
-            }
-            let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
-            &chunk.as_bytes()[offset - chunk_start..]
-        },
-        old,
-        None,
-    )
+    parse_rope_with_timeout(parser, rope, old, None)
+}
+
+/// Like [`parse_rope`], aborting and returning `None` if `timeout` elapses
+/// before tree-sitter finishes (used to bound giant-`ERROR` recovery while
+/// keeping last-good colors; see ADR 0027).
+pub(crate) fn parse_rope_with_timeout(
+    parser: &mut Parser,
+    rope: &ropey::Rope,
+    old: Option<&Tree>,
+    timeout: Option<Duration>,
+) -> Option<Tree> {
+    let mut read = |offset: usize, _| {
+        if offset >= rope.len_bytes() {
+            return &[] as &[u8];
+        }
+        let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
+        &chunk.as_bytes()[offset - chunk_start..]
+    };
+    let Some(limit) = timeout else {
+        return parser.parse_with_options(&mut read, old, None);
+    };
+    if limit.is_zero() {
+        return None;
+    }
+    let deadline = Instant::now() + limit;
+    let mut ticks = 0u32;
+    let mut progress = |_: &tree_sitter::ParseState| {
+        ticks = ticks.wrapping_add(1);
+        if ticks & 31 == 0 && Instant::now() >= deadline {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let options = ParseOptions::new().progress_callback(&mut progress);
+    parser.parse_with_options(&mut read, old, Some(options))
 }
 
 #[cfg(test)]

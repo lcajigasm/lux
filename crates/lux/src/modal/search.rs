@@ -84,7 +84,8 @@ pub(super) fn click_project_search(
     {
         let match_item = state.matches[idx].clone();
         app.ui.project_search = None;
-        crate::find_results::open_match_in_editor(app, Some(ctx), &match_item);
+        let _ = ctx;
+        crate::find_results::preview_match_in_editor(app, &match_item);
         crate::focus::focus_editor(app);
         app.scheduler.invalidate_all();
     }

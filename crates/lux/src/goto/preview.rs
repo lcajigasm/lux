@@ -36,10 +36,26 @@ pub(crate) struct Transient {
     baseline: u64,
 }
 
+/// State before a non-Goto transient preview started (sidebar single-click,
+/// Find Results, or LSP references), restored on Escape.
+#[derive(Debug, Clone)]
+pub(crate) struct PreviewOrigin {
+    pub(crate) active_tab: Option<TabId>,
+    pub(crate) group: usize,
+    pub(crate) cursors: MultiCursor,
+    pub(crate) scroll_x: f32,
+    pub(crate) scroll_y: f32,
+    pub(crate) touched: Vec<TouchedTab>,
+}
+
 /// Transient-tab state kept beside the tab strip.
 #[derive(Debug, Default)]
 pub(crate) struct PreviewTab {
     transient: Option<Transient>,
+    /// Pending standalone (non-Goto) preview read, if any.
+    pending: Option<Ticket>,
+    /// Origin state before a standalone preview began, restored on Escape.
+    origin: Option<PreviewOrigin>,
 }
 
 /// A caret a preview moved in an already-open tab, restored on Escape.
@@ -85,6 +101,132 @@ pub(crate) fn transient(documents: &Documents) -> Option<TabId> {
 
 pub(crate) fn is_transient(documents: &Documents, id: TabId) -> bool {
     transient(documents) == Some(id)
+}
+
+/// Whether a standalone (non-Goto) preview read is still in flight.
+#[cfg(test)]
+pub(crate) fn is_pending(app: &App) -> bool {
+    app.documents.strip.preview.pending.is_some()
+}
+
+/// Whether a standalone preview rollback snapshot is active.
+pub(crate) fn has_standalone_origin(app: &App) -> bool {
+    app.documents.strip.preview.origin.is_some()
+}
+
+/// Clears any standalone preview rollback state (e.g. when the user
+/// manually switches to another tab or opens a file permanently).
+pub(crate) fn clear_origin(app: &mut App) {
+    if app.documents.strip.preview.pending.take().is_some() {
+        crate::ui_io::cancel_latest(app);
+    }
+    app.documents.strip.preview.origin = None;
+}
+
+/// Promotes the transient tab if it is showing `path`, returning `true`.
+pub(crate) fn promote_if_path(app: &mut App, path: &Path) -> bool {
+    let Some(id) = transient(&app.documents) else {
+        return false;
+    };
+    let matches_path = app
+        .documents
+        .entries
+        .iter()
+        .find(|e| e.tab_id == id)
+        .is_some_and(|e| e.path.as_deref() == Some(path));
+    if !matches_path {
+        return false;
+    }
+    if app.documents.active_tab != Some(id) {
+        app.switch_to_tab(id);
+    }
+    promote(app);
+    true
+}
+
+/// Opens `path` in the window's single transient preview tab (or switches to
+/// it if already open), recording the previous tab, carets, and scroll so
+/// Escape can restore them. Used by sidebar single-click, Find Results, and
+/// LSP references.
+pub(crate) fn preview_file(app: &mut App, path: PathBuf, line: Option<u32>, col: Option<u32>) {
+    settle(app);
+    if app.documents.strip.preview.origin.is_none() {
+        app.documents.strip.preview.origin = Some(PreviewOrigin {
+            active_tab: app.documents.active_tab,
+            group: app.ui.split.active_pane,
+            cursors: app.cursors.clone(),
+            scroll_x: app.viewport.scroll_x,
+            scroll_y: app.viewport.scroll_y,
+            touched: Vec::new(),
+        });
+    }
+
+    if let Some(tab_id) = app
+        .documents
+        .entries
+        .iter()
+        .find(|e| e.path.as_deref() == Some(path.as_path()))
+        .map(|e| e.tab_id)
+    {
+        if app.documents.strip.preview.pending.take().is_some() {
+            crate::ui_io::cancel_latest(app);
+        }
+        if !is_transient(&app.documents, tab_id) {
+            note_touched_origin(app, tab_id);
+            discard(app);
+        }
+        if app.documents.active_tab != Some(tab_id) {
+            app.switch_to_tab(tab_id);
+        }
+        if let Some(line) = line {
+            super::jump_to_line_and_col(app, line, col);
+        }
+        app.scheduler.invalidate_all();
+        return;
+    }
+
+    if app.ui.dialogs.jobs.waker().is_none()
+        && let Some(wake) = app.ui.session.waker()
+    {
+        app.ui.dialogs.jobs.set_wake(wake);
+    }
+    let ticket = Ticket(NEXT_TICKET.fetch_add(1, Ordering::Relaxed));
+    app.documents.strip.preview.pending = Some(ticket);
+    crate::ui_io::spawn_latest(app, None, move || {
+        Some(crate::ui_io::Done::Preview(Box::new(read(
+            ticket, path, line, col,
+        ))))
+    });
+}
+
+fn note_touched_origin(app: &mut App, id: TabId) {
+    let Some(origin) = app.documents.strip.preview.origin.as_ref() else {
+        return;
+    };
+    if origin.active_tab == Some(id) || origin.touched.iter().any(|t| t.id == id) {
+        return;
+    }
+    let touched = if app.documents.active_tab == Some(id) {
+        TouchedTab {
+            id,
+            cursors: app.cursors.clone(),
+            scroll_x: app.viewport.scroll_x,
+            scroll_y: app.viewport.scroll_y,
+        }
+    } else {
+        let Some(entry) = app.documents.entries.iter().find(|e| e.tab_id == id) else {
+            return;
+        };
+        TouchedTab {
+            id,
+            cursors: entry.cursors.clone(),
+            scroll_x: entry.scroll_x,
+            scroll_y: entry.scroll_y,
+        }
+    };
+    if let Some(origin) = app.documents.strip.preview.origin.as_mut() {
+        origin.touched.push(touched);
+    }
 }
 
 /// Asks the preview worker for `path`, replacing any request it has not
@@ -138,26 +280,43 @@ fn read(ticket: Ticket, path: PathBuf, line: Option<u32>, col: Option<u32>) -> L
     }
 }
 
-/// Shows a finished read, unless the panel moved on or closed.
+/// Shows a finished read, unless the requester moved on or closed.
 pub(crate) fn apply(app: &mut App, loaded: Loaded) {
-    let Some(goto) = app.ui.goto_anything.as_mut() else {
-        return;
-    };
-    if goto.preview != Some(loaded.ticket) {
+    if let Some(goto) = app.ui.goto_anything.as_mut()
+        && goto.preview == Some(loaded.ticket)
+    {
+        goto.preview = None;
+        match loaded.result {
+            Ok(buffer) => {
+                show(app, loaded.path, buffer);
+                if let Some(line) = loaded.line {
+                    super::jump_to_line_and_col(app, line, loaded.col);
+                }
+            }
+            Err(Refusal::TooLarge) => goto.notice = Some(TOO_LARGE_NOTICE),
+            Err(Refusal::Unreadable) => goto.notice = Some(UNREADABLE_NOTICE),
+        }
+        app.scheduler.invalidate_all();
         return;
     }
-    goto.preview = None;
-    match loaded.result {
-        Ok(buffer) => {
-            show(app, loaded.path, buffer);
-            if let Some(line) = loaded.line {
-                super::jump_to_line_and_col(app, line, loaded.col);
+    if app.documents.strip.preview.pending == Some(loaded.ticket) {
+        app.documents.strip.preview.pending = None;
+        match loaded.result {
+            Ok(buffer) => {
+                show(app, loaded.path, buffer);
+                if let Some(line) = loaded.line {
+                    super::jump_to_line_and_col(app, line, loaded.col);
+                }
+            }
+            Err(Refusal::TooLarge) => {
+                app.documents.message = Some(TOO_LARGE_NOTICE.into());
+            }
+            Err(Refusal::Unreadable) => {
+                app.documents.message = Some(UNREADABLE_NOTICE.into());
             }
         }
-        Err(Refusal::TooLarge) => goto.notice = Some(TOO_LARGE_NOTICE),
-        Err(Refusal::Unreadable) => goto.notice = Some(UNREADABLE_NOTICE),
+        app.scheduler.invalidate_all();
     }
-    app.scheduler.invalidate_all();
 }
 
 /// Puts `buffer` in the transient tab, creating the tab if there is none.
@@ -206,7 +365,10 @@ pub(crate) fn mark_transient(app: &mut App, id: TabId) {
 
 /// The transient tab becomes an ordinary tab.
 pub(crate) fn promote(app: &mut App) {
-    if app.documents.strip.preview.transient.take().is_some() {
+    let had = app.documents.strip.preview.transient.take().is_some();
+    app.documents.strip.preview.pending = None;
+    app.documents.strip.preview.origin = None;
+    if had {
         app.scheduler.invalidate_all();
     }
 }
@@ -351,4 +513,48 @@ pub(crate) fn dismiss(app: &mut App, mut goto: super::GotoState) {
     app.viewport.scroll_x = snapshot.scroll_x;
     app.viewport.scroll_y = snapshot.scroll_y;
     app.reset_goal_columns();
+}
+
+/// Dismisses a standalone (non-Goto) preview on Escape: discards the
+/// transient tab and restores the previous tab, carets, and scroll.
+/// Returns `true` if a preview origin was restored.
+pub(crate) fn dismiss_standalone(app: &mut App) -> bool {
+    settle(app);
+    let Some(origin) = app.documents.strip.preview.origin.take() else {
+        return false;
+    };
+    if app.documents.strip.preview.pending.take().is_some() {
+        crate::ui_io::cancel_latest(app);
+    }
+    if app.ui.split.is_active()
+        && origin.group != app.ui.split.active_pane
+        && origin.group < app.ui.split.panes.len()
+    {
+        app.focus_group(origin.group);
+    }
+    if let Some(origin_tab) = origin.active_tab
+        && app.documents.active_tab != Some(origin_tab)
+        && app.documents.entries.iter().any(|e| e.tab_id == origin_tab)
+    {
+        app.switch_to_tab(origin_tab);
+    }
+    discard(app);
+    for touched in origin.touched {
+        if let Some(entry) = app
+            .documents
+            .entries
+            .iter_mut()
+            .find(|e| e.tab_id == touched.id)
+        {
+            entry.cursors = touched.cursors;
+            entry.scroll_x = touched.scroll_x;
+            entry.scroll_y = touched.scroll_y;
+        }
+    }
+    app.cursors = origin.cursors;
+    app.viewport.scroll_x = origin.scroll_x;
+    app.viewport.scroll_y = origin.scroll_y;
+    app.reset_goal_columns();
+    app.scheduler.invalidate_all();
+    true
 }

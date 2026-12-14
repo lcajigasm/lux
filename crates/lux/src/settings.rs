@@ -197,6 +197,12 @@ impl SettingsState {
                 .filter_map(|r| r.as_u64().map(|n| n as usize))
                 .collect();
         }
+        if let Some(mode) = resolved["editor.completionMode"].as_str() {
+            app.ui
+                .lsp
+                .auto_complete
+                .set_mode(crate::lsp::CompletionMode::from_setting(mode));
+        }
         if let Some(minimap) = resolved["editor.minimap"].as_bool()
             && app.ui.minimap.inner.enabled != minimap
         {
@@ -321,7 +327,16 @@ impl SettingsState {
             })
             .collect();
 
-        app.ui.lsp.completion_popup = Some(CompletionPopupState::showing(lsp_items));
+        let anchor = app.cursors.primary().head.char;
+        let generation = app.ui.lsp.auto_complete.next_generation();
+        app.ui.lsp.completion_popup = Some(CompletionPopupState::new(
+            lsp_items,
+            String::new(),
+            generation,
+            false,
+            crate::lsp::CompletionSource::Settings,
+            anchor,
+        ));
         app.scheduler.invalidate_all();
         true
     }

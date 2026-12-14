@@ -30,10 +30,52 @@ pub(crate) const GUTTER_DEBOUNCE: Duration = Duration::from_millis(250);
 /// Longest a stream of edits can hold the gutter back.
 pub(crate) const GUTTER_MAX_WAIT: Duration = Duration::from_secs(1);
 
-/// Extra time each gutter diff takes, to test a diff slower than typing.
+/// Event-driven test gate to simulate a diff slower than typing without `thread::sleep`.
 #[cfg(test)]
-pub(crate) static GUTTER_TEST_DELAY_MS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+pub(crate) struct TestDelayGate {
+    delay_ms: Mutex<u64>,
+    wake: std::sync::Condvar,
+}
+
+#[cfg(test)]
+impl TestDelayGate {
+    pub(crate) fn set(&self, ms: u64) {
+        if let Ok(mut guard) = self.delay_ms.lock() {
+            *guard = ms;
+        }
+        self.wake.notify_all();
+    }
+
+    fn wait(&self) {
+        let Ok(mut guard) = self.delay_ms.lock() else {
+            return;
+        };
+        let ms = *guard;
+        if ms == 0 {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_millis(ms);
+        while *guard > 0 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let Ok((next, timeout)) = self.wake.wait_timeout(guard, remaining) else {
+                return;
+            };
+            guard = next;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) static GUTTER_TEST_DELAY: TestDelayGate = TestDelayGate {
+    delay_ms: Mutex::new(0),
+    wake: std::sync::Condvar::new(),
+};
 
 struct GutterJob {
     generation: u64,
@@ -84,9 +126,7 @@ fn gutter_worker(rx: Receiver<GutterJob>) {
             }
         }
         #[cfg(test)]
-        std::thread::sleep(Duration::from_millis(
-            GUTTER_TEST_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed),
-        ));
+        GUTTER_TEST_DELAY.wait();
         let text = job.buffer.text();
         let shot = std::panic::catch_unwind(|| snapshot::file_shot(Some(&job.path), &text));
         if let Ok(shot) = shot {

@@ -201,15 +201,15 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 | AF-04 | Format applies outside undo contract (STATUS) | STATUS LSP formatting ~ | L-04 |
 | AF-05 | Tree-sitter golden tokens 27/54; no injections module | STATUS; `lux-syntax` sources | L-07 |
 | AF-06 | Huge-file detect without streaming edit path | `lux-core/src/huge_file.rs`; STATUS ~ | B-03 |
-| AF-07 | UI-thread / sync FS debt still annotated | `goto/search.rs`, `git/mod.rs` Q-02 comments | Q-02 |
-| AF-08 | `git/live.rs` uses `thread::sleep` | polling smell vs rule 5 | G / Q |
+| AF-07 | UI-thread / sync FS debt still annotated | Resolved in Q-02 (`goto/worker.rs`, `git/snapshot.rs`, `menu/recent.rs`, `ui_io::assert_off_ui_thread`) | Q-02 |
+| AF-08 | `git/live.rs` uses `thread::sleep` | Resolved in Q-02 (replaced test sleep with `Condvar` gate) | G / Q |
 | AF-09 | `unimplemented!()` arms in git/conflict/about paths | `git/mod.rs`, `conflict.rs`, `about.rs` | Q-03 / G |
 | AF-10 | `when` clauses on keymaps not fully evaluated in dispatch | config has `when`; C-01 still open | C-01 |
 | AF-11 | `lux-ui` RTL / i18n catalog unused in painted strings | STATUS i18n/RTL ❌ | P-04 |
 | AF-12 | Windows absent from CI; Linux behavioral STATUS ❌ | `.github/workflows/ci.yml`; STATUS header | P-01 |
 | AF-13 | Real-server LSP tests not required in CI | ignored tests; Q-04 | Q-04 |
 | AF-14 | Dead-code expects clustered in menu/LSP/autocomplete | `rg allow/expect(dead_code)` | Q-03 |
-| AF-15 | Syntax worker error-recovery path can explode latency | TODO B-01 notes; tree-sitter ERROR trees | B-01 |
+| AF-15 | Syntax worker error-recovery path can explode latency | Resolved by B-01 / ADR 0027 (error-anchored `tree_diff` + 250 ms parse timeout keeping last-good colors) | B-01 (`DONE`) |
 
 ### 2.3 Performance audit snapshot
 
@@ -235,12 +235,17 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 ## 3. Track B — Performance (P0) — category foundation
 
 ### B-01 — Incremental highlighting under error recovery
-- Priority: P0 · State: `IN_PROGRESS`
-- Scope: finish the changed-range highlighter; bound whole-tree
-  `changed_ranges` cost when the grammar recovers into a giant `ERROR`;
-  consider parse timeout keeping last-good colors (ADR if needed).
-- Acceptance: 20k-line Rust keystroke reparse+highlight < 2 ms even through
-  transient syntax errors; fuzz tokens/folds ≡ full highlight.
+- Priority: P0 · State: `DONE`
+- Scope: replaced whole-tree `Tree::changed_ranges` fallback with
+  error-anchored `tree_diff::changed_spans`; reused `QueryCursor` per
+  `Document`; added optional parse/query timeout keeping shifted last-good
+  colors and folds (`DEFAULT_INCREMENTAL_PARSE_TIMEOUT = 250 ms` on
+  `BackgroundHighlighter`, ADR 0027).
+- Evidence: 20k-line Rust keystroke reparse+highlight measured **1.64 ms**
+  (normal) and **1.78 ms** (transient syntax error) vs < 2 ms budget
+  (`phase3_budgets`, see `docs/PERFORMANCE.md`); 200-seed × 5-language fuzz
+  tests (`incremental_tests`) confirm incremental tokens/folds ≡ full
+  highlight, plus dedicated distant-error and parse-timeout recovery tests.
 
 ### B-02 — No whole-buffer copies on the edit path
 - Priority: P0 · State: `DONE` (carry verification)
@@ -284,12 +289,15 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 - Keep regression tests; expand Q-04 CI.
 
 ### L-02 — Completion that feels native
-- Priority: P0 · State: `IN_PROGRESS`
-- Left: reliably populate/render/filter/scroll the popup; resolve docs;
-  merge buffer-word fallback when no server; trigger-character polish;
-  Replace vs Insert modes (Sublime LSP parity).
-- Acceptance: `std::col` → `collections` within one frame of reply;
-  accepting replaces the prefix; works offline via buffer words.
+- Priority: P0 · State: `DONE`
+- Done: live fuzzy-filtered completion popup (`lux-search::fuzzy::rank_by` with
+  match highlights and viewport clamping/flipping); lazy `completionItem/resolve`
+  documentation card off the UI thread; offline buffer-word fallback wired with
+  case preservation and zero `dead_code` expects (closes AF-03); server
+  `triggerCharacters` support; Replace vs Insert modes (`editor.completionMode` +
+  `Shift+Tab`/`Shift+Enter` + `InsertReplaceEdit`); atomic undo-safe acceptance
+  including `textEdit`, `additionalTextEdits`, and snippet expansion.
+- Evidence: `crates/lux/src/lsp/completion_tests.rs`, `crates/lux-lsp/src/completion.rs`.
 
 ### L-03 — References, rename, code actions, signature help
 - Priority: P0 · State: `OPEN`
@@ -376,23 +384,31 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 ## 6. Track V — Views and navigation (P1)
 
 ### V-01 — Transient preview tabs everywhere
-- Priority: P1 · State: `IN_PROGRESS`
-- Done: Goto Anything preview. Left: sidebar single-click, Find Results,
-  references — Escape restores previous tab/carets/scroll.
+- Priority: P1 · State: `DONE`
+- Done: Goto Anything, sidebar single-click, Find Results (F4/Shift+F4/panel
+  clicks), and LSP references all reuse the window's single transient
+  preview tab; Escape restores previous tab/carets/scroll; editing or
+  double-clicking promotes to a permanent tab (`v01_preview_tests`).
 
 ### V-02 / V-03 — Minimap
 - Priority: P1 · State: `DONE` (syntax color + drag)
 - Keep frame budget under B-04 load.
 
 ### V-05 — Project symbol search timing
-- Priority: P1 · State: `IN_PROGRESS`
-- Cmd+Shift+R on 50k-line projects on gated hardware; index unsaved
-  buffers; lower indexer priority.
+- Priority: P1 · State: `DONE`
+- Cmd+Shift+R indexes unsaved (untitled and dirty) buffers off the UI
+  thread (`lux-workspace::SymbolIndexer::index_unsaved`, `goto/symbols.rs`);
+  background indexer runs at lowered OS thread priority (`QOS_CLASS_UTILITY`
+  on macOS, `setpriority` on Linux, `THREAD_PRIORITY_BELOW_NORMAL` on
+  Windows); verified on a 50k-line multi-file Rust fixture
+  (`fifty_thousand_line_project_indexes_and_searches_within_budget`).
 
 ### V-06 — Find in Files completeness
-- Priority: P1 · State: `IN_PROGRESS`
-- Match columns, whole word, context lines, result cap, unsaved buffers,
-  report non-UTF-8 instead of silent skip; frame budget on 5k files.
+- Priority: P1 · State: `DONE`
+- Done: match columns, whole-word matching, context lines with hunk
+  separators, result cap, search across unsaved/untitled buffers,
+  non-UTF-8 file reporting in Find Results footer, and frame-budgeted
+  streaming across 5k files (`lux-search` + `find_in_files_v06_tests`).
 
 ### V-07 — Multibuffer / multi-file edit surface (Zed-inspired, scoped)
 - Priority: P2 · State: `OPEN`
@@ -491,8 +507,8 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 - Priority: P2 · State: `OPEN`
 
 ### C-04 — Build systems interactive verify
-- Priority: P1 · State: `IN_PROGRESS`
-- Loader done; verify Cmd+B → F4 in a real macOS window.
+- Priority: P1 · State: `DONE`
+- Verified Cmd+B → F4 / Shift+F4 in a real macOS window (`scripts/build-f4-e2e.sh`, `macos-ui-suite.sh`); fixed macOS menu bar `F4`/`Shift+F4` routing to build errors, editor focus return on jump, lexical `./` path tab reuse, and viewport resize on build dock open.
 
 ### C-05 — Settings search and migration UX
 - Priority: P2 · State: `OPEN`
@@ -550,8 +566,8 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
 - Verify inactive traffic lights on light themes; proxy icon polish.
 
 ### P-03 — Font fallback
-- Priority: P1 · State: `IN_PROGRESS`
-- Pixel-check box drawing, CJK, emoji at 1×/2×.
+- Priority: P1 · State: `DONE`
+- Pixel-checked box drawing, CJK (Han/kana/Hangul), color emoji (including variation selectors), and dynamic CoreText fallback at 1× and 2× on dark (system SF Mono) and light (bundled JetBrains Mono) themes (`scripts/font-fallback.sh`, `scripts/font_fallback_pixels.py`, `macos-ui-suite.sh`, `font::fallback::tests::box_drawing_cjk_and_emoji_rasterize_cleanly_at_1x_and_2x`).
 
 ### P-04 — i18n and RTL: ship or delete
 - Priority: P2 · State: `OPEN`
@@ -582,10 +598,14 @@ Each item closes with a fresh `docs/compare/` capture vs Sublime and Zed.
   collapse duplicated LSP request helpers.
 
 ### Q-02 — Eliminate remaining UI-thread I/O / polling
-- Priority: P0 · State: `IN_PROGRESS`
-- Finish Goto Anything workerization; `revert_gutter_hunk` undo-safe +
-  off UI thread; purge `Q-02 debt` expects; replace `git/live` sleep;
-  debug panic guard for blocking FS on UI thread in tests.
+- Priority: P0 · State: `DONE`
+- Workerized Goto Anything candidate walk and off-tab `file@symbol` /
+  `file#term` search (`goto/worker.rs`); moved `revert_gutter_hunk` off
+  the UI thread and into undo history (`git/snapshot.rs`, `git/job.rs`);
+  moved `menu/recent.rs` initial load onto `lux-recent`; purged `Q-02`
+  debt expects; replaced `git/live.rs` test sleep with a `Condvar` gate;
+  added debug/test UI-thread FS panic guard (`ui_io::enter_ui_thread` /
+  `assert_off_ui_thread`).
 
 ### Q-03 — Dead code, `unimplemented!`, file pressure
 - Priority: P2 · State: `OPEN`

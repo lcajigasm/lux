@@ -302,7 +302,7 @@ impl App {
             && !crate::goto::handle_goto_key(self, ctx, key_event)
             && !crate::search::handle_search_key(self, ctx, key_event)
             && !crate::project_search::handle_project_search_key(self, ctx, key_event)
-            && !crate::lsp::handle_completion_popup_key(self, key_event)
+            && !crate::lsp::handle_completion_popup_key(self, Some(ctx), key_event)
             && !crate::focus::handle_focus_key(self, ctx, key_event)
             && !self.document_key(ctx, key_event)
             && !crate::lsp::handle_lsp_key(self, ctx, key_event)
@@ -342,6 +342,8 @@ impl App {
 
 impl PlatformEventHandler for App {
     fn background_event(&mut self, ctx: &dyn PlatformContext) {
+        #[cfg(debug_assertions)]
+        let _ui = crate::ui_io::enter_ui_thread();
         crate::cli::dispatch(self, ctx);
         crate::git::poll(self);
         crate::session::poll_file_watcher(self);
@@ -377,6 +379,8 @@ impl PlatformEventHandler for App {
     }
 
     fn window_event(&mut self, ctx: &dyn PlatformContext, window: WindowId, event: PlatformEvent) {
+        #[cfg(debug_assertions)]
+        let _ui = crate::ui_io::enter_ui_thread();
         crate::menu::poll_and_dispatch(self, ctx);
         let Some(gpu_window) = &self.gpu_window else {
             return;

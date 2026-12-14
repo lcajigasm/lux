@@ -30,7 +30,7 @@ mod sync;
 pub use code_actions::{
     ApplyError, CodeActions, CodeActionsError, FileChange, preview as preview_workspace_edit,
 };
-pub use completion::{Completion, CompletionError};
+pub use completion::{Completion, CompletionBatch, CompletionError};
 pub use diagnostics::{Diagnostics, DiagnosticsSummary};
 pub use discovery::{KNOWN_SERVERS, ServerSpec, spec_for_language};
 pub use formatting::{

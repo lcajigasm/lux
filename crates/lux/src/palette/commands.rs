@@ -261,10 +261,10 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             app.open_project_replace();
         }
         "find.next_result" => {
-            crate::find_results::next_result(app, Some(ctx));
+            app.next_result(Some(ctx));
         }
         "find.prev_result" => {
-            crate::find_results::prev_result(app, Some(ctx));
+            app.prev_result(Some(ctx));
         }
         "goto.anything" => {
             app.toggle_goto_anything();

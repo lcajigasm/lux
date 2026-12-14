@@ -1,9 +1,32 @@
 //! Candidate collection and query search logic for Goto Anything.
 
+use std::path::{Path, PathBuf};
+
 use super::display::{candidate, file_row, home};
+use super::worker::{filter_symbol_items, filter_term_items};
 use super::{GotoItem, GotoItemKind};
-use lux_search::fuzzy::{char_spans, substring_span};
+use lux_search::fuzzy::char_spans;
 use lux_ui::goto_anything::{self, RecentFiles};
+
+/// An off-tab Goto Anything query whose file must be read on a worker thread.
+pub(super) enum PendingSearch {
+    Symbol {
+        display_path: String,
+        full_path: PathBuf,
+        sym_query: String,
+    },
+    Term {
+        display_path: String,
+        full_path: PathBuf,
+        term_query: String,
+    },
+}
+
+/// Result of computing Goto Anything items for a query.
+pub(super) enum SearchResult {
+    Ready(Vec<GotoItem>),
+    Pending(PendingSearch),
+}
 
 /// Item paths that name the current document when it has no file.
 const CURRENT: &str = "current";
@@ -52,21 +75,18 @@ pub(super) fn collect_candidates(app: &crate::app::App) -> Vec<String> {
         }
     }
 
-    // 3. Workspace files if folder is opened in sidebar
-    if let Some(sidebar) = &app.ui.sidebar
-        && let Some(root) = &sidebar.workspace_root
-        && let Ok(index) = lux_workspace::WorkspaceIndex::build(root)
-    {
-        for f in index.files() {
-            let rel = f.strip_prefix(root).unwrap_or(f);
-            let s = rel.to_string_lossy().to_string();
-            if !list.contains(&s) {
-                list.push(s);
-            }
+    list
+}
+
+/// Appends workspace files from a background walk without duplicating open tabs.
+pub(super) fn merge_workspace_files(list: &mut Vec<String>, root: &Path, files: &[PathBuf]) {
+    for f in files {
+        let rel = f.strip_prefix(root).unwrap_or(f);
+        let s = rel.to_string_lossy().to_string();
+        if !list.contains(&s) {
+            list.push(s);
         }
     }
-
-    list
 }
 
 pub(super) fn compute_items(
@@ -74,7 +94,7 @@ pub(super) fn compute_items(
     raw_query: &str,
     cached_candidates: &[String],
     recent_files: &RecentFiles,
-) -> Vec<GotoItem> {
+) -> SearchResult {
     let query = lux_ui::goto_anything::Query::parse(raw_query);
 
     // 1. Symbol mode: "@symbol" or "file@symbol"
@@ -89,20 +109,27 @@ pub(super) fn compute_items(
 
     // 3. Line mode: ":line", ":line:col", "file:line", "file:line:col"
     if raw_query.starts_with(':') || query.line.is_some() {
-        return compute_line_results(app, &query, cached_candidates, recent_files);
+        return SearchResult::Ready(compute_line_results(
+            app,
+            &query,
+            cached_candidates,
+            recent_files,
+        ));
     }
 
     // 4. File search mode
     let candidate_strs = cached_candidates.iter().map(String::as_str);
     let matches = goto_anything::search_with_recency(raw_query, candidate_strs, recent_files);
     let home = home();
-    matches
-        .into_iter()
-        .map(|m| {
-            let hits = char_spans(m.path, &m.indices);
-            file_item(m.path, &hits, home.as_deref(), String::new(), m.line, m.col)
-        })
-        .collect()
+    SearchResult::Ready(
+        matches
+            .into_iter()
+            .map(|m| {
+                let hits = char_spans(m.path, &m.indices);
+                file_item(m.path, &hits, home.as_deref(), String::new(), m.line, m.col)
+            })
+            .collect(),
+    )
 }
 
 /// A file result: its name over its folder-relative or `~` path.
@@ -128,16 +155,24 @@ fn file_item(
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
-)]
+fn find_open_entry<'a>(
+    app: &'a crate::app::App,
+    display_path: &str,
+    full_path: &Path,
+) -> Option<&'a crate::document::DocumentEntry> {
+    app.documents.entries.iter().find(|e| {
+        e.path
+            .as_ref()
+            .is_some_and(|p| p == full_path || p.to_string_lossy() == display_path)
+    })
+}
+
 fn compute_symbol_results(
     app: &crate::app::App,
     file_filter: &str,
     sym_query: &str,
     cached_candidates: &[String],
-) -> Vec<GotoItem> {
+) -> SearchResult {
     let (target_path, symbols) = if file_filter.is_empty() {
         let path = app
             .documents
@@ -162,59 +197,29 @@ fn compute_symbol_results(
     } else {
         let best_file = best_file_candidate(file_filter, cached_candidates);
         let path = best_file.unwrap_or_else(|| file_filter.to_string());
-        let syms = if let Some(entry) = app
-            .documents
-            .entries
-            .iter()
-            .find(|e| e.path.as_ref().is_some_and(|p| p.to_string_lossy() == path))
-        {
-            lux_syntax::symbols::extract_symbols_from_source(&entry.buffer.text(), Some(&path))
-        } else if let Ok(content) = std::fs::read_to_string(&path) {
-            lux_syntax::symbols::extract_symbols_from_source(&content, Some(&path))
+        let full_path = super::resolve(app, Path::new(&path));
+        if let Some(entry) = find_open_entry(app, &path, &full_path) {
+            let syms =
+                lux_syntax::symbols::extract_symbols_from_source(&entry.buffer.text(), Some(&path));
+            (path, syms)
         } else {
-            Vec::new()
-        };
-        (path, syms)
+            return SearchResult::Pending(PendingSearch::Symbol {
+                display_path: path,
+                full_path,
+                sym_query: sym_query.to_string(),
+            });
+        }
     };
 
-    let sym_query_lower = sym_query.to_lowercase();
-    symbols
-        .into_iter()
-        .filter(|s| {
-            if sym_query.is_empty() {
-                true
-            } else {
-                s.name.to_lowercase().contains(&sym_query_lower)
-            }
-        })
-        .map(|s| GotoItem {
-            subtitle: String::new(),
-            subtitle_hits: Vec::new(),
-            hits: substring_span(&s.name, sym_query).into_iter().collect(),
-            label: s.name,
-            detail: format!("{} :{}", s.kind.badge(), s.line),
-            path: target_path.clone(),
-            line: Some(s.line),
-            col: Some(s.column),
-            kind: GotoItemKind::Symbol {
-                kind_badge: s.kind.badge(),
-                line: s.line,
-                col: s.column,
-            },
-        })
-        .collect()
+    SearchResult::Ready(filter_symbol_items(symbols, &target_path, sym_query))
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Goto Anything interactive search: reads file not in entries; spawn worker + generation counter (TODO.md Q-02)"
-)]
 fn compute_term_results(
     app: &crate::app::App,
     file_filter: &str,
     term_query: &str,
     cached_candidates: &[String],
-) -> Vec<GotoItem> {
+) -> SearchResult {
     let (target_path, content) = if file_filter.is_empty() {
         let path = app
             .documents
@@ -226,49 +231,19 @@ fn compute_term_results(
     } else {
         let best_file = best_file_candidate(file_filter, cached_candidates);
         let path = best_file.unwrap_or_else(|| file_filter.to_string());
-        let text = if let Some(entry) = app
-            .documents
-            .entries
-            .iter()
-            .find(|e| e.path.as_ref().is_some_and(|p| p.to_string_lossy() == path))
-        {
-            entry.buffer.text()
+        let full_path = super::resolve(app, Path::new(&path));
+        if let Some(entry) = find_open_entry(app, &path, &full_path) {
+            (path, entry.buffer.text())
         } else {
-            std::fs::read_to_string(&path).unwrap_or_default()
-        };
-        (path, text)
+            return SearchResult::Pending(PendingSearch::Term {
+                display_path: path,
+                full_path,
+                term_query: term_query.to_string(),
+            });
+        }
     };
 
-    let term_lower = term_query.to_lowercase();
-    let mut items = Vec::new();
-    for (idx, line) in content.lines().enumerate() {
-        let line_num = (idx + 1) as u32;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if term_query.is_empty() || trimmed.to_lowercase().contains(&term_lower) {
-            items.push(GotoItem {
-                subtitle: String::new(),
-                subtitle_hits: Vec::new(),
-                label: trimmed.to_string(),
-                hits: substring_span(trimmed, term_query).into_iter().collect(),
-                detail: format!(":{}", line_num),
-                path: target_path.clone(),
-                line: Some(line_num),
-                col: Some(1),
-                kind: GotoItemKind::Term {
-                    line: line_num,
-                    col: 1,
-                    preview: trimmed.to_string(),
-                },
-            });
-            if items.len() >= 60 {
-                break;
-            }
-        }
-    }
-    items
+    SearchResult::Ready(filter_term_items(&content, &target_path, term_query))
 }
 
 fn compute_line_results(

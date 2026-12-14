@@ -4,8 +4,8 @@
 # tabs start after the traffic lights, and native fullscreen (Control-
 # Command-F) removes that inset and restores it on exit. Positions come
 # from AppKit through the probe; the PNGs are screencaptures of the window,
-# checked for traffic lights centered on the 32 pt row (not AppKit's 28 pt
-# title-bar placement), also after a live theme switch re-themes the window.
+# checked for traffic lights centered on the 36 pt tab row (not AppKit's
+# shorter title-bar placement), also after a live theme switch re-themes the window.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"

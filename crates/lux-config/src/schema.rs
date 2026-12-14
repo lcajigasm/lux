@@ -109,6 +109,11 @@ pub const PROPERTIES: &[PropertySchema] = &[
         description: "Show the code minimap on the right side of the editor.",
     },
     PropertySchema {
+        key: "editor.completionMode",
+        kind: PropertyKind::Enum(&["replace", "insert"]),
+        description: "Whether accepting a completion replaces the full identifier under the cursor (replace) or inserts before any suffix (insert).",
+    },
+    PropertySchema {
         key: "workbench.colorTheme",
         kind: PropertyKind::String,
         description: "Visual color theme name, or \"system\" to follow the OS appearance.",

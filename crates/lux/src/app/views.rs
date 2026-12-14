@@ -74,12 +74,12 @@ impl App {
         crate::modal::dismiss_all_modals(self);
         let mut state = crate::goto::GotoState::new(self);
         state.query = crate::field::QueryField::from_text(initial_query);
-        state.refresh_results(self);
         self.ui.goto_anything = Some(state);
+        crate::goto::refresh_and_preview(self);
+        crate::goto::worker::request_candidates(self);
         self.chrome
             .focus
             .set_focus(lux_ui::focus::FocusTarget::CommandPalette);
-        crate::goto::update_live_preview(self);
         self.scheduler.invalidate_all();
     }
 

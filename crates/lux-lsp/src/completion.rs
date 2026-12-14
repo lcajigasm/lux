@@ -29,6 +29,13 @@ pub enum CompletionError {
     Request(#[from] async_lsp::Error),
 }
 
+/// A completion response together with the server's `isIncomplete` hint.
+#[derive(Debug, Clone, Default)]
+pub struct CompletionBatch {
+    pub items: Vec<CompletionItem>,
+    pub is_incomplete: bool,
+}
+
 /// Requests completions for one session, keeping only the most recent
 /// request's result relevant.
 pub struct Completion {
@@ -44,6 +51,18 @@ impl Completion {
         }
     }
 
+    /// Trigger characters advertised by the server's `completionProvider`.
+    pub fn trigger_characters(&self) -> Vec<String> {
+        self.session
+            .watch()
+            .borrow()
+            .capabilities
+            .as_ref()
+            .and_then(|c| c.completion_provider.as_ref())
+            .and_then(|cp| cp.trigger_characters.clone())
+            .unwrap_or_default()
+    }
+
     /// Request completions at `position`, sorted the way the server asked
     /// (`sortText`, falling back to `label` when absent, per the LSP spec's
     /// client-sorting contract). See [`CompletionError::Superseded`] for
@@ -54,12 +73,33 @@ impl Completion {
         position: Position,
         trigger_character: Option<String>,
     ) -> Result<Vec<CompletionItem>, CompletionError> {
+        Ok(self
+            .complete_list(uri, position, trigger_character)
+            .await?
+            .items)
+    }
+
+    /// Like [`Completion::complete`], preserving `CompletionList::is_incomplete`
+    /// so the UI knows whether subsequent keystrokes must re-query the server
+    /// rather than filtering locally.
+    pub async fn complete_list(
+        &self,
+        uri: &Url,
+        position: Position,
+        trigger_character: Option<String>,
+    ) -> Result<CompletionBatch, CompletionError> {
         let my_generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut socket = self.session.socket().ok_or(CompletionError::NotConnected)?;
 
-        let context = trigger_character.map(|trigger_character| CompletionContext {
-            trigger_kind: CompletionTriggerKind::TRIGGER_CHARACTER,
-            trigger_character: Some(trigger_character),
+        let context = Some(match trigger_character {
+            Some(trigger_character) => CompletionContext {
+                trigger_kind: CompletionTriggerKind::TRIGGER_CHARACTER,
+                trigger_character: Some(trigger_character),
+            },
+            None => CompletionContext {
+                trigger_kind: CompletionTriggerKind::INVOKED,
+                trigger_character: None,
+            },
         });
         let response = socket
             .completion(CompletionParams {
@@ -77,13 +117,16 @@ impl Completion {
             return Err(CompletionError::Superseded);
         }
 
-        let mut items = match response {
-            Some(CompletionResponse::Array(items)) => items,
-            Some(CompletionResponse::List(list)) => list.items,
-            None => Vec::new(),
+        let (mut items, is_incomplete) = match response {
+            Some(CompletionResponse::Array(items)) => (items, false),
+            Some(CompletionResponse::List(list)) => (list.items, list.is_incomplete),
+            None => (Vec::new(), false),
         };
         sort_items(&mut items);
-        Ok(items)
+        Ok(CompletionBatch {
+            items,
+            is_incomplete,
+        })
     }
 
     /// Lazily resolve additional detail (typically documentation) for one
@@ -98,7 +141,7 @@ impl Completion {
         Ok(socket.completion_item_resolve(item).await?)
     }
 
-    fn resolve_supported(&self) -> bool {
+    pub fn resolve_supported(&self) -> bool {
         self.session
             .watch()
             .borrow()

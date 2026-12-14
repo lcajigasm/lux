@@ -49,6 +49,8 @@ pub(crate) struct StripState {
     /// scroll, a close, or a reorder never leaves it naming a tab that
     /// moved away. Never timed.
     pub(crate) hover: Option<Hover>,
+    /// Last tab click `(time, tab_id)` for double-click promotion of transient tabs.
+    pub(crate) last_click: Option<(std::time::Instant, TabId)>,
 }
 
 /// The tab under the pointer: in which strip, and whether the pointer is

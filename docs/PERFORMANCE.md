@@ -131,6 +131,17 @@ none` before this table's numbers were captured — re-run `--save-baseline
 none` to refresh it if these benchmarks change in a way where you want a
 new zero-point.
 
+**2026-12-14, TODO B-01 error-anchored incremental highlighting (ADR 0027), Apple Silicon Mac (developer machine, not gated hardware), `--release`
+(`cargo bench -p lux-benches --bench phase3_budgets -- "incremental_highlight_after|rope_reparse_after"`):**
+
+| Metric | Budget | Measured | Result |
+|---|---|---|---|
+| Reparse + incremental highlight after a keystroke, 20k lines | < 2 ms | **1.64 ms** (mean, 100 samples) | pass |
+| Same, keystroke that leaves a syntax error (`(` in literal) | < 2 ms | **1.78 ms** (mean, 100 samples; down from 2.47–2.84 ms) | **pass** — TODO B-01 |
+| Tree-sitter reparse alone, 20k lines | — | **1.42 ms** (mean, 100 samples) | the floor |
+
+Replaced the whole-tree `Tree::changed_ranges` fallback on errored trees with error-anchored `tree_diff::changed_spans`, reused `QueryCursor` per `Document`, and added an optional wall-clock parse/query timeout (`DEFAULT_INCREMENTAL_PARSE_TIMEOUT = 250 ms` on `BackgroundHighlighter`) that preserves shifted last-good colors and folds on pathological giant-`ERROR` recovery. Verified against a full highlight with 200 seeds × 5 languages (Rust, Markdown, Python, JavaScript, HTML) in `crates/lux-syntax/src/incremental_tests.rs`.
+
 **2026-11-30, TODO B-02 no whole-buffer copies, same machine, `--release`
 (`cargo bench -p lux-benches --bench phase3_budgets -- 20k`):**
 

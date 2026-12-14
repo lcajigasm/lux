@@ -16,6 +16,7 @@ fi
 scenarios=(
   app-icon-shot.sh
   buffer-menu.sh
+  build-f4-e2e.sh
   close-folder.sh
   close-root.sh
   compare-captures.sh
@@ -23,6 +24,7 @@ scenarios=(
   evidence-macos.sh
   file-drop.sh
   file-menu.sh
+  font-fallback.sh
   git-branch-e2e.sh
   git-status-e2e.sh
   gutter-clip.sh

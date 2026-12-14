@@ -37,6 +37,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 |---|---|---|---|---|
 | Window / input / IME platform trait | ✅ | ~ | ~ | `phase-02-luxplatform-trait-impl-winit` receipt |
 | GPU text rendering (glyph atlas, subpixel AA) | ✅ | ~ | ~ | `phase-02-atlas-glifos`, `phase-02-loop-render` receipts |
+| Font fallback (box drawing, CJK, color emoji, dynamic CoreText) at 1×/2× | ✅ | ~ | ~ | `scripts/font-fallback.sh` + `scripts/font_fallback_pixels.py` (1×/2× dark & light); `font::fallback::tests` |
 | Desktop IME (preedit, cursor area) | ✅ | ~ | ~ | `phase-02-ime-escritorio-preedit`; macOS dead-key verified; CJK positioning unverified |
 | Accessibility tree (`accesskit`) | ✅ | ❌ | ❌ | `phase-02-accesskit-conectado`; VoiceOver verified on macOS |
 | Theme picker (Lux Dark default, Lux Light, HC + 17 more) | ✅ | ❌ | ❌ | ADR 0025; 7 built-in + 14 bundled schemes (20 themes), WCAG AA verified |
@@ -47,7 +48,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 18 grammars wired; `phase-03-luxsyntax-treesitter` receipt |
+| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 18 grammars wired; error-anchored incremental diff + 250 ms parse timeout keeping last-good colors (ADR 0027); 20k-line Rust error-keystroke < 2 ms (`phase3_budgets`); 5-language fuzz parity (`incremental_tests`) |
 | Token-based themes (scopes → colors) | ✅ | ❌ | ❌ | `phase-03-temas-basados-tokens`; WCAG contrast verified |
 | Bracket pair colorization | ✅ | ❌ | ❌ | `phase-03-bracket-pair-colorization-folding` receipt |
 | Syntax-based code folding | ✅ | ❌ | ❌ | Same receipt as bracket colorization |
@@ -58,11 +59,11 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Goto Anything (file/symbol/line/term) | ✅ | ❌ | ❌ | `phase-03-goto-anything` receipt |
+| Goto Anything (file/symbol/line/term) | ✅ | ❌ | ❌ | `phase-03-goto-anything` receipt; off-UI-thread worker search (`goto::worker` tests); `Cmd+Shift+R` project symbols index unsaved/dirty buffers at lowered thread priority with 50k-line timing test (`lux-workspace::symbol_worker`) |
 | Command palette (fuzzy, all commands) | ✅ | ❌ | ❌ | `phase-03-paleta-comandos` receipt |
 | Modal isolation: one overlay at a time, field editing (Space/Delete/←/→/⌘←/⌘→) and clicks never reach the editor underneath, context menus stay inside the window | ✅ | ❌ | ❌ | `crates/lux/src/modal/ui_regression_tests.rs` |
 | Search/replace bar (docked, live matches) | ✅ | ❌ | ❌ | `phase-03-barra-busqueda-reemplazo` receipt |
-| Tabs + interactive status bar | ✅ | ❌ | ❌ | `phase-03-pestanas-barra-estado` receipt |
+| Tabs + interactive status bar (transient preview tabs for Goto Anything, sidebar, Find Results, LSP references) | ✅ | ❌ | ❌ | `phase-03-pestanas-barra-estado`; `v01_preview_tests` |
 | Minimap (word-stroke, viewport, click-to-scroll) | ✅ | ❌ | ❌ | `phase-03-minimapa` receipt |
 | Full keyboard navigation (F6 ring) | ✅ | ❌ | ❌ | Chrome F6/Escape wired |
 
@@ -73,7 +74,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Multi-root workspaces (`.lux-project`) | ✅ | ❌ | ❌ | Workspace tests in `lux` crate |
 | File tree explorer (lazy load, inline ops) | ✅ | ❌ | ❌ | `lux-ui::file_tree` tests |
 | Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | Platform-specific FS watcher backends |
-| Find in files (ripgrep, streaming; Find Results header with root/case; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `find_in_files_tests`; `sidebar::follow`; `render/text/find_decor` |
+| Find in files (ripgrep, frame-budgeted streaming; match columns, whole word, context lines, result cap, unsaved buffers, non-UTF-8 reporting; Find Results header with root/flags; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `lux-search` tests; `find_in_files_tests`; `find_in_files_v06_tests`; `sidebar::follow`; `render/text/find_decor` |
 | Replace in project (preview, diff, confirm) | ✅ | ❌ | ❌ | Project-wide replace UI flow |
 | Sessions & crash recovery | ✅ | ❌ | ❌ | `phase-01` session restore; off-UI-thread async |
 | Huge/binary file handling | ~ | ❌ | ❌ | Detect works; enforcement deferred |
@@ -94,7 +95,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Gutter diff indicators (green/orange/red) | ✅ | ❌ | ❌ | `lux-git` gutter markers wired into UI |
+| Gutter diff indicators (green/orange/red) | ✅ | ❌ | ❌ | `lux-git` gutter markers wired into UI; off-UI-thread undo-safe hunk revert (`git::tests`) & event-driven live worker |
 | Status summary (branch / dirty / count) | ✅ | ❌ | ❌ | Git status UI panel |
 | Diff panel (side-by-side) | ✅ | ❌ | ❌ | Side-by-side diff view |
 | Stage / unstage / commit / amend | ✅ | ❌ | ❌ | Git commands with UI integration |
@@ -112,7 +113,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Server lifecycle management | ✅ | ❌ | ❌ | `crates/lux-lsp` session/runtime tests |
 | Document sync (full text) | ~ | ❌ | ❌ | `lux-lsp` sync; ranges: TODO pending |
 | Diagnostics panel (squiggles, problems dock) | ✅ | ❌ | ❌ | Verified with rust-analyzer, clangd, gopls |
-| Autocomplete (Ctrl+Space; no prefix replace) | ~ | ❌ | ❌ | Basic completion; prefix replace not yet |
+| Autocomplete (LSP + offline buffer-word fallback, live fuzzy filter, lazy doc resolve, Replace/Insert modes, undo-safe prefix replace) | ✅ | ❌ | ❌ | `crates/lux/src/lsp/completion_tests.rs`; `lux-lsp::completion` tests |
 | Navigation (def, refs, symbol; first result only) | ~ | ❌ | ❌ | `lux-lsp::navigation` tests |
 | Hover / signature / inlay hints | ~ | ❌ | ❌ | Hover only (in-app); signature+inlay: headless |
 | Code actions + `WorkspaceEdit` | ❌ | ❌ | ❌ | In `lux-lsp` headless crate only |
@@ -141,6 +142,7 @@ moves all rows above to `~` or `✅`.
 | `.sublime-build` file loading | ✅ | ❌ | ❌ | `lux-config::build_system` tests |
 | Build variables, variants, selectors | ✅ | ❌ | ❌ | `phase-01-build` receipt; `lux-build` crate |
 | Build-error link detection in terminal | ✅ | ❌ | ❌ | Wired into terminal link parser |
+| Interactive Cmd+B → F4 / Shift+F4 error jump | ✅ | ❌ | ❌ | Real macOS window E2E (`scripts/build-f4-e2e.sh`); `build::tests::menu_f4_*` |
 | Task panel with cancel | ✅ | ❌ | ❌ | Wired into terminal task system |
 
 ## Accessibility

@@ -59,8 +59,11 @@ pub(crate) fn render_lsp(
             scale_cx,
             font,
             cursor_x,
-            cursor_y + line_height,
+            cursor_y,
+            line_height,
+            sidebar_width + viewport_width,
             viewport_width,
+            editor_top,
             window_height,
             scale_factor,
         );
@@ -167,45 +170,70 @@ fn render_completion_popup(
     atlas_dirty: &mut bool,
     scale_cx: &mut ScaleContext,
     font: FontRef,
-    anchor_x: f32,
-    anchor_y: f32,
+    cursor_x: f32,
+    cursor_y: f32,
+    line_height: f32,
+    window_right: f32,
     viewport_width: f32,
+    editor_top: f32,
     window_height: f32,
     scale_factor: f32,
 ) {
+    if popup.filtered.is_empty() {
+        popup.rect = [0.0; 4];
+        popup.doc_rect = [0.0; 4];
+        return;
+    }
     let now = std::time::Instant::now();
     let reduced = crate::overlay_motion::reduced_motion();
-    let labels: Vec<&str> = popup.items.iter().map(|item| item.label.as_str()).collect();
-    let details: Vec<Option<&str>> = popup
-        .items
+    let items: Vec<super::overlay_list::OverlayItem<'_>> = popup
+        .filtered
         .iter()
-        .map(|item| item.detail.as_deref().filter(|text| !text.is_empty()))
-        .collect();
-    let items: Vec<super::overlay_list::OverlayItem<'_>> = labels
-        .iter()
-        .zip(popup.items.iter())
-        .zip(details.iter())
-        .map(|((title, item), detail)| super::overlay_list::OverlayItem {
-            title,
-            // The popup has no query of its own to light.
-            hits: Vec::new(),
-            badge: None,
-            detail: *detail,
-            icon: Some(completion_icon(item.kind)),
-            swatches: None,
-            ..Default::default()
+        .filter_map(|entry| {
+            let item = popup.all_items.get(entry.item_index)?;
+            Some(super::overlay_list::OverlayItem {
+                title: item.label.as_str(),
+                hits: entry.hits.clone(),
+                badge: None,
+                detail: item.detail.as_deref().filter(|text| !text.is_empty()),
+                icon: Some(completion_icon(item.kind)),
+                swatches: None,
+                ..Default::default()
+            })
         })
         .collect();
+    if items.is_empty() {
+        return;
+    }
+    let popup_w = (viewport_width * 0.46).clamp(320.0 * scale_factor, 560.0 * scale_factor);
+    let margin = 8.0 * scale_factor;
+    let clamped_x = cursor_x
+        .min((window_right - popup_w - margin).max(margin))
+        .max(margin);
     let cap = (window_height * 0.40).max(36.0 * scale_factor * 4.0);
-    let frame = crate::overlay_list::anchored_frame(
-        anchor_x,
-        anchor_y,
-        (viewport_width * 0.46).clamp(320.0 * scale_factor, 560.0 * scale_factor),
+    let below_y = cursor_y + line_height;
+    let mut frame = crate::overlay_list::anchored_frame(
+        clamped_x,
+        below_y,
+        popup_w,
         cap,
         scale_factor,
         items.len(),
         popup.selected_index,
     );
+    // Flip above the caret line when placing below would clip past the bottom.
+    if frame.top + frame.height > window_height - margin {
+        let above_y = (cursor_y - frame.height).max(editor_top + margin);
+        frame = crate::overlay_list::anchored_frame(
+            clamped_x,
+            above_y,
+            popup_w,
+            cap,
+            scale_factor,
+            items.len(),
+            popup.selected_index,
+        );
+    }
     popup.rect = [frame.left, frame.top, frame.width, frame.height];
     let theme = active_theme();
     super::overlay_list::paint_overlay(
@@ -228,6 +256,107 @@ fn render_completion_popup(
         glyph_instances,
     );
     crate::overlay_motion::note_if_animating(&popup.motion, now);
+
+    if let Some(doc) = popup.selected_documentation() {
+        popup.doc_rect = render_completion_doc_card(
+            &doc,
+            popup.rect,
+            window_right,
+            window_height,
+            scale_factor,
+            quad_instances,
+            glyph_instances,
+            editor_view,
+            atlas,
+            atlas_dirty,
+            scale_cx,
+            font,
+        );
+    } else {
+        popup.doc_rect = [0.0; 4];
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_completion_doc_card(
+    doc: &str,
+    popup_rect: [f32; 4],
+    window_right: f32,
+    window_height: f32,
+    scale_factor: f32,
+    quad_instances: &mut Vec<QuadInstance>,
+    glyph_instances: &mut Vec<GlyphInstance>,
+    editor_view: &mut EditorView,
+    atlas: &mut GlyphAtlas,
+    atlas_dirty: &mut bool,
+    scale_cx: &mut ScaleContext,
+    font: FontRef,
+) -> [f32; 4] {
+    let theme = active_theme();
+    let card_fill = super::panel::card_fill(&theme);
+    let fg = super::panel::label_ink(&theme, card_fill);
+    let mut ui = super::ui_primitives::UiPainter::new(
+        font,
+        editor_view,
+        atlas,
+        atlas_dirty,
+        scale_cx,
+        glyph_instances,
+    );
+    let font_size = 11.5 * scale_factor;
+    let line_h = 16.0 * scale_factor;
+    let pad_x = 10.0 * scale_factor;
+    let pad_y = 8.0 * scale_factor;
+    let gap = 6.0 * scale_factor;
+    let margin = 8.0 * scale_factor;
+
+    let lines: Vec<&str> = doc
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .take(6)
+        .collect();
+    if lines.is_empty() {
+        return [0.0; 4];
+    }
+    let max_line_w = lines
+        .iter()
+        .map(|l| ui.measure(l, font_size))
+        .fold(0.0f32, f32::max);
+    let doc_w = (max_line_w + 2.0 * pad_x).clamp(180.0 * scale_factor, 360.0 * scale_factor);
+    let doc_h = (lines.len() as f32 * line_h + 2.0 * pad_y).min(window_height - 2.0 * margin);
+
+    let right_x = popup_rect[0] + popup_rect[2] + gap;
+    let doc_x = if right_x + doc_w + margin <= window_right {
+        right_x
+    } else if popup_rect[0] - gap - doc_w >= margin {
+        popup_rect[0] - gap - doc_w
+    } else {
+        popup_rect[0]
+    };
+    let doc_y = if doc_x == popup_rect[0] {
+        (popup_rect[1] + popup_rect[3] + gap).min((window_height - doc_h - margin).max(margin))
+    } else {
+        popup_rect[1].min((window_height - doc_h - margin).max(margin))
+    };
+    let rect = [doc_x, doc_y, doc_w, doc_h];
+
+    super::ui_primitives::push_elevated_menu(
+        quad_instances,
+        rect,
+        8.0 * scale_factor,
+        &theme,
+        scale_factor,
+        scale_factor.max(1.0),
+    );
+    let text_w = (doc_w - 2.0 * pad_x).max(0.0);
+    for (idx, line) in lines.iter().enumerate() {
+        let row_y = doc_y + pad_y + idx as f32 * line_h;
+        let start = ui.glyphs.len();
+        ui.draw_in_band(line, font_size, doc_x + pad_x, row_y, line_h, fg);
+        super::clip::clip_glyphs(ui.glyphs, start, [doc_x + pad_x, row_y, text_w, line_h]);
+    }
+    rect
 }
 
 fn completion_icon(kind: Option<CompletionItemKind>) -> super::icons::Icon {

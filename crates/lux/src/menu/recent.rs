@@ -21,6 +21,9 @@ struct RecentFileList {
 struct Recent {
     paths: Vec<PathBuf>,
     loaded: bool,
+    load_requested: bool,
+    pending_clear: bool,
+    pending_notes: Vec<PathBuf>,
     queued: u64,
     written: u64,
 }
@@ -28,6 +31,9 @@ struct Recent {
 static STATE: Mutex<Recent> = Mutex::new(Recent {
     paths: Vec::new(),
     loaded: false,
+    load_requested: false,
+    pending_clear: false,
+    pending_notes: Vec::new(),
     queued: 0,
     written: 0,
 });
@@ -54,13 +60,10 @@ fn store_path() -> PathBuf {
         .join("recent_files.json")
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "reads on first use for Open Recent menu; migrate to async worker (TODO.md Q-02)"
-)]
-fn load_disk() -> Vec<PathBuf> {
-    let path = store_path();
-    let Ok(text) = std::fs::read_to_string(&path) else {
+#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
+fn load_disk(path: &Path) -> Vec<PathBuf> {
+    crate::ui_io::assert_off_ui_thread("menu::recent::load_disk");
+    let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
     serde_json::from_str::<RecentFileList>(&text)
@@ -70,6 +73,7 @@ fn load_disk() -> Vec<PathBuf> {
 
 #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn write_disk(path: &Path, paths: &[PathBuf]) {
+    crate::ui_io::assert_off_ui_thread("menu::recent::write_disk");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -84,12 +88,18 @@ fn write_disk(path: &Path, paths: &[PathBuf]) {
     }
 }
 
-fn ensure_loaded(recent: &mut Recent) {
-    if recent.loaded {
-        return;
+fn apply_note(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    paths.retain(|existing| existing != &path);
+    paths.insert(0, path);
+    paths.truncate(SLOTS);
+}
+
+fn ensure_load_scheduled(recent: &mut Recent) -> bool {
+    if recent.loaded || recent.load_requested {
+        return false;
     }
-    recent.paths = load_disk();
-    recent.loaded = true;
+    recent.load_requested = true;
+    true
 }
 
 fn ensure_writer() {
@@ -99,20 +109,41 @@ fn ensure_writer() {
             .name("lux-recent".into())
             .spawn(|| {
                 loop {
-                    let (paths, generation, file) = {
+                    let (need_load, need_write, paths, generation, file) = {
                         let mut recent = lock();
-                        while recent.written == recent.queued {
+                        while !recent.load_requested && recent.written == recent.queued {
                             recent = WAKE
                                 .wait(recent)
                                 .unwrap_or_else(|poison| poison.into_inner());
                         }
-                        (recent.paths.clone(), recent.queued, store_path())
+                        let file = store_path();
+                        if recent.load_requested {
+                            (true, false, Vec::new(), 0, file)
+                        } else {
+                            (false, true, recent.paths.clone(), recent.queued, file)
+                        }
                     };
-                    write_disk(&file, &paths);
-                    let mut recent = lock();
-                    if recent.queued == generation {
-                        recent.written = generation;
+                    if need_load {
+                        let mut disk = load_disk(&file);
+                        let mut recent = lock();
+                        if recent.pending_clear {
+                            disk.clear();
+                        }
+                        for p in recent.pending_notes.drain(..) {
+                            apply_note(&mut disk, p);
+                        }
+                        recent.pending_clear = false;
+                        recent.paths = disk;
+                        recent.loaded = true;
+                        recent.load_requested = false;
                         DONE.notify_all();
+                    } else if need_write {
+                        write_disk(&file, &paths);
+                        let mut recent = lock();
+                        if recent.queued == generation {
+                            recent.written = generation;
+                            DONE.notify_all();
+                        }
                     }
                 }
             });
@@ -150,10 +181,12 @@ pub(crate) fn note(path: Option<&Path>) {
     ensure_writer();
     {
         let mut recent = lock();
-        ensure_loaded(&mut recent);
-        recent.paths.retain(|existing| existing != path);
-        recent.paths.insert(0, path.to_path_buf());
-        recent.paths.truncate(SLOTS);
+        ensure_load_scheduled(&mut recent);
+        if recent.loaded {
+            apply_note(&mut recent.paths, path.to_path_buf());
+        } else {
+            recent.pending_notes.push(path.to_path_buf());
+        }
         recent.queued += 1;
     }
     WAKE.notify_one();
@@ -167,8 +200,13 @@ pub(crate) fn clear() {
     ensure_writer();
     {
         let mut recent = lock();
-        ensure_loaded(&mut recent);
-        recent.paths.clear();
+        ensure_load_scheduled(&mut recent);
+        if recent.loaded {
+            recent.paths.clear();
+        } else {
+            recent.pending_clear = true;
+            recent.pending_notes.clear();
+        }
         recent.queued += 1;
     }
     WAKE.notify_one();
@@ -177,7 +215,12 @@ pub(crate) fn clear() {
 
 pub(crate) fn entries() -> Vec<PathBuf> {
     let mut recent = lock();
-    ensure_loaded(&mut recent);
+    if ensure_load_scheduled(&mut recent) {
+        drop(recent);
+        ensure_writer();
+        WAKE.notify_one();
+        return lock().paths.clone();
+    }
     recent.paths.clone()
 }
 
@@ -217,7 +260,7 @@ pub(crate) fn label(path: &Path, all: &[PathBuf]) -> String {
 pub(crate) fn sync() {
     let mut recent = lock();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while recent.written != recent.queued {
+    while recent.load_requested || recent.written != recent.queued {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             panic!("recent file was not written");
@@ -226,7 +269,7 @@ pub(crate) fn sync() {
             .wait_timeout(recent, remaining)
             .unwrap_or_else(|poison| poison.into_inner());
         recent = next;
-        if timeout.timed_out() && recent.written != recent.queued {
+        if timeout.timed_out() && (recent.load_requested || recent.written != recent.queued) {
             panic!("recent file was not written");
         }
     }
@@ -260,6 +303,9 @@ pub(crate) fn begin_test(path: &Path) -> TestGuard {
     {
         let mut recent = lock();
         recent.loaded = false;
+        recent.load_requested = false;
+        recent.pending_clear = false;
+        recent.pending_notes.clear();
         recent.paths.clear();
     }
     guard
@@ -285,8 +331,11 @@ mod tests {
         {
             let mut recent = lock();
             recent.loaded = false;
+            recent.load_requested = false;
             recent.paths.clear();
         }
+        let _ = entries();
+        sync();
         assert_eq!(entries(), vec![older.clone(), newer.clone()]);
 
         for index in 0..12 {
