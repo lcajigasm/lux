@@ -63,7 +63,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Command palette (fuzzy, all commands) | ✅ | ❌ | ❌ | `phase-03-paleta-comandos` receipt |
 | Modal isolation: one overlay at a time, field editing (Space/Delete/←/→/⌘←/⌘→) and clicks never reach the editor underneath, context menus stay inside the window | ✅ | ❌ | ❌ | `crates/lux/src/modal/ui_regression_tests.rs` |
 | Search/replace bar (docked, live matches) | ✅ | ❌ | ❌ | `phase-03-barra-busqueda-reemplazo` receipt |
-| Tabs + interactive status bar | ✅ | ❌ | ❌ | `phase-03-pestanas-barra-estado` receipt |
+| Tabs + interactive status bar (transient preview tabs for Goto Anything, sidebar, Find Results, LSP references) | ✅ | ❌ | ❌ | `phase-03-pestanas-barra-estado`; `v01_preview_tests` |
 | Minimap (word-stroke, viewport, click-to-scroll) | ✅ | ❌ | ❌ | `phase-03-minimapa` receipt |
 | Full keyboard navigation (F6 ring) | ✅ | ❌ | ❌ | Chrome F6/Escape wired |
 
@@ -74,7 +74,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Multi-root workspaces (`.lux-project`) | ✅ | ❌ | ❌ | Workspace tests in `lux` crate |
 | File tree explorer (lazy load, inline ops) | ✅ | ❌ | ❌ | `lux-ui::file_tree` tests |
 | Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | Platform-specific FS watcher backends |
-| Find in files (ripgrep, streaming; Find Results header with root/case; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `find_in_files_tests`; `sidebar::follow`; `render/text/find_decor` |
+| Find in files (ripgrep, frame-budgeted streaming; match columns, whole word, context lines, result cap, unsaved buffers, non-UTF-8 reporting; Find Results header with root/flags; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `lux-search` tests; `find_in_files_tests`; `find_in_files_v06_tests`; `sidebar::follow`; `render/text/find_decor` |
 | Replace in project (preview, diff, confirm) | ✅ | ❌ | ❌ | Project-wide replace UI flow |
 | Sessions & crash recovery | ✅ | ❌ | ❌ | `phase-01` session restore; off-UI-thread async |
 | Huge/binary file handling | ~ | ❌ | ❌ | Detect works; enforcement deferred |

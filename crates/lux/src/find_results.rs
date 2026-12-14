@@ -21,9 +21,10 @@ pub(crate) struct FindResultsNav {
     pub(crate) highlight: Option<(String, Option<regex::Regex>)>,
 }
 
-/// The `N matches across M files (K files searched)` line.
+/// The `N matches across M files (K files searched)` (or capped) summary line.
 pub(crate) fn is_summary(trimmed: &str) -> bool {
-    trimmed.contains(" across ") && trimmed.ends_with(" searched)")
+    trimmed.contains(" across ")
+        && (trimmed.ends_with(" searched)") || trimmed.contains(" searched, capped at "))
 }
 
 /// Folder relative result paths are read against: the absolute root the
@@ -54,15 +55,26 @@ pub(crate) fn format_find_results(
     searched: usize,
 ) -> String {
     use crate::find_stream::{push_match, summary};
-    let mut out = header::header(query, root, true);
+    let mut out = header::header(query, root, true, false);
     let mut last_path: Option<PathBuf> = None;
+    let mut last_line: Option<u64> = None;
     let mut files = 0;
+    let has_context = matches
+        .iter()
+        .any(|m| !m.before_context.is_empty() || !m.after_context.is_empty());
     for m in matches {
-        if push_match(&mut out, &mut last_path, root, m) {
+        if push_match(
+            &mut out,
+            &mut last_path,
+            &mut last_line,
+            root,
+            has_context,
+            m,
+        ) {
             files += 1;
         }
     }
-    out.push_str(&summary(matches.len(), files, searched));
+    out.push_str(&summary(matches.len(), files, searched, false, &[], root));
     out
 }
 
@@ -120,11 +132,60 @@ pub(crate) fn open_find_results_tab(app: &mut crate::app::App, content: &str) {
     }
 }
 
-/// Shows `matched` in an editor tab. An already open file is switched to
-/// at once; any other file goes through the document worker's open queue
-/// (no disk access here), and the CLI location gate places the cursor on
-/// the matched line once the worker has loaded it. Without a platform
-/// context there is no worker to open it, so nothing happens.
+/// Finds an open tab matching `path`, including untitled buffers matched by title.
+fn find_open_tab(app: &crate::app::App, path: &Path) -> Option<lux_ui::tabs::TabId> {
+    if let Some(tab_id) = app
+        .documents
+        .entries
+        .iter()
+        .find(|e| e.path.as_deref() == Some(path))
+        .map(|e| e.tab_id)
+    {
+        return Some(tab_id);
+    }
+    let name = path.to_str()?;
+    app.documents
+        .entries
+        .iter()
+        .find(|e| {
+            e.path.is_none()
+                && app
+                    .documents
+                    .tabs
+                    .tabs()
+                    .iter()
+                    .any(|t| t.id == e.tab_id && t.title == name)
+        })
+        .map(|e| e.tab_id)
+}
+
+/// Shows `matched` in a transient preview tab (V-01), recording the previous
+/// tab, carets, and scroll so Escape restores them.
+pub(crate) fn preview_match_in_editor(app: &mut crate::app::App, matched: &SearchMatch) {
+    let col = (matched.column > 0).then_some(matched.column as u32);
+    if let Some(tab_id) = find_open_tab(app, &matched.path)
+        && app
+            .documents
+            .entries
+            .iter()
+            .find(|e| e.tab_id == tab_id)
+            .is_some_and(|e| e.path.is_none())
+    {
+        app.switch_to_tab(tab_id);
+        crate::goto::jump_to_line_and_col(app, matched.line_number as u32, col);
+        return;
+    }
+    crate::goto::preview::preview_file(
+        app,
+        matched.path.clone(),
+        Some(matched.line_number as u32),
+        col,
+    );
+}
+
+/// Shows `matched` in a permanent editor tab. If the file is already the
+/// transient preview tab, it is promoted; if already open, it is switched to
+/// at once; any other file goes through the document worker's open queue.
 pub(crate) fn open_match_in_editor(
     app: &mut crate::app::App,
     ctx: Option<&dyn PlatformContext>,
@@ -132,19 +193,20 @@ pub(crate) fn open_match_in_editor(
 ) {
     let path = matched.path.clone();
     let line_num = matched.line_number as u32;
+    let col = (matched.column > 0).then_some(matched.column as u32);
 
-    let existing_tab = app
-        .documents
-        .entries
-        .iter()
-        .find(|e| e.path.as_ref() == Some(&path))
-        .map(|e| e.tab_id);
+    if crate::goto::preview::promote_if_path(app, &path) {
+        crate::goto::jump_to_line_and_col(app, line_num, col);
+        return;
+    }
 
-    if let Some(tab_id) = existing_tab {
+    crate::goto::preview::clear_origin(app);
+
+    if let Some(tab_id) = find_open_tab(app, &path) {
         app.switch_to_tab(tab_id);
-        crate::goto::jump_to_line(app, line_num);
+        crate::goto::jump_to_line_and_col(app, line_num, col);
     } else if let Some(ctx) = ctx {
-        crate::document::open_queue::open_at(app, Some(ctx), path, Some(line_num), None);
+        crate::document::open_queue::open_at(app, Some(ctx), path, Some(line_num), col);
     }
 }
 
@@ -174,7 +236,10 @@ pub(crate) fn open_find_result_at_line(
                     &SearchMatch {
                         path,
                         line_number: line_num as u64,
+                        column: 0,
                         line: String::new(),
+                        before_context: Vec::new(),
+                        after_context: Vec::new(),
                     },
                 );
                 return true;
@@ -182,7 +247,11 @@ pub(crate) fn open_find_result_at_line(
         }
     }
 
-    if trimmed.ends_with(':') && !trimmed.starts_with("Searching ") && !is_summary(trimmed) {
+    if trimmed.ends_with(':')
+        && !trimmed.starts_with("Searching ")
+        && !trimmed.starts_with("Skipped ")
+        && !is_summary(trimmed)
+    {
         let path = header_path(&root, trimmed);
         open_match_in_editor(
             app,
@@ -190,7 +259,10 @@ pub(crate) fn open_find_result_at_line(
             &SearchMatch {
                 path,
                 line_number: 1,
+                column: 0,
                 line: String::new(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
             },
         );
         return true;
@@ -210,7 +282,12 @@ pub(crate) fn parse_matches_from_buffer(
     for i in 0..lines_count {
         let line = buffer.line_content(i).unwrap_or_default();
         let trimmed = line.trim();
-        if trimmed.starts_with("Searching ") || is_summary(trimmed) || trimmed.is_empty() {
+        if trimmed.starts_with("Searching ")
+            || trimmed.starts_with("Skipped ")
+            || trimmed == "...."
+            || is_summary(trimmed)
+            || trimmed.is_empty()
+        {
             continue;
         }
         if trimmed.ends_with(':') && !line.starts_with(' ') {
@@ -224,7 +301,10 @@ pub(crate) fn parse_matches_from_buffer(
             matches.push(SearchMatch {
                 path: path.clone(),
                 line_number,
+                column: 0,
                 line: rest.trim_start().to_string(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
             });
         }
     }
@@ -248,7 +328,8 @@ pub(crate) fn next_result(app: &mut crate::app::App, ctx: Option<&dyn PlatformCo
     };
     app.ui.find_results_nav.active_index = Some(next_idx);
     let matched = app.ui.find_results_nav.matches[next_idx].clone();
-    open_match_in_editor(app, ctx, &matched);
+    preview_match_in_editor(app, &matched);
+    let _ = ctx;
     crate::accessibility::announce(
         app,
         format!(
@@ -277,7 +358,8 @@ pub(crate) fn prev_result(app: &mut crate::app::App, ctx: Option<&dyn PlatformCo
     };
     app.ui.find_results_nav.active_index = Some(prev_idx);
     let matched = app.ui.find_results_nav.matches[prev_idx].clone();
-    open_match_in_editor(app, ctx, &matched);
+    preview_match_in_editor(app, &matched);
+    let _ = ctx;
     crate::accessibility::announce(
         app,
         format!(
