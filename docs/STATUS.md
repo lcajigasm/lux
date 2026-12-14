@@ -112,7 +112,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Server lifecycle management | ✅ | ❌ | ❌ | `crates/lux-lsp` session/runtime tests |
 | Document sync (full text) | ~ | ❌ | ❌ | `lux-lsp` sync; ranges: TODO pending |
 | Diagnostics panel (squiggles, problems dock) | ✅ | ❌ | ❌ | Verified with rust-analyzer, clangd, gopls |
-| Autocomplete (Ctrl+Space; no prefix replace) | ~ | ❌ | ❌ | Basic completion; prefix replace not yet |
+| Autocomplete (LSP + offline buffer-word fallback, live fuzzy filter, lazy doc resolve, Replace/Insert modes, undo-safe prefix replace) | ✅ | ❌ | ❌ | `crates/lux/src/lsp/completion_tests.rs`; `lux-lsp::completion` tests |
 | Navigation (def, refs, symbol; first result only) | ~ | ❌ | ❌ | `lux-lsp::navigation` tests |
 | Hover / signature / inlay hints | ~ | ❌ | ❌ | Hover only (in-app); signature+inlay: headless |
 | Code actions + `WorkspaceEdit` | ❌ | ❌ | ❌ | In `lux-lsp` headless crate only |

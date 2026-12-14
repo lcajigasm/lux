@@ -284,12 +284,15 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 - Keep regression tests; expand Q-04 CI.
 
 ### L-02 — Completion that feels native
-- Priority: P0 · State: `IN_PROGRESS`
-- Left: reliably populate/render/filter/scroll the popup; resolve docs;
-  merge buffer-word fallback when no server; trigger-character polish;
-  Replace vs Insert modes (Sublime LSP parity).
-- Acceptance: `std::col` → `collections` within one frame of reply;
-  accepting replaces the prefix; works offline via buffer words.
+- Priority: P0 · State: `DONE`
+- Done: live fuzzy-filtered completion popup (`lux-search::fuzzy::rank_by` with
+  match highlights and viewport clamping/flipping); lazy `completionItem/resolve`
+  documentation card off the UI thread; offline buffer-word fallback wired with
+  case preservation and zero `dead_code` expects (closes AF-03); server
+  `triggerCharacters` support; Replace vs Insert modes (`editor.completionMode` +
+  `Shift+Tab`/`Shift+Enter` + `InsertReplaceEdit`); atomic undo-safe acceptance
+  including `textEdit`, `additionalTextEdits`, and snippet expansion.
+- Evidence: `crates/lux/src/lsp/completion_tests.rs`, `crates/lux-lsp/src/completion.rs`.
 
 ### L-03 — References, rename, code actions, signature help
 - Priority: P0 · State: `OPEN`
