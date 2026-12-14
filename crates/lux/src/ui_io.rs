@@ -26,7 +26,8 @@ thread_local! {
 }
 
 /// Marks the current scope as executing on the UI thread in debug/test builds.
-#[cfg(debug_assertions)]
+/// Release builds keep a no-op guard so `--release` tests compile and call sites
+/// stay uniform (CLAUDE.md rule 6 still enforced via `assert_off_ui_thread` in debug).
 pub(crate) struct UiThreadGuard;
 
 #[cfg(debug_assertions)]
@@ -38,8 +39,8 @@ impl Drop for UiThreadGuard {
 
 /// Enters a UI-thread scope in debug/test builds so worker-only FS helpers
 /// panic immediately if accidentally invoked on the UI thread.
-#[cfg(debug_assertions)]
 pub(crate) fn enter_ui_thread() -> UiThreadGuard {
+    #[cfg(debug_assertions)]
     ON_UI_THREAD.with(|depth| depth.set(depth.get() + 1));
     UiThreadGuard
 }

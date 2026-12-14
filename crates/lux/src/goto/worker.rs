@@ -309,6 +309,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic(expected = "blocking filesystem I/O")]
     fn ui_thread_guard_panics_on_worker_only_fs_call() {
         let _ui = crate::ui_io::enter_ui_thread();
