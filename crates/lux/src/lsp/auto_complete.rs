@@ -1,183 +1,268 @@
-//! Auto-completion infrastructure for LSP completions (L-02).
+//! Auto-completion state, trigger detection, and offline buffer-word fallback (L-02).
 //!
-//! Handles:
-//! - Debounced auto-trigger on identifier character typing
-//! - Prefix replacement via `textEdit.range` on accept
-//! - Snippet expansion via `lux_core::snippets` when `insertTextFormat=Snippet`
-//! - Buffer-word completion fallback when no LSP server is present
-//!
-//! This module tracks state (prefix, debounce timing) but does NOT fire
-//! requests directly — the caller (`app.rs`) uses the state to decide
-//! whether to call `request_completion`.
+//! Tracks completion request generation (for staleness rejection), pending
+//! request status, and Replace vs Insert mode (Sublime LSP parity). Prefix and
+//! word bounds are always derived directly from the live buffer so cursor
+//! motion, undo, and edits can never leave completion offsets out of sync.
 
-use std::time::Instant;
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use lux_lsp::async_lsp::lsp_types::{CompletionItem, CompletionItemKind, InsertTextFormat};
+use lux_core::buffer::Buffer;
+use lux_lsp::ServerSession;
+use lux_lsp::async_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
-use crate::app::App;
+/// Minimum identifier characters required to auto-trigger completion.
+pub(crate) const AUTO_MIN_CHARS: usize = 1;
 
-/// How many characters the user must type before we consider auto-triggering.
-const AUTO_MIN_CHARS: usize = 1;
+/// Maximum number of buffer-word candidates returned for offline fallback.
+const MAX_BUFFER_WORDS: usize = 50;
 
-/// --- State tracked across key presses ---
+/// How accepting a completion handles text immediately after the cursor
+/// (Sublime LSP / VS Code `InsertReplaceEdit` parity).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum CompletionMode {
+    /// Replace the full identifier under the cursor (Sublime LSP default).
+    #[default]
+    Replace,
+    /// Replace only the prefix before the cursor, preserving any trailing suffix.
+    Insert,
+}
 
+impl CompletionMode {
+    pub(crate) fn from_setting(value: &str) -> Self {
+        match value {
+            "insert" => Self::Insert,
+            _ => Self::Replace,
+        }
+    }
+
+    pub(crate) fn toggle(self) -> Self {
+        match self {
+            Self::Replace => Self::Insert,
+            Self::Insert => Self::Replace,
+        }
+    }
+}
+
+/// Completion request tracking across keystrokes.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct AutoCompleteState {
-    /// The text the user typed before the cursor (the "prefix").
-    prefix: String,
-    /// The byte offset where the prefix starts in the buffer.
-    prefix_start: usize,
-    /// When the last character was typed (for debounce).
-    last_char_at: Option<Instant>,
-    /// Whether a completion request has been scheduled and is pending.
-    /// Once true, subsequent characters are ignored until the popup
-    /// appears or the request completes.
+    generation: u64,
     pub(crate) request_pending: bool,
-    /// The trigger character that started this prefix (e.g. "." or "(").
-    trigger_char: Option<char>,
+    pending_anchor: Option<usize>,
+    mode: CompletionMode,
 }
 
 impl AutoCompleteState {
-    /// Called when the user types a character in the editor (while no
-    /// popup is showing and no other modal owns the key).
-    ///
-    /// Returns `Some(prefix)` when the caller should fire a completion request
-    /// for the given prefix. The character is suppressed in that case.
-    /// Returns `None` when the character should be inserted normally.
-    pub(crate) fn on_char_typed(&mut self, head_char: usize, text: &str) -> Option<String> {
-        let ch = text.chars().next()?;
-
-        // Track non-identifier characters as trigger characters.
-        let is_identifier = ch.is_alphanumeric() || ch == '_';
-        if !is_identifier && !self.prefix.is_empty() {
-            self.trigger_char = Some(ch);
-        }
-
-        self.prefix.push(ch);
-
-        let char_count = self.prefix.chars().count();
-        self.prefix_start = head_char.saturating_sub(char_count);
-        self.last_char_at = Some(Instant::now());
-
-        // Once we have enough characters, fire a completion request.
-        if self.prefix.len() >= AUTO_MIN_CHARS {
-            self.request_pending = true;
-            return Some(self.prefix.clone());
-        }
-
-        None
+    /// Bumps and returns the monotonic request generation. Any earlier in-flight
+    /// completion or resolve reply carrying a smaller generation is discarded.
+    pub(crate) fn next_generation(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
     }
 
-    /// Called when the completion popup is dismissed (Escape, navigation, etc.).
-    pub(crate) fn on_cancel(&mut self) {
-        self.prefix.clear();
-        self.last_char_at = None;
+    pub(crate) fn mark_pending(&mut self, anchor_char: usize) {
+        self.request_pending = true;
+        self.pending_anchor = Some(anchor_char);
+    }
+
+    pub(crate) fn is_pending_for(&self, anchor_char: usize) -> bool {
+        self.request_pending && self.pending_anchor == Some(anchor_char)
+    }
+
+    pub(crate) fn finish_request(&mut self, generation: u64) -> bool {
+        if generation != self.generation {
+            return false;
+        }
         self.request_pending = false;
-        self.trigger_char = None;
+        self.pending_anchor = None;
+        true
     }
 
-    /// Called on accept (Tab or Enter while popup is showing).
-    /// Returns the text to insert and the insert text format.
-    pub(crate) fn on_accept(&self, item: &CompletionItem) -> (String, InsertTextFormat) {
-        // Prefer textEdit for precise prefix replacement.
-        if let Some(edit) = &item.text_edit {
-            let text = match edit {
-                lux_lsp::async_lsp::lsp_types::CompletionTextEdit::Edit(t) => t.new_text.clone(),
-                lux_lsp::async_lsp::lsp_types::CompletionTextEdit::InsertAndReplace(ire) => {
-                    ire.new_text.clone()
-                }
-            };
-            return (
-                text,
-                item.insert_text_format
-                    .unwrap_or(lux_lsp::async_lsp::lsp_types::InsertTextFormat::PLAIN_TEXT),
-            );
-        }
-        // Fall back to insertText or label.
-        let text = item
-            .insert_text
-            .clone()
-            .unwrap_or_else(|| item.label.clone());
-        (
-            text,
-            item.insert_text_format
-                .unwrap_or(lux_lsp::async_lsp::lsp_types::InsertTextFormat::PLAIN_TEXT),
-        )
+    /// Cancels any active/pending completion session so late replies are ignored.
+    pub(crate) fn on_cancel(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.request_pending = false;
+        self.pending_anchor = None;
     }
 
-    /// Returns true if the state has enough characters to justify a request.
-    #[expect(dead_code, reason = "L-02 scope: prefix detection")]
-    pub(crate) fn has_prefix(&self) -> bool {
-        self.prefix.len() >= AUTO_MIN_CHARS
+    pub(crate) fn mode(&self) -> CompletionMode {
+        self.mode
     }
 
-    /// Whether a completion request is scheduled but not yet delivered.
-    pub(crate) fn request_pending(&self) -> bool {
-        self.request_pending
-    }
-
-    /// Returns the current prefix text.
-    pub(crate) fn prefix(&self) -> &str {
-        &self.prefix
-    }
-
-    /// Mutable access to prefix (used by the popup to update filter).
-    pub(crate) fn prefix_mut(&mut self) -> &mut String {
-        &mut self.prefix
-    }
-
-    /// Returns the position where the prefix starts.
-    pub(crate) fn prefix_start(&self) -> usize {
-        self.prefix_start
-    }
-
-    /// Returns the text that should be sent as the LSP position (prefix).
-    #[expect(dead_code, reason = "L-02 scope: position query helper")]
-    pub(crate) fn position_text(&self) -> String {
-        self.prefix.clone()
-    }
-
-    /// Returns the byte offset where the prefix starts in the buffer.
-    #[expect(dead_code, reason = "L-02 scope: position query helper")]
-    pub(crate) fn position_byte(&self) -> usize {
-        self.prefix_start
+    pub(crate) fn set_mode(&mut self, mode: CompletionMode) {
+        self.mode = mode;
     }
 }
 
-/// --- Buffer-word completion (fallback when no LSP) ---
+/// Returns true for characters that belong to an identifier token.
+pub(crate) fn is_identifier_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// Returns true if `ch` is advertised as a completion trigger character by
+/// `session`'s `completionProvider` capabilities.
+pub(crate) fn is_trigger_char(session: Option<&Arc<ServerSession>>, ch: char) -> bool {
+    let Some(session) = session else {
+        return false;
+    };
+    let state = session.watch();
+    let borrowed = state.borrow();
+    let Some(triggers) = borrowed
+        .capabilities
+        .as_ref()
+        .and_then(|c| c.completion_provider.as_ref())
+        .and_then(|cp| cp.trigger_characters.as_ref())
+    else {
+        return false;
+    };
+    let mut buf = [0u8; 4];
+    let needle = ch.encode_utf8(&mut buf);
+    triggers.iter().any(|t| t == needle)
+}
+
+/// Scans backward from `cursor_char` over identifier characters, returning
+/// `(prefix_start_char, prefix_text)`.
+pub(crate) fn word_prefix_at(buffer: &Buffer, cursor_char: usize) -> (usize, String) {
+    let rope = buffer.rope();
+    let cursor = cursor_char.min(rope.len_chars());
+    let mut start = cursor;
+    while start > 0 && is_identifier_char(rope.char(start - 1)) {
+        start -= 1;
+    }
+    let prefix = if start < cursor {
+        rope.slice(start..cursor).to_string()
+    } else {
+        String::new()
+    };
+    (start, prefix)
+}
+
+/// Returns `(word_start_char, word_end_char)` for the identifier surrounding
+/// `cursor_char` (scanning both backward and forward).
+pub(crate) fn word_bounds_at(buffer: &Buffer, cursor_char: usize) -> (usize, usize) {
+    let rope = buffer.rope();
+    let len = rope.len_chars();
+    let cursor = cursor_char.min(len);
+    let mut start = cursor;
+    while start > 0 && is_identifier_char(rope.char(start - 1)) {
+        start -= 1;
+    }
+    let mut end = cursor;
+    while end < len && is_identifier_char(rope.char(end)) {
+        end += 1;
+    }
+    (start, end)
+}
+
+/// Generates offline completions from unique identifier words in `buffer`.
 ///
-/// Generates a list of completions from words in the current buffer.
-/// This is Sublime's `auto_complete` fallback: list nearby words when
-/// no language server is available.
-#[expect(dead_code, reason = "L-02 scope: buffer-word completion fallback")]
-pub(crate) fn buffer_word_completion(app: &App, prefix: &str) -> Vec<CompletionItem> {
-    let text = app.buffer.text();
-    let prefix_lower = prefix.to_lowercase();
+/// Preserves original casing, excludes the incomplete token currently being
+/// typed at `cursor_char` (unless that exact word also appears elsewhere in the
+/// buffer), and ranks matches by proximity to the cursor.
+pub(crate) fn buffer_word_completion(
+    buffer: &Buffer,
+    cursor_char: usize,
+    prefix: &str,
+) -> Vec<CompletionItem> {
+    if buffer.is_huge_file_mode() {
+        return Vec::new();
+    }
+    let (active_start, active_end) = word_bounds_at(buffer, cursor_char);
+    let rope = buffer.rope();
+    let mut words: HashMap<String, usize> = HashMap::new();
 
-    // Extract words from the buffer (split on non-alphanumeric).
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut token_start = 0usize;
+    let mut char_idx = 0usize;
 
-    for word in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
-        let w = word.to_lowercase();
-        if !w.is_empty() && !seen.contains(&w) {
-            seen.insert(w.clone());
-            words.push(w);
+    for chunk in rope.chunks() {
+        for ch in chunk.chars() {
+            if is_identifier_char(ch) {
+                if current.is_empty() {
+                    token_start = char_idx;
+                }
+                current.push(ch);
+            } else if !current.is_empty() {
+                record_buffer_word(
+                    &mut words,
+                    &current,
+                    token_start,
+                    char_idx,
+                    active_start,
+                    active_end,
+                    cursor_char,
+                );
+                current.clear();
+            }
+            char_idx += 1;
         }
     }
+    if !current.is_empty() {
+        record_buffer_word(
+            &mut words,
+            &current,
+            token_start,
+            char_idx,
+            active_start,
+            active_end,
+            cursor_char,
+        );
+    }
 
-    // Filter to words matching the prefix.
-    words.retain(|w| w.starts_with(&prefix_lower) && w != prefix);
-    words.sort();
-    words.truncate(50);
-
-    words
+    let mut candidates: Vec<(String, usize)> = words
         .into_iter()
-        .map(|word| CompletionItem {
-            label: word.clone(),
+        .filter(|(word, _)| word != prefix)
+        .collect();
+
+    if prefix.is_empty() {
+        candidates.sort_by(|(wa, da), (wb, db)| da.cmp(db).then_with(|| wa.cmp(wb)));
+        candidates.truncate(MAX_BUFFER_WORDS);
+    } else {
+        let ranked =
+            lux_search::fuzzy::rank_by(prefix, candidates.iter(), |(word, _)| word.as_str());
+        candidates = ranked
+            .into_iter()
+            .take(MAX_BUFFER_WORDS)
+            .map(|r| r.item.clone())
+            .collect();
+    }
+
+    candidates
+        .into_iter()
+        .map(|(word, _)| CompletionItem {
+            label: word,
             kind: Some(CompletionItemKind::TEXT),
-            detail: Some("word from buffer".to_string()),
+            detail: Some("word".to_string()),
             ..Default::default()
         })
         .collect()
+}
+
+fn record_buffer_word(
+    words: &mut HashMap<String, usize>,
+    word: &str,
+    start: usize,
+    end: usize,
+    active_start: usize,
+    active_end: usize,
+    cursor_char: usize,
+) {
+    // Skip the single incomplete token currently under the cursor.
+    if start == active_start && end == active_end {
+        return;
+    }
+    if word.len() < 2 {
+        return;
+    }
+    let dist = start.abs_diff(cursor_char);
+    words
+        .entry(word.to_string())
+        .and_modify(|best| {
+            if dist < *best {
+                *best = dist;
+            }
+        })
+        .or_insert(dist);
 }
