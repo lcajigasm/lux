@@ -278,12 +278,18 @@ fn find_results_f4_previews_in_one_transient_tab_and_escape_restores_origin() {
         SearchMatch {
             path: first.clone(),
             line_number: 2,
+            column: 5,
             line: "let target = 1;\n".into(),
+            before_context: Vec::new(),
+            after_context: Vec::new(),
         },
         SearchMatch {
             path: second.clone(),
             line_number: 3,
+            column: 5,
             line: "let target = 2;\n".into(),
+            before_context: Vec::new(),
+            after_context: Vec::new(),
         },
     ];
 

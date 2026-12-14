@@ -73,7 +73,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Multi-root workspaces (`.lux-project`) | ✅ | ❌ | ❌ | Workspace tests in `lux` crate |
 | File tree explorer (lazy load, inline ops) | ✅ | ❌ | ❌ | `lux-ui::file_tree` tests |
 | Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | Platform-specific FS watcher backends |
-| Find in files (ripgrep, streaming; Find Results header with root/case; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `find_in_files_tests`; `sidebar::follow`; `render/text/find_decor` |
+| Find in files (ripgrep, frame-budgeted streaming; match columns, whole word, context lines, result cap, unsaved buffers, non-UTF-8 reporting; Find Results header with root/flags; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `lux-search` tests; `find_in_files_tests`; `find_in_files_v06_tests`; `sidebar::follow`; `render/text/find_decor` |
 | Replace in project (preview, diff, confirm) | ✅ | ❌ | ❌ | Project-wide replace UI flow |
 | Sessions & crash recovery | ✅ | ❌ | ❌ | `phase-01` session restore; off-UI-thread async |
 | Huge/binary file handling | ~ | ❌ | ❌ | Detect works; enforcement deferred |

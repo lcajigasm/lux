@@ -48,7 +48,11 @@ pub(crate) fn decorate(line: &str, query: Option<&Regex>) -> LineDecor {
     if trimmed.is_empty() {
         return LineDecor::default();
     }
-    if trimmed.starts_with("Searching ") || super::is_summary(trimmed) {
+    if trimmed.starts_with("Searching ")
+        || trimmed.starts_with("Skipped ")
+        || trimmed == "...."
+        || super::is_summary(trimmed)
+    {
         return LineDecor {
             runs: vec![(0..line.len(), Role::Meta)],
             hits: Vec::new(),
@@ -70,6 +74,12 @@ pub(crate) fn decorate(line: &str, query: Option<&Regex>) -> LineDecor {
                 (colon + 1..line.len(), Role::Text),
             ],
             hits,
+        };
+    }
+    if let Some(end) = context_gutter(line) {
+        return LineDecor {
+            runs: vec![(0..end, Role::Number), (end..line.len(), Role::Meta)],
+            hits: Vec::new(),
         };
     }
     if trimmed.ends_with(':') {
@@ -94,17 +104,37 @@ fn number_gutter(line: &str) -> Option<usize> {
     (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(colon)
 }
 
+/// Byte index after an indented context line number (`  12  …`).
+fn context_gutter(line: &str) -> Option<usize> {
+    if !line.starts_with(' ') {
+        return None;
+    }
+    let trimmed = line.trim_start();
+    let ws = line.len() - trimmed.len();
+    let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let after = ws + digits;
+    line[after..].starts_with("  ").then_some(after + 1)
+}
+
 /// Matcher for the hits of the results whose first line is `first_line`,
-/// with the case setting the header records. Compiled once per header and
-/// kept.
+/// with the case and whole-word settings the header records.
 pub(crate) fn matcher(nav: &mut FindResultsNav, first_line: &str) -> Option<Regex> {
     if nav.highlight.as_ref().map(|(key, _)| key.as_str()) != Some(first_line) {
-        let regex = super::header::query(first_line).and_then(|(query, case_insensitive)| {
-            regex::RegexBuilder::new(query)
-                .case_insensitive(case_insensitive)
-                .build()
-                .ok()
-        });
+        let regex =
+            super::header::query(first_line).and_then(|(query, case_insensitive, whole_word)| {
+                let effective = if whole_word {
+                    format!(r"\b(?:{query})\b")
+                } else {
+                    query.to_string()
+                };
+                regex::RegexBuilder::new(&effective)
+                    .case_insensitive(case_insensitive)
+                    .build()
+                    .ok()
+            });
         nav.highlight = Some((first_line.to_string(), regex));
     }
     nav.highlight.as_ref().and_then(|(_, regex)| regex.clone())

@@ -467,3 +467,6 @@ fn the_root_without_a_folder_is_absolute() {
     let root = crate::project_search::workspace_root(&app);
     assert!(root.is_absolute(), "{}", root.display());
 }
+
+#[path = "find_in_files_v06_tests.rs"]
+mod v06_tests;

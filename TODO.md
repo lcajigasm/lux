@@ -392,9 +392,11 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
   buffers; lower indexer priority.
 
 ### V-06 — Find in Files completeness
-- Priority: P1 · State: `IN_PROGRESS`
-- Match columns, whole word, context lines, result cap, unsaved buffers,
-  report non-UTF-8 instead of silent skip; frame budget on 5k files.
+- Priority: P1 · State: `DONE`
+- Done: match columns, whole-word matching, context lines with hunk
+  separators, result cap, search across unsaved/untitled buffers,
+  non-UTF-8 file reporting in Find Results footer, and frame-budgeted
+  streaming across 5k files (`lux-search` + `find_in_files_v06_tests`).
 
 ### V-07 — Multibuffer / multi-file edit surface (Zed-inspired, scoped)
 - Priority: P2 · State: `OPEN`
