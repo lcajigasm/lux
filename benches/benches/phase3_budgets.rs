@@ -221,8 +221,8 @@ fn bench_incremental_highlight_after_keystroke_20k_lines(c: &mut Criterion) {
 }
 
 /// The same keystroke when it leaves the file with a syntax error (a `(`
-/// typed into the literal): error recovery is not local, so the worker
-/// also runs tree-sitter's whole-tree `changed_ranges` scan.
+/// typed into the literal): error-anchored `tree_diff` keeps this local
+/// without scanning the whole tree via `Tree::changed_ranges` (ADR 0027).
 fn bench_incremental_highlight_after_error_keystroke_20k_lines(c: &mut Criterion) {
     let source = make_rust_source(RUST_LINE_COUNT_20K);
     let offset = middle_edit_offset(&source, RUST_LINE_COUNT_20K);

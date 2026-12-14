@@ -209,7 +209,7 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 | AF-12 | Windows absent from CI; Linux behavioral STATUS ❌ | `.github/workflows/ci.yml`; STATUS header | P-01 |
 | AF-13 | Real-server LSP tests not required in CI | ignored tests; Q-04 | Q-04 |
 | AF-14 | Dead-code expects clustered in menu/LSP/autocomplete | `rg allow/expect(dead_code)` | Q-03 |
-| AF-15 | Syntax worker error-recovery path can explode latency | TODO B-01 notes; tree-sitter ERROR trees | B-01 |
+| AF-15 | Syntax worker error-recovery path can explode latency | Resolved by B-01 / ADR 0027 (error-anchored `tree_diff` + 250 ms parse timeout keeping last-good colors) | B-01 (`DONE`) |
 
 ### 2.3 Performance audit snapshot
 
@@ -235,12 +235,17 @@ Evidence sampled from the working tree (not the Nov 2026 TODO narrative).
 ## 3. Track B — Performance (P0) — category foundation
 
 ### B-01 — Incremental highlighting under error recovery
-- Priority: P0 · State: `IN_PROGRESS`
-- Scope: finish the changed-range highlighter; bound whole-tree
-  `changed_ranges` cost when the grammar recovers into a giant `ERROR`;
-  consider parse timeout keeping last-good colors (ADR if needed).
-- Acceptance: 20k-line Rust keystroke reparse+highlight < 2 ms even through
-  transient syntax errors; fuzz tokens/folds ≡ full highlight.
+- Priority: P0 · State: `DONE`
+- Scope: replaced whole-tree `Tree::changed_ranges` fallback with
+  error-anchored `tree_diff::changed_spans`; reused `QueryCursor` per
+  `Document`; added optional parse/query timeout keeping shifted last-good
+  colors and folds (`DEFAULT_INCREMENTAL_PARSE_TIMEOUT = 250 ms` on
+  `BackgroundHighlighter`, ADR 0027).
+- Evidence: 20k-line Rust keystroke reparse+highlight measured **1.64 ms**
+  (normal) and **1.78 ms** (transient syntax error) vs < 2 ms budget
+  (`phase3_budgets`, see `docs/PERFORMANCE.md`); 200-seed × 5-language fuzz
+  tests (`incremental_tests`) confirm incremental tokens/folds ≡ full
+  highlight, plus dedicated distant-error and parse-timeout recovery tests.
 
 ### B-02 — No whole-buffer copies on the edit path
 - Priority: P0 · State: `DONE` (carry verification)

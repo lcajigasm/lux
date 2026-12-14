@@ -27,14 +27,71 @@ use tree_sitter::{Node, Tree, TreeCursor};
 
 /// The byte ranges, in the new tree's coordinates, whose structure differs
 /// between `old` (already edited to the new coordinates) and `new`.
-/// `edited` spans every byte the edits inserted, in new coordinates.
-pub(crate) fn changed_spans(old: &Tree, new: &Tree, edited: &Range<usize>) -> Vec<Range<usize>> {
+/// `windows` must be sorted, disjoint, and non-empty: typically the edited
+/// span plus any error spans from `old`, so error recovery at a distant
+/// pre-existing error is found without scanning the whole tree.
+pub(crate) fn changed_spans(old: &Tree, new: &Tree, windows: &[Range<usize>]) -> Vec<Range<usize>> {
+    if windows.is_empty() {
+        return Vec::new();
+    }
     let mut spans = Vec::new();
     // A worklist, not recursion: error recovery can nest nodes deeper than
     // a thread's stack allows.
-    let mut pending = vec![(old.root_node(), new.root_node())];
-    while let Some((old, new)) = pending.pop() {
-        compare(old, new, edited, &mut spans, &mut pending);
+    let mut pending = vec![(old.root_node(), new.root_node(), 0usize)];
+    while let Some((old, new, hint)) = pending.pop() {
+        compare(old, new, windows, hint, &mut spans, &mut pending);
+    }
+    spans
+}
+
+/// Byte ranges of `ERROR` and `MISSING` nodes in `tree`, optionally scoped
+/// to `within`. Subtrees with `!node.has_error()` are skipped in O(1), so
+/// an error-free tree returns immediately and a scoped scan after an edit
+/// touches only the dirty slice.
+pub(crate) fn error_spans(tree: &Tree, within: Option<&Range<usize>>) -> Vec<Range<usize>> {
+    let root = tree.root_node();
+    if !root.has_error() {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if !node.has_error() {
+            continue;
+        }
+        if let Some(range) = within
+            && (node.end_byte() < range.start || node.start_byte() > range.end)
+        {
+            continue;
+        }
+        if node.is_error() || node.is_missing() {
+            spans.push(node.byte_range());
+            continue;
+        }
+        let mut cursor = node.walk();
+        let started = match within {
+            Some(range) => cursor
+                .goto_first_child_for_byte(range.start.saturating_sub(1))
+                .is_some(),
+            None => cursor.goto_first_child(),
+        };
+        if !started {
+            continue;
+        }
+        loop {
+            let child = cursor.node();
+            if let Some(range) = within
+                && child.start_byte() > range.end
+            {
+                break;
+            }
+            if child.has_error() {
+                pending.push(child);
+            }
+            if !cursor.goto_next_sibling() {
+                break;
+            }
+        }
     }
     spans
 }
@@ -45,14 +102,15 @@ pub(crate) fn changed_spans(old: &Tree, new: &Tree, edited: &Range<usize>) -> Ve
 /// step costs as much as the child's index.
 const MAX_STEPS_BACK: usize = 64;
 
-/// Compares the children of `old` and `new` around the edit, reporting
+/// Compares the children of `old` and `new` around `windows`, reporting
 /// differing spans and queueing pairs to look inside.
 fn compare<'t>(
     old: Node<'t>,
     new: Node<'t>,
-    edited: &Range<usize>,
+    windows: &[Range<usize>],
+    hint: usize,
     spans: &mut Vec<Range<usize>>,
-    pending: &mut Vec<(Node<'t>, Node<'t>)>,
+    pending: &mut Vec<(Node<'t>, Node<'t>, usize)>,
 ) {
     if old.id() == new.id() {
         return;
@@ -77,8 +135,39 @@ fn compare<'t>(
     if old.end_byte() != new.end_byte() {
         spans.push(old.end_byte().min(new.end_byte())..old.end_byte().max(new.end_byte()));
     }
-    let mut old_side = Start::at(old, edited.start);
-    let mut new_side = Start::at(new, edited.start);
+    let node_start = old.start_byte().min(new.start_byte());
+    let node_end = old.end_byte().max(new.end_byte());
+    let first = windows.partition_point(|w| w.end < node_start);
+    let last = first + windows[first..].partition_point(|w| w.start <= node_end);
+    let idx_range = if first < last {
+        first..last
+    } else {
+        hint..hint + 1
+    };
+    let mut covered_end: Option<usize> = None;
+    for idx in idx_range {
+        let window = &windows[idx];
+        if covered_end.is_some_and(|end| end >= window.end && window.end > window.start) {
+            continue;
+        }
+        let reached = compare_window(old, new, window, idx, covered_end, spans, pending);
+        covered_end = Some(covered_end.map_or(reached, |prev| prev.max(reached)));
+    }
+}
+
+/// Walks the children of `old` and `new` around a single `window`, returning
+/// the highest byte offset reached by the forward walk.
+fn compare_window<'t>(
+    old: Node<'t>,
+    new: Node<'t>,
+    window: &Range<usize>,
+    window_idx: usize,
+    floor: Option<usize>,
+    spans: &mut Vec<Range<usize>>,
+    pending: &mut Vec<(Node<'t>, Node<'t>, usize)>,
+) -> usize {
+    let mut old_side = Start::at(old, window.start);
+    let mut new_side = Start::at(new, window.start);
     // Error recovery can rebuild children before the edit (a string that
     // lost its inserted closing quote), so step back over every pair of
     // previous children that differ until one pair is the same subtree.
@@ -87,9 +176,16 @@ fn compare<'t>(
         match (old_side.previous(), new_side.previous()) {
             (None, None) => break,
             (Some(x), Some(y)) if x.id() == y.id() => break,
+            (Some(x), Some(y))
+                if floor.is_some_and(|min| x.end_byte() <= min && y.end_byte() <= min) =>
+            {
+                break;
+            }
             _ if steps == MAX_STEPS_BACK => {
-                let start = old.start_byte().min(new.start_byte());
-                spans.push(start..edited.start.max(start));
+                let start = floor
+                    .unwrap_or(0)
+                    .max(old.start_byte().min(new.start_byte()));
+                spans.push(start..window.start.max(start));
                 break;
             }
             (x, y) => {
@@ -105,19 +201,21 @@ fn compare<'t>(
     }
     let (mut old_cursor, mut a) = old_side.into_walk();
     let (mut new_cursor, mut b) = new_side.into_walk();
+    let mut reached = window.end;
     loop {
         match (a, b) {
-            (None, None) => return,
+            (None, None) => return reached,
             (Some(x), None) | (None, Some(x)) => {
                 // One side has children the other lacks: all of them differ.
                 let end = old.end_byte().max(new.end_byte());
                 spans.push(x.start_byte()..end);
-                return;
+                return end;
             }
             (Some(x), Some(y)) => {
                 if x.id() == y.id() {
-                    if x.start_byte() >= edited.end {
-                        return;
+                    reached = reached.max(x.end_byte());
+                    if x.start_byte() >= window.end {
+                        return reached;
                     }
                     a = next(&mut old_cursor);
                     b = next(&mut new_cursor);
@@ -125,11 +223,14 @@ fn compare<'t>(
                     && x.kind_id() == y.kind_id()
                     && x.is_named() == y.is_named()
                 {
-                    pending.push((x, y));
+                    reached = reached.max(x.end_byte().max(y.end_byte()));
+                    pending.push((x, y, window_idx));
                     a = next(&mut old_cursor);
                     b = next(&mut new_cursor);
                 } else {
-                    spans.push(union(&x, &y));
+                    let span = union(&x, &y);
+                    reached = reached.max(span.end);
+                    spans.push(span);
                     let (x_end, y_end) = (x.end_byte(), y.end_byte());
                     if x_end <= y_end {
                         a = next(&mut old_cursor);

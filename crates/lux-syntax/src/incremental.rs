@@ -12,12 +12,13 @@
 //! grammars.
 
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use tree_sitter::{InputEdit, Tree};
 
 use crate::folding::{self, FoldRange};
-use crate::{Document, Token, TokenUpdate, markdown, parse_rope, tree_diff};
+use crate::{Document, Token, TokenUpdate, markdown, parse_rope_with_timeout, tree_diff};
 
 /// Above this many changed spans after one edit, they are merged into one.
 const MAX_SHAPE_SPANS: usize = 32;
@@ -40,6 +41,19 @@ pub struct Highlights {
     /// What the last [`Self::full`] or [`Self::apply`] did to the tokens,
     /// for [`Self::update`].
     change: Change,
+    /// Sorted, disjoint byte ranges of `ERROR`/`MISSING` nodes in the
+    /// current tree. Shifted with each edit so [`tree_diff::changed_spans`]
+    /// checks pre-existing error sites without scanning the whole tree via
+    /// `Tree::changed_ranges`.
+    error_spans: Vec<Range<usize>>,
+    /// Optional wall-clock limit for one incremental [`Self::apply`]
+    /// (reparse + dirty-range highlight). When exceeded, last-good shifted
+    /// colors and folds are kept until a later edit parses within budget
+    /// (ADR 0027).
+    parse_timeout: Option<Duration>,
+    /// Edited byte ranges from timed-out parses, shifted across later edits
+    /// so the next parse that finishes re-highlights them too.
+    pending_dirty: Vec<Range<usize>>,
 }
 
 /// See [`Highlights::update`].
@@ -60,6 +74,10 @@ impl Highlights {
     pub fn full(doc: &mut Document, rope: &Rope) -> Self {
         doc.set_rope(rope);
         let tokens = doc.highlight_rope(rope);
+        let error_spans = doc
+            .tree()
+            .map(|tree| merge(tree_diff::error_spans(tree, None)))
+            .unwrap_or_default();
         Self {
             longest: tokens.iter().map(len).max().unwrap_or(0),
             tokens,
@@ -67,7 +85,28 @@ impl Highlights {
             folds_stale: false,
             retired: None,
             change: Change::Whole,
+            error_spans,
+            parse_timeout: None,
+            pending_dirty: Vec::new(),
         }
+    }
+
+    /// Sets a wall-clock timeout for incremental [`Self::apply`] calls.
+    /// `None` (the default) runs without a timeout.
+    pub fn set_parse_timeout(&mut self, timeout: Option<Duration>) {
+        self.parse_timeout = timeout;
+    }
+
+    #[must_use]
+    pub fn parse_timeout(&self) -> Option<Duration> {
+        self.parse_timeout
+    }
+
+    /// Whether a previous [`Self::apply`] timed out and is holding shifted
+    /// last-good colors until a subsequent parse finishes.
+    #[must_use]
+    pub fn has_pending_reparse(&self) -> bool {
+        !self.pending_dirty.is_empty()
     }
 
     /// What the last [`Self::full`] or [`Self::apply`] changed, for a
@@ -112,35 +151,35 @@ impl Highlights {
         rope: &Rope,
     ) -> Vec<Range<usize>> {
         let Some(mut old) = doc.tree.take() else {
+            let timeout = self.parse_timeout;
             *self = Self::full(doc, rope);
+            self.parse_timeout = timeout;
             return std::iter::once(0..rope.len_bytes()).collect();
         };
         for edit in edits {
             old.edit(edit);
-            shift_tokens(&mut self.tokens, edit);
+            shift_tokens_from(&mut self.tokens, edit, self.longest);
+            shift_ranges(&mut self.error_spans, edit);
+            shift_ranges(&mut self.pending_dirty, edit);
             self.longest += edit.new_end_byte.saturating_sub(edit.old_end_byte);
         }
-        let Some(new) = parse_rope(&mut doc.parser, rope, Some(&old)) else {
-            self.tokens.clear();
-            self.folds.clear();
-            self.folds_stale = false;
-            self.change = Change::Whole;
+        let deadline = self.parse_timeout.map(|limit| Instant::now() + limit);
+        let edited = edited_ranges(edits);
+        let Some(new) =
+            parse_rope_with_timeout(&mut doc.parser, rope, Some(&old), self.parse_timeout)
+        else {
+            self.keep_last_good(doc, old, edited);
             return Vec::new();
         };
-        let mut ranges = edited_ranges(edits);
-        let window = ranges.iter().map(|range| range.start).min().unwrap_or(0)
+        let mut ranges = edited.clone();
+        ranges.extend(self.pending_dirty.iter().cloned());
+        let mut windows = Vec::with_capacity(self.error_spans.len() + ranges.len() + 1);
+        let edit_window = ranges.iter().map(|range| range.start).min().unwrap_or(0)
             ..ranges.iter().map(|range| range.end).max().unwrap_or(0);
-        let mut shape = tree_diff::changed_spans(&old, &new, &window);
-        if old.root_node().has_error() || new.root_node().has_error() {
-            // Error recovery is not local: it can rebuild nodes before the
-            // edit and after the point where the trees agree again, which
-            // the walk above does not look at. Tree-sitter's own scan of
-            // the whole tree covers that, at about 1 ms on 20k lines.
-            shape.extend(
-                old.changed_ranges(&new)
-                    .map(|range| range.start_byte..range.end_byte),
-            );
-        }
+        windows.push(edit_window);
+        windows.extend(self.error_spans.iter().cloned());
+        let windows = merge(windows);
+        let mut shape = tree_diff::changed_spans(&old, &new, &windows);
         // Finding the node around a span costs as much as the number of
         // siblings on its path, so when error recovery rebuilt many nodes
         // they are covered by one span from the first to the last.
@@ -158,11 +197,28 @@ impl Highlights {
                 .map(|span| tree_diff::with_context(&new, &tree_diff::with_context(&old, span))),
         );
         doc.tree = Some(new);
+        let dirty = dirty_ranges(doc, self, ranges, rope);
+        if !self.rehighlight(doc, rope, &dirty, deadline) {
+            self.keep_last_good(doc, old, edited);
+            return Vec::new();
+        }
+        self.pending_dirty.clear();
         self.retired = Some(old);
         self.folds_stale = true;
-        let dirty = dirty_ranges(doc, self, ranges, rope);
-        self.rehighlight(doc, rope, &dirty);
+        self.update_error_spans(doc, &dirty);
         dirty
+    }
+
+    /// Preserves the shifted last-good tokens and folds when parsing or
+    /// giant-error re-highlighting exceeds [`Self::parse_timeout`].
+    fn keep_last_good(&mut self, doc: &mut Document, old: Tree, edited: Vec<Range<usize>>) {
+        doc.tree = Some(old);
+        self.pending_dirty.extend(edited);
+        self.pending_dirty = merge(std::mem::take(&mut self.pending_dirty));
+        self.change = Change::Splice {
+            removed: 0..0,
+            inserted: 0,
+        };
     }
 
     /// Recomputes the fold ranges if an edit left them stale, returning
@@ -181,22 +237,33 @@ impl Highlights {
     }
 
     /// Replaces every token that meets a `dirty` range with a fresh query
-    /// of that range, keeping the list sorted.
-    fn rehighlight(&mut self, doc: &Document, rope: &Rope, dirty: &[Range<usize>]) {
+    /// of that range, keeping the list sorted. Returns `false` without
+    /// mutating `self.tokens` if `deadline` expires before the queries finish.
+    fn rehighlight(
+        &mut self,
+        doc: &Document,
+        rope: &Rope,
+        dirty: &[Range<usize>],
+        deadline: Option<Instant>,
+    ) -> bool {
         if dirty.is_empty() {
             self.change = Change::Splice {
                 removed: 0..0,
                 inserted: 0,
             };
-            return;
+            return true;
         }
         // `dirty` is sorted and disjoint and a token is contiguous, so a
         // token that met an earlier range also meets the one just before.
         let mut fresh = Vec::new();
         for (index, range) in dirty.iter().enumerate() {
             let previous = index.checked_sub(1).map(|earlier| &dirty[earlier]);
+            let Some(queried) = doc.highlight_range_rope_until(rope, range.clone(), deadline)
+            else {
+                return false;
+            };
             fresh.extend(
-                doc.highlight_range_rope(rope, range.clone())
+                queried
                     .into_iter()
                     .filter(|token| meets(token, range))
                     .filter(|token| !previous.is_some_and(|earlier| meets(token, earlier))),
@@ -228,6 +295,35 @@ impl Highlights {
             inserted: rebuilt.len(),
         };
         self.tokens.splice(first..last, rebuilt);
+        true
+    }
+
+    /// Updates cached error spans from `dirty` only, never scanning the
+    /// untouched parts of the tree.
+    fn update_error_spans(&mut self, doc: &Document, dirty: &[Range<usize>]) {
+        let Some(tree) = doc.tree() else {
+            self.error_spans.clear();
+            return;
+        };
+        if !tree.root_node().has_error() {
+            self.error_spans.clear();
+            return;
+        }
+        self.error_spans.retain(|span| {
+            !dirty
+                .iter()
+                .any(|d| span.start <= d.end && span.end >= d.start)
+        });
+        for range in dirty {
+            self.error_spans
+                .extend(tree_diff::error_spans(tree, Some(range)));
+        }
+        self.error_spans = merge(std::mem::take(&mut self.error_spans));
+        if self.error_spans.len() > MAX_SHAPE_SPANS {
+            let start = self.error_spans.first().map_or(0, |r| r.start);
+            let end = self.error_spans.last().map_or(0, |r| r.end);
+            self.error_spans = std::iter::once(start..end).collect();
+        }
     }
 
     /// The index range of the tokens that can meet or touch `range`.
@@ -293,6 +389,21 @@ pub fn shift_tokens(tokens: &mut [Token], edit: &InputEdit) {
     for token in tokens {
         token.start_byte = map_start(token.start_byte, edit);
         token.end_byte = map_end(token.end_byte, edit).max(token.start_byte);
+    }
+}
+
+/// Like [`shift_tokens`], skipping tokens that end before `edit.start_byte`
+/// using the upper bound `longest` on token length.
+fn shift_tokens_from(tokens: &mut [Token], edit: &InputEdit, longest: usize) {
+    let from = edit.start_byte.saturating_sub(longest);
+    let start = tokens.partition_point(|token| token.start_byte < from);
+    shift_tokens(&mut tokens[start..], edit);
+}
+
+fn shift_ranges(ranges: &mut [Range<usize>], edit: &InputEdit) {
+    for range in ranges {
+        *range = map_start(range.start, edit).min(map_end(range.start, edit))
+            ..map_end(range.end, edit).max(map_start(range.end, edit));
     }
 }
 

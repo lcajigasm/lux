@@ -48,7 +48,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 18 grammars wired; `phase-03-luxsyntax-treesitter` receipt |
+| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 18 grammars wired; error-anchored incremental diff + 250 ms parse timeout keeping last-good colors (ADR 0027); 20k-line Rust error-keystroke < 2 ms (`phase3_budgets`); 5-language fuzz parity (`incremental_tests`) |
 | Token-based themes (scopes → colors) | ✅ | ❌ | ❌ | `phase-03-temas-basados-tokens`; WCAG contrast verified |
 | Bracket pair colorization | ✅ | ❌ | ❌ | `phase-03-bracket-pair-colorization-folding` receipt |
 | Syntax-based code folding | ✅ | ❌ | ❌ | Same receipt as bracket colorization |
