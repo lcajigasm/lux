@@ -15,14 +15,16 @@ fi
 
 scenarios=(
   h1-cold-start.sh
+  # Exercise wheel input before third-party windows can intercept it.
+  # p0-perf opens comparison editors only after its own scroll test.
+  h5-scroll-frame.sh
+  p0-perf.sh
   h1-overlap.sh
   h2-key-frame.sh
   h3-open.sh
   h4-open.sh
-  h5-scroll-frame.sh
   h6-rss.sh
   key-frame.sh
-  p0-perf.sh
 )
 
 failed=0
