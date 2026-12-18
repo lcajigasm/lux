@@ -245,10 +245,13 @@ def main() -> None:
     s1 = check_capture(p1, 1, label)
     s2 = check_capture(p2, 2, label)
 
-    if (s2["width"], s2["height"]) != (s1["width"] * 2, s1["height"] * 2):
-        raise SystemExit(
-            f"{label}: 2x size {s2['width']}x{s2['height']} != 2 * {s1['width']}x{s1['height']}"
-        )
+    # Different launches can have different native window heights.
+    # Verify each complete frame against its own measured content bounds.
+    for scale, path, stats in [(1, p1, s1), (2, p2, s2)]:
+        size = Path(str(path) + ".size")
+        w, h = map(int, size.read_text().split()) if size.exists() else (s1["width"], s1["height"])
+        if (stats["width"], stats["height"]) != (w * scale, h * scale):
+            raise SystemExit(f"{label}: {scale}x capture differs from {w}x{h} logical content")
     for key in ("box_span", "cjk_span", "emoji_span", "dyn_span"):
         ratio = s2[key] / max(s1[key], 1)
         if not (1.75 <= ratio <= 2.25):

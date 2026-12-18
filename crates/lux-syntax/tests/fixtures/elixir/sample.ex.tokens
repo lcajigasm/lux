@@ -1,0 +1,16 @@
+0..9 variable
+0..9 function
+0..9 keyword
+10..14 module
+15..17 keyword
+20..23 variable
+20..23 function
+20..23 keyword
+24..29 variable
+24..29 function
+29..30 punctuation.bracket
+30..31 punctuation.bracket
+31..32 punctuation.delimiter
+33..37 string.special.symbol
+37..42 string
+43..46 keyword

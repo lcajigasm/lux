@@ -392,17 +392,22 @@ fn cmd_b_then_f4_jumps_to_the_error_relative_to_the_working_dir() {
     app.buffer = Buffer::from_bytes(b"print('hi')\nprint('bye')\n").unwrap();
     load(&mut app, &ctx);
 
-    assert!(app.build(Some(&ctx)));
-    crate::ui_io::finish_all(&mut app, &ctx);
-    wait_for_output(&app, "boom");
-    assert!(app.next_build_error(Some(&ctx)));
-    assert_eq!(app.ui.build.current_error_idx, Some(0));
-    let error = &app.ui.build.detected_errors[0];
-    assert_eq!((error.line, error.column), (2, Some(5)));
-    // `main.py` resolved against the build's working dir: the open tab.
-    assert_eq!(app.documents.path.as_deref(), Some(file.as_path()));
-    let head = app.cursors.primary().head;
-    assert_eq!((head.line, head.column), (1, 4));
+    let mut previous = None;
+    for _ in 0..2 {
+        assert!(app.build(Some(&ctx)));
+        crate::ui_io::finish_all(&mut app, &ctx);
+        assert_ne!(app.ui.build.task_id, previous);
+        previous = app.ui.build.task_id;
+        assert!(wait_for_output(&app, "boom").contains("boom"));
+        assert!(app.next_build_error(Some(&ctx)));
+        assert_eq!(app.ui.build.current_error_idx, Some(0));
+        let error = &app.ui.build.detected_errors[0];
+        assert_eq!((error.line, error.column), (2, Some(5)));
+        // `main.py` resolved against the build's working dir: the open tab.
+        assert_eq!(app.documents.path.as_deref(), Some(file.as_path()));
+        let head = app.cursors.primary().head;
+        assert_eq!((head.line, head.column), (1, 4));
+    }
 }
 
 #[test]
@@ -548,4 +553,24 @@ fn menu_f4_steps_build_errors_focuses_editor_and_reuses_normalized_tab() {
     // Shift+F4 (MenuAction::FindPrevResult) wraps back to the second error.
     crate::menu::handle_menu_action(&mut app, &ctx, crate::menu::MenuAction::FindPrevResult);
     assert_eq!(app.cursors.primary().head.char, 1);
+}
+
+#[test]
+fn saved_profile_selects_a_variant_but_never_an_unrelated_fallback() {
+    let config = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    std::fs::create_dir(config.path().join("builds")).unwrap();
+    std::fs::write(config.path().join("builds/Echo.sublime-build"), ECHO_BUILD).unwrap();
+    let ctx = Context::new();
+    let mut app = app_with(config.path(), &work.path().join("a.py"), &ctx);
+    load(&mut app, &ctx);
+    app.ui.build.default_profile = Some("Echo - Shell".into());
+    let selected = select::automatic(&app, &Markers::default()).unwrap();
+    assert_eq!(selected.name, "Echo - Shell");
+    assert!(selected.args.last().unwrap().contains("shell:a"));
+    let duplicate = app.ui.build.systems.systems[0].clone();
+    app.ui.build.systems.systems.push(duplicate);
+    assert!(select::automatic(&app, &Markers::default()).is_none());
+    app.ui.build.default_profile = Some("Deleted".into());
+    assert!(select::automatic(&app, &Markers::default()).is_none());
 }

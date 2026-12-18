@@ -59,9 +59,33 @@ pub(crate) struct SettingsPanelState {
     pub(crate) category: usize,
     /// Feedback message shown in the Settings header after an in-place action.
     pub(crate) status: Option<String>,
+    sources: Vec<Option<String>>,
+}
+
+fn sources(
+    config: &lux_config::layering::LayeredConfig,
+    items: &[SettingItem],
+) -> Vec<Option<String>> {
+    items
+        .iter()
+        .map(|item| {
+            let key = item.key;
+            let layer = config.source(key)?;
+            let value = config.resolved().get(key)?;
+            let default = config
+                .default_value(key)
+                .map(|d| format!(" · Default {d}"))
+                .unwrap_or_default();
+            Some(format!("{layer:?} {value}{default}"))
+        })
+        .collect()
 }
 
 impl SettingsPanelState {
+    pub(crate) fn selected_source(&self) -> Option<&str> {
+        self.sources.get(self.selected_index)?.as_deref()
+    }
+
     pub(crate) fn categories(&self) -> Vec<&'static str> {
         let mut out = vec!["All"];
         for item in &self.items {
@@ -85,7 +109,8 @@ impl SettingsPanelState {
                 }
                 item.label.to_ascii_lowercase().contains(&query)
                     || item.description.to_ascii_lowercase().contains(&query)
-                    || item.key.contains(query.as_str())
+                    || item.key.to_ascii_lowercase().contains(query.as_str())
+                    || item.category.to_ascii_lowercase().contains(query.as_str())
             })
             .map(|(index, _)| index)
             .collect()
@@ -107,10 +132,12 @@ impl SettingsState {
 
         let config = self.config.lock().unwrap();
         let items = super::catalog::page_items(config.resolved());
+        let sources = sources(&config, &items);
         drop(config);
 
         self.panel = Some(SettingsPanelState {
             selected_index: 0,
+            sources,
             items,
             scroll: 0.0,
             menu: None,
@@ -128,8 +155,10 @@ impl SettingsState {
         };
         let config = self.config.lock().unwrap();
         let items = super::catalog::page_items(config.resolved());
+        let sources = sources(&config, &items);
         drop(config);
         panel.items = items;
+        panel.sources = sources;
     }
 
     pub(in crate::settings) fn scroll_by(&mut self, delta: ScrollDelta, scale: f32) -> bool {
@@ -173,6 +202,7 @@ impl SettingsState {
             }
             return;
         }
+        panel.status = None;
         let visible = panel.visible_indices();
         if visible.is_empty() {
             return;
@@ -220,6 +250,7 @@ impl SettingsState {
     pub(super) fn select(&mut self, index: usize) {
         if let Some(panel) = self.panel.as_mut() {
             panel.selected_index = index;
+            panel.status = None;
             panel.menu = None;
         }
     }

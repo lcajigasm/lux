@@ -26,6 +26,7 @@ pub(crate) fn clamp_quad_to_rect(rect: [f32; 4], bounds: [f32; 4]) -> Option<[f3
 /// Parameters required to render the full multi-pane split view (ST-SPLIT-01).
 pub(crate) struct SplitRenderParams<'a> {
     pub(crate) split: &'a SplitLayout,
+    pub(crate) lsp: &'a crate::lsp::LspState,
     pub(crate) documents: &'a Documents,
     /// The rectangle the groups divide, minimap columns included.
     pub(crate) area: [f32; 4],
@@ -68,9 +69,9 @@ pub(crate) fn render_split_layout(
     glyph_instances: &mut Vec<GlyphInstance>,
     gutter_quads: &mut Vec<QuadInstance>,
     gutter_glyphs: &mut Vec<GlyphInstance>,
-) {
+) -> Option<(f32, f32)> {
     if !params.split.is_active() {
-        return;
+        return None;
     }
 
     let geom = compute_layout_geometry(params.split, params.area, params.stroke);
@@ -98,16 +99,15 @@ pub(crate) fn render_split_layout(
         .documents
         .active_tab
         .or_else(|| params.documents.tabs.tabs().first().map(|t| t.id));
-    let Some(fallback_tab) = fallback_tab else {
-        return;
-    };
+    let fallback_tab = fallback_tab?;
+    let mut active_caret = None;
 
     for (i, group) in groups.iter().enumerate() {
         let default_pane = PaneView::with_geometry(fallback_tab, group.text);
         let pane = params.split.panes.get(i).unwrap_or(&default_pane);
         let is_active_pane = i == params.split.active_pane;
 
-        render_single_pane(
+        let caret = render_single_pane(
             pane,
             (i, group),
             minimap.as_mut(),
@@ -120,7 +120,11 @@ pub(crate) fn render_split_layout(
             gutter_quads,
             gutter_glyphs,
         );
+        if is_active_pane {
+            active_caret = caret;
+        }
     }
+    active_caret
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -136,7 +140,7 @@ fn render_single_pane(
     glyph_instances: &mut Vec<GlyphInstance>,
     gutter_quads: &mut Vec<QuadInstance>,
     gutter_glyphs: &mut Vec<GlyphInstance>,
-) {
+) -> Option<(f32, f32)> {
     let bounds = group.text;
     let [px, py, pw, ph] = bounds;
 
@@ -342,6 +346,29 @@ fn render_single_pane(
         }
     }
 
+    if is_active_pane || is_cloned_active_buffer {
+        super::diagnostics::paint(
+            &params.lsp.diagnostics,
+            &frame,
+            buffer,
+            text_bounds,
+            [scroll_x, scroll_y],
+            params.line_height,
+            params.scale_factor,
+            params.theme,
+            quad_instances,
+        );
+    }
+
+    super::text::draw_whitespace(
+        &frame,
+        text_bounds,
+        [text_left - scroll_x, py - scroll_y],
+        params.line_height,
+        params.theme,
+        quad_instances,
+    );
+
     let foreground_col = color(params.theme.foreground);
     let line_pad_y = (params.line_height - params.font_size) * 0.5;
 
@@ -361,7 +388,11 @@ fn render_single_pane(
 
         for cluster in line.layout.clusters() {
             let abs_byte = line_start + cluster.byte_range.start;
-            let glyph_color = if let Some(token) = line_tokens
+            let glyph_color = if is_cloned_active_buffer
+                && let Some(scope) = params.lsp.annotations.scope(abs_byte)
+            {
+                syntax_color(params.syntax_theme.color_for_scope(scope))
+            } else if let Some(token) = line_tokens
                 .iter()
                 .find(|t| t.start_byte <= abs_byte && abs_byte < t.end_byte)
             {
@@ -386,6 +417,21 @@ fn render_single_pane(
         }
     }
 
+    if is_active_pane {
+        super::hints::paint(
+            &params.lsp.annotations,
+            &frame,
+            &pane_viewport,
+            text_bounds,
+            params.theme,
+            params.font,
+            params.font_size,
+            params.line_height,
+            editor_view,
+            atlas_state,
+            glyph_instances,
+        );
+    }
     pane_viewport.height = ph;
     super::text::render_gutter(
         &frame,
@@ -408,175 +454,53 @@ fn render_single_pane(
     let caret_h = params.font_size + 2.0 * params.stroke;
     let blink_visible = (params.elapsed.as_millis() / BLINK_INTERVAL.as_millis()).is_multiple_of(2);
 
+    let caret_color = if is_active_pane {
+        color(params.theme.accent)
+    } else {
+        inactive_caret(params.theme)
+    };
+    let mut caret = None;
     for cursor_glyph in &frame.cursors {
         let x = text_left + cursor_glyph.x - scroll_x;
         let y = py + cursor_glyph.y - scroll_y + line_pad_y - params.stroke;
 
+        if is_active_pane && cursor_glyph.primary {
+            caret = Some((x, y));
+        }
         let should_draw = if is_active_pane {
             cursor_glyph.visible && blink_visible
         } else {
             true // static caret in inactive pane
         };
 
-        if should_draw {
-            let caret_color = if is_active_pane {
-                color(params.theme.accent)
-            } else {
-                let [r, g, b, _] = color(params.theme.accent);
-                [r, g, b, 0.65]
-            };
-            if let Some(c_rect) =
+        if should_draw
+            && let Some(c_rect) =
                 clamp_quad_to_rect([x, y, 2.0 * params.stroke, caret_h], text_bounds)
-            {
-                quad_instances.push(QuadInstance::solid(c_rect, caret_color));
-            }
+        {
+            quad_instances.push(QuadInstance::solid(c_rect, caret_color));
         }
     }
+    caret
+}
+
+fn inactive_caret(theme: &Theme) -> [f32; 4] {
+    let line = lux_ui::composite(theme.chrome.line_highlight, theme.background);
+    let selected = lux_ui::composite(theme.selection, line);
+    let accent = color(theme.accent);
+    let mut muted = accent;
+    for (channel, base) in muted[..3].iter_mut().zip(color(line)) {
+        *channel = *channel * 0.65 + base * 0.35;
+    }
+    [muted, accent, color(theme.foreground)]
+        .into_iter()
+        .find(|&ink| {
+            [theme.background, line, selected]
+                .into_iter()
+                .all(|bg| super::panel::contrast_ratio(ink, color(bg)) >= 3.0)
+        })
+        .unwrap_or_else(|| super::panel::visible_fill(accent, color(selected), 3.1))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_clamp_quad_to_rect_inside_and_overflow() {
-        let bounds = [100.0, 50.0, 200.0, 300.0];
-
-        // 1. Fully inside
-        let inside = [120.0, 60.0, 50.0, 40.0];
-        assert_eq!(clamp_quad_to_rect(inside, bounds), Some(inside));
-
-        // 2. Overflowing left and top
-        let over_left = [80.0, 40.0, 50.0, 40.0];
-        let clamped = clamp_quad_to_rect(over_left, bounds).unwrap();
-        assert_eq!(clamped, [100.0, 50.0, 30.0, 30.0]);
-
-        // 3. Overflowing right and bottom
-        let over_right = [280.0, 330.0, 50.0, 40.0];
-        let clamped2 = clamp_quad_to_rect(over_right, bounds).unwrap();
-        assert_eq!(clamped2, [280.0, 330.0, 20.0, 20.0]);
-
-        // 4. Completely outside
-        let outside = [400.0, 500.0, 50.0, 40.0];
-        assert_eq!(clamp_quad_to_rect(outside, bounds), None);
-    }
-
-    #[test]
-    fn test_render_split_layout_bounds_and_clipping() {
-        use crate::app::App;
-        use crate::split::LayoutPreset;
-
-        let mut app =
-            App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
-        app.insert_at_cursor("let x = 42;\nfn hello() -> i32 {\n    x + 1\n}\n");
-
-        // Split editor into 2 columns
-        app.set_layout(LayoutPreset::Columns2);
-        assert!(app.ui.split.is_active());
-        assert_eq!(app.ui.split.panes.len(), 2);
-
-        let p0 = &app.ui.split.panes[0];
-        let p1 = &app.ui.split.panes[1];
-        assert!(p0.viewport.width > 0.0);
-        assert!(p1.viewport.width > 0.0);
-        assert!(p1.viewport.x > p0.viewport.x);
-
-        let mut quad_instances = Vec::new();
-        let mut glyph_instances = Vec::new();
-
-        let params = SplitRenderParams {
-            split: &app.ui.split,
-            documents: &app.documents,
-            area: [0.0, 0.0, 800.0, 600.0],
-            minimap_w: 0.0,
-            tab_h: 0.0,
-            scale_factor: 1.0,
-            stroke: 1.0,
-            font_size: 14.0,
-            line_height: 20.0,
-            font: app.font,
-            active_syntax: app.syntax.as_ref(),
-            active_buffer: &app.buffer,
-            active_cursors: &app.cursors,
-            active_fold_state: &app.fold_state,
-            active_bookmarks: &app.bookmarks,
-            elapsed: std::time::Duration::from_millis(100),
-            active_scroll: (0.0, 0.0),
-            theme: &app.chrome.theme,
-            syntax_theme: lux_syntax::theme::by_name(app.chrome.theme.name)
-                .unwrap_or(&lux_syntax::theme::LUX_DARK),
-            gutter_hover: None,
-        };
-
-        let mut gutter_quads = Vec::new();
-        let mut gutter_glyphs = Vec::new();
-        render_split_layout(
-            &params,
-            None,
-            &mut app.editor_view,
-            &mut app.atlas_state,
-            &mut quad_instances,
-            &mut glyph_instances,
-            &mut gutter_quads,
-            &mut gutter_glyphs,
-        );
-
-        // Verify quads and glyphs were generated
-        assert!(
-            !quad_instances.is_empty(),
-            "quads must be rendered for split layout"
-        );
-        assert!(
-            !glyph_instances.is_empty(),
-            "glyphs must be rendered for split layout"
-        );
-
-        // Geometric verification: no quad or glyph in pane 0 spills into pane 1
-        let geom = compute_layout_geometry(&app.ui.split, [0.0, 0.0, 800.0, 600.0], 1.0);
-        let p0_bounds = geom.pane_rects[0];
-        let p1_bounds = geom.pane_rects[1];
-        let div_x = geom.dividers[0].0[0];
-
-        for quad in &quad_instances {
-            let [qx, _qy, qw, _qh] = quad.rect;
-            // Skip the divider itself
-            if (qx - div_x).abs() < 1.0 {
-                continue;
-            }
-            if qx < div_x {
-                assert!(qx >= p0_bounds[0] - 0.01, "qx {qx} < p0 left");
-                assert!(
-                    qx + qw <= p0_bounds[0] + p0_bounds[2] + 0.01,
-                    "pane 0 quad at {qx} width {qw} overflows p0 right {}",
-                    p0_bounds[0] + p0_bounds[2]
-                );
-            } else {
-                assert!(qx >= p1_bounds[0] - 0.01, "qx {qx} < p1 left");
-                assert!(
-                    qx + qw <= p1_bounds[0] + p1_bounds[2] + 0.01,
-                    "pane 1 quad at {qx} width {qw} overflows p1 right {}",
-                    p1_bounds[0] + p1_bounds[2]
-                );
-            }
-        }
-
-        for glyph in &glyph_instances {
-            let [gx, _gy, gw, _gh] = glyph.rect;
-            if gx < div_x {
-                assert!(gx >= p0_bounds[0] - 0.01, "gx {gx} < p0 left");
-                assert!(
-                    gx + gw <= p0_bounds[0] + p0_bounds[2] + 0.01,
-                    "pane 0 glyph at {gx} width {gw} overflows p0 right {}",
-                    p0_bounds[0] + p0_bounds[2]
-                );
-            } else {
-                assert!(gx >= p1_bounds[0] - 0.01, "gx {gx} < p1 left");
-                assert!(
-                    gx + gw <= p1_bounds[0] + p1_bounds[2] + 0.01,
-                    "pane 1 glyph at {gx} width {gw} overflows p1 right {}",
-                    p1_bounds[0] + p1_bounds[2]
-                );
-            }
-        }
-    }
-}
+#[path = "split_tests.rs"]
+mod tests;

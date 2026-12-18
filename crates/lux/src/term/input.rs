@@ -6,7 +6,7 @@ use lux_term::SourceLocation;
 
 use crate::app::App;
 
-pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
+pub(crate) fn handle_term_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
     if event.state != ElementState::Pressed {
         return false;
     }
@@ -29,7 +29,9 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
                 .set_focus(lux_ui::focus::FocusTarget::Terminal);
             crate::focus::sync_surface_focus(app, lux_ui::focus::FocusTarget::Terminal);
             let root = app.workspace_root();
-            let _ = app.ui.term.ensure_session(root.as_deref());
+            if let Err(error) = app.ui.term.ensure_session(root.as_deref()) {
+                app.ui.announcement = Some(format!("Cannot open terminal: {error}"));
+            }
         } else {
             crate::focus::focus_editor(app);
         }
@@ -55,7 +57,13 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
         return true;
     }
 
-    // 3. Write input to active PTY
+    if matches!(&event.key, Key::Character(c) if c.eq_ignore_ascii_case("v"))
+        && (app.modifiers.meta || (app.modifiers.control && app.modifiers.shift))
+    {
+        return paste(app, ctx);
+    }
+
+    // 3. Write input to the visible PTY, never an obscured shell.
     let bytes: Option<Vec<u8>> = match &event.key {
         Key::Named(NamedKey::Enter) => Some(vec![b'\r']),
         Key::Named(NamedKey::Space) => Some(vec![b' ']),
@@ -94,18 +102,49 @@ pub(crate) fn handle_term_key(app: &mut App, _ctx: &dyn PlatformContext, event: 
         _ => None,
     };
 
-    if let Some(bytes) = bytes
-        && let Some(pty) = app.ui.term.active_pty_mut()
-    {
-        let _ = pty.write(&bytes);
-        app.scheduler.invalidate_all();
-        if let Some(gpu) = &app.gpu_window {
-            gpu.window.request_redraw();
-        }
+    if let Some(bytes) = bytes {
+        let result = visible_pty(app).map(|pty| pty.enqueue_input(bytes));
+        report_input(app, result);
         return true;
     }
 
     false
+}
+
+fn visible_pty(app: &mut App) -> Option<&mut lux_term::Pty> {
+    let term = &mut app.ui.term;
+    if term.show_tasks {
+        term.tasks.get_mut(term.active_task?)
+    } else {
+        term.active_pty_mut()
+    }
+}
+
+fn report_input(app: &mut App, result: Option<Result<(), lux_term::PtyError>>) {
+    match result {
+        Some(Ok(())) => {}
+        Some(Err(error)) => app.ui.announcement = Some(format!("Terminal input failed: {error}")),
+        None => app.ui.announcement = Some("No active terminal".into()),
+    }
+    app.scheduler.invalidate_all();
+    if let Some(gpu) = &app.gpu_window {
+        gpu.window.request_redraw();
+    }
+}
+
+/// A terminal paste must not fall through to the document on failure.
+pub(crate) fn paste(app: &mut App, ctx: &dyn PlatformContext) -> bool {
+    if !app.ui.term.visible || !app.ui.term.focused || crate::modal::is_any_modal_open(app) {
+        return false;
+    }
+    match ctx.clipboard().read_text() {
+        Ok(text) => {
+            let result = visible_pty(app).map(|pty| pty.paste(&text));
+            report_input(app, result);
+        }
+        Err(error) => app.ui.announcement = Some(format!("Cannot paste: {error}")),
+    }
+    true
 }
 
 /// Handles mouse clicks in the bottom terminal panel.
@@ -135,7 +174,9 @@ pub(crate) fn handle_term_click(app: &mut App, ctx: &dyn PlatformContext, x: f32
             }
             super::dock::HeaderHit::NewTab => {
                 let root = app.workspace_root();
-                let _ = app.ui.term.spawn_session(None, None, root.as_deref());
+                if let Err(error) = app.ui.term.spawn_session(None, None, root.as_deref()) {
+                    app.ui.announcement = Some(format!("Cannot open terminal: {error}"));
+                }
                 app.ui.term.focused = true;
             }
             super::dock::HeaderHit::Tasks => {
@@ -167,41 +208,43 @@ pub(crate) fn handle_term_click(app: &mut App, ctx: &dyn PlatformContext, x: f32
     } else {
         app.ui.term.active_pty()
     };
-    if let Some(pty) = pty {
-        let links = pty.detect_links();
-        let snap = pty.snapshot();
-        let lines: Vec<&str> = snap.lines().collect();
-        if let Some(clicked_line) = lines.get(clicked_row) {
-            for link in &links {
-                let filename = link.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if clicked_line.contains(filename) {
-                    jump_to_link(app, ctx, link);
-                    break;
-                }
-            }
-        }
+    if let Some(pty) = pty
+        && let Some(link) = link_at_row(&pty.snapshot(), clicked_row)
+    {
+        jump_to_link(app, ctx, &link);
     }
 
     app.scheduler.invalidate_all();
     true
 }
 
-fn jump_to_link(app: &mut App, ctx: &dyn PlatformContext, link: &SourceLocation) {
-    let resolved_path = if link.path.is_absolute() {
-        link.path.clone()
-    } else if let Some(root) = app.workspace_root() {
-        root.join(&link.path)
-    } else {
-        link.path.clone()
-    };
+fn link_at_row(snapshot: &str, row: usize) -> Option<SourceLocation> {
+    lux_term::detect_links(snapshot.lines().nth(row)?)
+        .into_iter()
+        .next()
+}
 
-    // No `exists()` on the UI thread: the document worker that opens the
-    // file reports a missing one.
-    crate::lsp::jump_to_location(
-        app,
-        Some(ctx),
-        &resolved_path,
-        link.line.saturating_sub(1) as usize,
-    );
+fn jump_to_link(app: &mut App, ctx: &dyn PlatformContext, link: &SourceLocation) {
+    if app.ui.term.show_tasks && app.ui.term.active_task == app.ui.build.task_id {
+        // Use the same path normalization, line and column as F4.
+        app.jump_to_source_location(link, Some(ctx));
+    } else {
+        let mut location = link.clone();
+        if !location.path.is_absolute()
+            && let Some(root) = app.workspace_root()
+        {
+            location.path = root.join(location.path);
+        }
+        app.jump_to_source_location(&location, Some(ctx));
+    }
     app.ui.term.focused = false;
+}
+
+#[test]
+fn duplicate_basenames_jump_to_the_clicked_diagnostic() {
+    let lines = "src/lib.rs:3:4: first\nother/lib.rs:8:5: next\nlib.rs is mentioned";
+    let link = link_at_row(lines, 1).unwrap();
+    assert_eq!(link.path, std::path::Path::new("other/lib.rs"));
+    assert_eq!(link.line, 8);
+    assert!(link_at_row(lines, 2).is_none());
 }

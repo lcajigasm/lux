@@ -230,10 +230,31 @@ fn encode_windows1252_byte(c: char) -> Option<u8> {
         .map(|index| 0x80 + index as u8)
 }
 
+/// A prefix ending on a high surrogate can still be valid UTF-16.
+pub(super) fn may_be_utf16(prefix: &[u8]) -> bool {
+    prefix.starts_with(&UTF16LE_BOM)
+        || prefix.starts_with(&UTF16BE_BOM)
+        || utf16_byte_order(prefix).is_some()
+}
+
 /// UTF-16 without a BOM, only when one byte of each pair is usually NUL
 /// (the ASCII-range pattern) and that endianness decodes to text. Pure CJK
 /// UTF-16 has no NULs, so it is left alone rather than guessed.
 fn try_utf16_without_bom(bytes: &[u8]) -> Option<(String, Encoding)> {
+    let encoding = utf16_byte_order(bytes)?;
+    let from_bytes = match encoding {
+        Encoding::Utf16LeNoBom => u16::from_le_bytes,
+        Encoding::Utf16BeNoBom => u16::from_be_bytes,
+        _ => return None,
+    };
+    let text = decode_utf16(bytes, from_bytes).ok()?;
+    if text_score(&text) <= 0 {
+        return None;
+    }
+    Some((text, encoding))
+}
+
+fn utf16_byte_order(bytes: &[u8]) -> Option<Encoding> {
     if bytes.len() < 8 || !bytes.len().is_multiple_of(2) {
         return None;
     }
@@ -242,24 +263,13 @@ fn try_utf16_without_bom(bytes: &[u8]) -> Option<(String, Encoding)> {
     let odd_nuls = bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
     let mostly = |nuls: usize| nuls * 4 >= units * 3;
     let rare = |nuls: usize| nuls * 4 < units;
-    let (from_bytes, encoding) = if mostly(odd_nuls) && rare(even_nuls) {
-        (
-            u16::from_le_bytes as fn([u8; 2]) -> u16,
-            Encoding::Utf16LeNoBom,
-        )
+    if mostly(odd_nuls) && rare(even_nuls) {
+        Some(Encoding::Utf16LeNoBom)
     } else if mostly(even_nuls) && rare(odd_nuls) {
-        (
-            u16::from_be_bytes as fn([u8; 2]) -> u16,
-            Encoding::Utf16BeNoBom,
-        )
+        Some(Encoding::Utf16BeNoBom)
     } else {
-        return None;
-    };
-    let text = decode_utf16(bytes, from_bytes).ok()?;
-    if text_score(&text) <= 0 {
-        return None;
+        None
     }
-    Some((text, encoding))
 }
 
 fn text_score(text: &str) -> i32 {

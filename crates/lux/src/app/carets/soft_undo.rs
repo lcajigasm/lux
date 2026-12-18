@@ -70,6 +70,18 @@ impl App {
         self.carets.soft_undo.active.settle(current, version);
     }
 
+    /// Cancelling a search restores its opening selection without adding
+    /// another history step after the last explicit Find Next.
+    pub(crate) fn restore_search_baseline(&mut self) {
+        self.follow_active_tab();
+        let current = self.selection_snapshot();
+        let version = self.history.state_id();
+        self.carets
+            .soft_undo
+            .active
+            .after_edit(&[], current, version);
+    }
+
     /// Keeps remembered selections on the same text after `edits`.
     pub(crate) fn note_edit_for_soft_undo(&mut self, edits: &[Edit]) {
         // An edit makes a previewed file an ordinary tab (ST-NAV-01).

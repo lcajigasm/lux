@@ -1,16 +1,16 @@
 use std::path::Path;
 use std::thread;
 
-use lux_core::buffer::Buffer;
-use lux_lsp::async_lsp::lsp_types::{FormattingOptions, Position, TextEdit};
-use lux_lsp::{Completion, Formatting, Hover, Navigation};
+use lux_core::buffer::IndentStyle;
+use lux_lsp::async_lsp::lsp_types::{FormattingOptions, Position};
+use lux_lsp::{Completion, Formatting, Hover};
 use lux_platform::PlatformContext;
 
 use super::LspEvent;
 use crate::app::App;
 
 /// Says why a language command did nothing instead of failing silently.
-fn report_no_server(app: &mut App) {
+pub(super) fn report_no_server(app: &mut App) {
     let starting = app
         .ui
         .lsp
@@ -140,57 +140,11 @@ pub(crate) fn request_hover(app: &mut App, ctx: &dyn PlatformContext) {
 }
 
 pub(crate) fn goto_definition(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = app.ui.lsp.session() else {
-        report_no_server(app);
-        return;
-    };
-    let Some(url) = app.ui.lsp.server_url() else {
-        return;
-    };
-
-    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
-
-    let sender = app.ui.lsp.sender.clone();
-    let waker = ctx.background_waker();
-
-    thread::Builder::new()
-        .name("lux-lsp-definition".into())
-        .spawn(move || {
-            let nav = Navigation::new(session);
-            if let Ok(locations) = pollster::block_on(nav.definition(&url, lsp_pos))
-                && sender.send(LspEvent::DefinitionReady { locations }).is_ok()
-            {
-                waker();
-            }
-        })
-        .ok();
+    super::navigation::request(app, ctx, super::navigation::Kind::Definitions);
 }
 
 pub(crate) fn find_references(app: &mut App, ctx: &dyn PlatformContext) {
-    let Some(session) = app.ui.lsp.session() else {
-        report_no_server(app);
-        return;
-    };
-    let Some(url) = app.ui.lsp.server_url() else {
-        return;
-    };
-
-    let lsp_pos = super::lsp_position(&app.buffer, app.cursors.primary().head);
-
-    let sender = app.ui.lsp.sender.clone();
-    let waker = ctx.background_waker();
-
-    thread::Builder::new()
-        .name("lux-lsp-references".into())
-        .spawn(move || {
-            let nav = Navigation::new(session);
-            if let Ok(locations) = pollster::block_on(nav.references(&url, lsp_pos, true))
-                && sender.send(LspEvent::ReferencesReady { locations }).is_ok()
-            {
-                waker();
-            }
-        })
-        .ok();
+    super::navigation::request(app, ctx, super::navigation::Kind::References);
 }
 
 pub(crate) fn format_document(app: &mut App, ctx: &dyn PlatformContext) {
@@ -202,43 +156,50 @@ pub(crate) fn format_document(app: &mut App, ctx: &dyn PlatformContext) {
         return;
     };
 
+    if !super::formatting::can_format(app) {
+        return;
+    }
+    let Some(sync) = app.ui.lsp.sync() else {
+        return;
+    };
+    let snapshot = app.buffer.clone();
+    let indent = snapshot.indent();
+    let options = FormattingOptions {
+        tab_size: u32::from(indent.width.max(1)),
+        insert_spaces: indent.style == IndentStyle::Spaces,
+        ..Default::default()
+    };
     let sender = app.ui.lsp.sender.clone();
     let waker = ctx.background_waker();
 
-    thread::Builder::new()
+    if let Err(error) = thread::Builder::new()
         .name("lux-lsp-format".into())
         .spawn(move || {
-            let fmt = Formatting::new(session);
-            if let Ok(edits) = pollster::block_on(fmt.document(
-                &url,
-                FormattingOptions {
-                    tab_size: 4,
-                    insert_spaces: true,
-                    ..Default::default()
-                },
-            )) && sender.send(LspEvent::FormattingReady { edits }).is_ok()
+            // The server formats its own document. A missed didChange can
+            // otherwise make perfectly valid ranges refer to the wrong text.
+            let result = if sync
+                .text(&url)
+                .is_some_and(|text| snapshot.rope() == text.as_str())
             {
+                pollster::block_on(Formatting::new(session).document(&url, options))
+                    .map_err(|error| error.to_string())
+                    .and_then(|edits| super::formatting::prepare(&snapshot, edits))
+            } else {
+                Err("language server document is out of sync".into())
+            };
+            let event = LspEvent::FormattingReady {
+                url,
+                revision: snapshot.revision(),
+                result,
+            };
+            if sender.send(event).is_ok() {
                 waker();
             }
         })
-        .ok();
-}
-
-/// Previews `target_line` (0-based) and `target_col` (0-based) of `target_path`
-/// in a transient preview tab (V-01), recording the previous tab, carets, and
-/// scroll so Escape restores them.
-pub(crate) fn preview_location(
-    app: &mut App,
-    target_path: &Path,
-    target_line: usize,
-    target_col: usize,
-) {
-    crate::goto::preview::preview_file(
-        app,
-        target_path.to_path_buf(),
-        Some(target_line as u32 + 1),
-        Some(target_col as u32 + 1),
-    );
+    {
+        app.documents.message = Some(format!("Could not start formatter: {error}"));
+        app.scheduler.invalidate_all();
+    }
 }
 
 /// Moves to `target_line` of `target_path`. A file that is not open yet is
@@ -271,30 +232,6 @@ pub(crate) fn jump_to_location(
             Some(target_line as u32 + 1),
             None,
         );
-    }
-}
-
-pub(crate) fn apply_lsp_edits(app: &mut App, edits: &[TextEdit]) {
-    if edits.is_empty() {
-        return;
-    }
-    let mut sorted = edits.to_vec();
-    sorted.sort_by_key(|e| std::cmp::Reverse(e.range.start));
-
-    let mut current_text = app.buffer.text();
-    for edit in sorted {
-        let start_byte = position_to_byte_offset(&current_text, edit.range.start);
-        let end_byte = position_to_byte_offset(&current_text, edit.range.end);
-        let mut new_text = String::with_capacity(current_text.len() + edit.new_text.len());
-        new_text.push_str(&current_text[..start_byte]);
-        new_text.push_str(&edit.new_text);
-        new_text.push_str(&current_text[end_byte..]);
-        current_text = new_text;
-    }
-
-    if let Ok(new_buf) = Buffer::from_bytes(current_text.as_bytes()) {
-        app.buffer = new_buf;
-        app.update_syntax_on_open();
     }
 }
 

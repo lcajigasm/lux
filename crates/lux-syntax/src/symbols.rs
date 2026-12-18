@@ -57,6 +57,10 @@ pub fn document_symbols(doc: &Document, source: &str) -> Vec<DocumentSymbol> {
         return extract_fallback_symbols(source);
     };
 
+    tree_symbols(tree, source)
+}
+
+pub(crate) fn tree_symbols(tree: &tree_sitter::Tree, source: &str) -> Vec<DocumentSymbol> {
     let mut symbols = Vec::new();
     let mut cursor = tree.root_node().walk();
 
@@ -95,7 +99,7 @@ pub fn document_symbols(doc: &Document, source: &str) -> Vec<DocumentSymbol> {
     }
 }
 
-fn classify_node(kind: &str) -> Option<SymbolKind> {
+pub(crate) fn classify_node(kind: &str) -> Option<SymbolKind> {
     match kind {
         "function_item" | "function_definition" | "function_declaration" | "arrow_function" => {
             Some(SymbolKind::Function)

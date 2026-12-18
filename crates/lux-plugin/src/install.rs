@@ -56,6 +56,18 @@ struct Trust {
     trusted: bool,
 }
 
+/// Plugin IDs and component names must be single portable path segments.
+pub fn valid_name(name: &str) -> bool {
+    name.len() <= 128
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 /// Copy `src` into `dest_root/id` if `src/trust.json` says trusted.
 pub fn install_from_dir(src: &Path, dest_root: &Path) -> Result<InstalledPlugin, InstallError> {
     let trust: Trust = serde_json::from_slice(&fs::read(src.join("trust.json"))?)
@@ -65,8 +77,25 @@ pub fn install_from_dir(src: &Path, dest_root: &Path) -> Result<InstalledPlugin,
     }
     let manifest: Manifest = serde_json::from_slice(&fs::read(src.join("lux-plugin.json"))?)
         .map_err(|_| InstallError::Manifest)?;
+    if !valid_name(&manifest.id)
+        || manifest.version != 1
+        || (!manifest.wasm.is_empty() && !valid_name(&manifest.wasm))
+    {
+        return Err(InstallError::Manifest);
+    }
     let dest = dest_root.join(&manifest.id);
-    fs::create_dir_all(&dest)?;
+    if dest.try_exists()? || dest.symlink_metadata().is_ok() {
+        return Err(InstallError::Io(std::io::Error::from(
+            std::io::ErrorKind::AlreadyExists,
+        )));
+    }
+    for entry in fs::read_dir(src)? {
+        if entry?.file_type()?.is_symlink() {
+            return Err(InstallError::Manifest);
+        }
+    }
+    fs::create_dir_all(dest_root)?;
+    fs::create_dir(&dest)?;
     let wasm_name = if manifest.wasm.is_empty() {
         "plugin.wasm".into()
     } else {

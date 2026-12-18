@@ -19,7 +19,7 @@ pub fn run<H: PlatformEventHandler + 'static>(handler: H) -> Result<(), Platform
         .build()
         .map_err(|e| PlatformError::Window(e.to_string()))?;
     let accessibility_proxy = event_loop.create_proxy();
-    let clipboard = ArboardClipboard::new()?;
+    let clipboard = ArboardClipboard::default();
     let mut app = DesktopApp::new(handler, clipboard, accessibility_proxy);
     event_loop
         .run_app(&mut app)

@@ -124,6 +124,22 @@ mod tests {
     }
 
     #[test]
+    fn scrollback_is_bounded_even_when_a_child_floods_the_terminal() {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "awk 'BEGIN { for (i=0;i<12000;i++) print i; print \"end-of-stream\" }'",
+        ]);
+        let pty = crate::Pty::spawn(cmd, small_size()).unwrap();
+        assert!(wait_until(Duration::from_secs(10), || pty
+            .snapshot()
+            .contains("end-of-stream")));
+        assert_eq!(pty.scrollback_position().history_lines, 10_000);
+        pty.scroll(Scroll::Top);
+        assert_eq!(pty.scrollback_position().display_offset, 10_000);
+    }
+
+    #[test]
     fn scroll_reveals_history_the_live_viewport_no_longer_shows() {
         let mut cmd = CommandBuilder::new("/bin/sh");
         cmd.args([

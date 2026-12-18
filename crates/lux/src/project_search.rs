@@ -1,5 +1,6 @@
 //! Project-wide search and replace in files (embedded ripgrep engine & diff preview).
 
+mod excerpts;
 use lux_platform::event::KeyEvent;
 use lux_platform::{Key, NamedKey, PlatformContext};
 use lux_search::find_in_files::{
@@ -9,7 +10,7 @@ use lux_search::find_in_files::{
 /// Default upper bound on results for project-wide searches so runaway
 /// queries (e.g. matching a single letter across 50k files) stay responsive.
 pub(crate) const DEFAULT_MAX_RESULTS: usize = 10_000;
-use lux_search::replace_preview::{FileApplyResult, ReplacementPreview, build_preview};
+use lux_search::replace_preview::{ReplacementPreview, build_preview};
 use std::path::{Path, PathBuf};
 
 #[allow(unused_imports)]
@@ -32,6 +33,8 @@ pub(crate) struct ProjectSearchState {
     pub(crate) replace_query: crate::field::QueryField,
     pub(crate) files_to_include: String,
     pub(crate) files_to_exclude: String,
+    pub(crate) excerpts_enabled: bool,
+    pub(crate) drafts: Option<std::collections::BTreeMap<usize, String>>,
     pub(crate) is_replace: bool,
     pub(crate) stream: Option<SearchStream>,
     pub(crate) matches: Vec<SearchMatch>,
@@ -78,6 +81,8 @@ impl ProjectSearchState {
             replace_query: crate::field::QueryField::new(),
             files_to_include: String::new(),
             files_to_exclude: String::new(),
+            excerpts_enabled: false,
+            drafts: None,
             is_replace,
             stream: None,
             matches: Vec::new(),
@@ -138,6 +143,8 @@ impl ProjectSearchState {
             self.status_message = None;
             return;
         };
+        self.matches.clear();
+        self.preview = None;
         options.unsaved_buffers = unsaved_buffers;
         match find_in_files_notify(root, &query, &options, self.waker.clone()) {
             Ok(stream) => {
@@ -161,17 +168,34 @@ impl ProjectSearchState {
             self.matches.extend(new_matches);
             if stream.is_finished() {
                 self.stream = None;
+                if self.is_replace && self.focused_field == SearchField::Replace {
+                    self.build_replace_preview();
+                }
             }
         }
     }
 
     pub(crate) fn build_replace_preview(&mut self) {
-        if !self.is_replace || self.find_query.is_empty() {
+        if self.record_draft() {
             return;
         }
+        self.preview = None;
+        if !self.is_replace
+            || self.find_query.trim().is_empty()
+            || self.stream.is_some()
+            || self.matches.is_empty()
+        {
+            return;
+        }
+        let pattern = self.find_query.trim();
+        let pattern = if self.whole_word {
+            format!(r"\b(?:{pattern})\b")
+        } else {
+            pattern.to_owned()
+        };
         match build_preview(
             &self.matches,
-            &self.find_query,
+            &pattern,
             &self.replace_query,
             self.case_insensitive,
         ) {
@@ -186,13 +210,6 @@ impl ProjectSearchState {
                 self.status_message = Some(e.to_string());
             }
         }
-    }
-
-    pub(crate) fn apply_replace(&mut self) -> Option<Vec<FileApplyResult>> {
-        let preview = self.preview.take()?;
-        let results = preview.apply();
-        self.status_message = Some(format!("Applied changes to {} files", results.len()));
-        Some(results)
     }
 
     pub(crate) fn select_next(&mut self) {
@@ -299,8 +316,11 @@ pub(crate) fn handle_project_search_key(
 
     let root = workspace_root(app);
 
+    if excerpts::handle(app, ctx, event, &root) {
+        app.scheduler.invalidate_all();
+        return true;
+    }
     let state = app.ui.project_search.as_mut().unwrap();
-
     match &event.key {
         Key::Named(NamedKey::Escape) => {
             app.ui.project_search = None;
@@ -352,9 +372,22 @@ pub(crate) fn handle_project_search_key(
         }
         Key::Named(NamedKey::Enter) => {
             if state.is_replace && state.focused_field == SearchField::Replace {
-                state.build_replace_preview();
-                let _ = state.apply_replace();
-                app.ui.project_search = None;
+                // Only commit the preview already shown. Never accept new
+                // matches arriving concurrently with the confirmation key.
+                if let Some(preview) = state.preview.take() {
+                    let dirty = collect_unsaved_buffers(app)
+                        .into_iter()
+                        .map(|b| b.path)
+                        .collect::<Vec<_>>();
+                    app.ui.project_search = None;
+                    crate::ui_io::spawn(app, Some(ctx), move || {
+                        Some(crate::ui_io::Done::ProjectReplaced(
+                            preview.apply_checked(&dirty),
+                        ))
+                    });
+                } else {
+                    state.build_replace_preview();
+                }
                 app.scheduler.invalidate_all();
                 true
             } else {
@@ -431,6 +464,11 @@ pub(crate) fn open_project_find(app: &mut crate::app::App) {
         String::new()
     };
     let mut state = ProjectSearchState::new(false);
+    state.excerpts_enabled = app
+        .ui
+        .settings
+        .experimental_flags()
+        .contains(&"experimental.editableExcerpts");
     state.find_query = crate::field::QueryField::from_text(initial_query);
     state.waker = app.ui.session.waker();
     let root = workspace_root(app);
@@ -456,123 +494,4 @@ pub(crate) fn open_project_replace(app: &mut crate::app::App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::find_results::format_find_results;
-
-    impl ProjectSearchState {
-        /// Blocks on the panel stream; domain tests only. The app-level
-        /// tests drive the real wake path instead.
-        fn wait_until_done(&mut self) {
-            if let Some(stream) = &mut self.stream {
-                stream.wait_until_done();
-                self.matches = stream.matches().to_vec();
-                self.stream = None;
-            }
-        }
-    }
-
-    #[test]
-    fn project_search_state_lifecycle() {
-        let mut state = ProjectSearchState::new(false);
-        assert_eq!(state.focused_field, SearchField::Find);
-        assert!(state.matches.is_empty());
-
-        let temp_dir = tempfile::tempdir().unwrap();
-        let file_path = temp_dir.path().join("test.txt");
-        std::fs::write(&file_path, "apple\nbanana\napricot\n").unwrap();
-
-        state.find_query = crate::field::QueryField::from_text("ap");
-        state.start_search(temp_dir.path());
-        state.wait_until_done();
-        assert!(!state.matches.is_empty());
-
-        state.select_next();
-        assert_eq!(state.selected_index, 1);
-        state.select_prev();
-        assert_eq!(state.selected_index, 0);
-    }
-
-    #[test]
-    fn project_replace_preview_and_apply() {
-        let mut state = ProjectSearchState::new(true);
-        let temp_dir = tempfile::tempdir().unwrap();
-        let file_path = temp_dir.path().join("replace_me.txt");
-        std::fs::write(&file_path, "hello world\n").unwrap();
-
-        state.find_query = crate::field::QueryField::from_text("hello");
-        state.replace_query = crate::field::QueryField::from_text("hi");
-        state.start_search(temp_dir.path());
-        state.wait_until_done();
-        assert_eq!(state.matches.len(), 1);
-
-        state.build_replace_preview();
-        assert!(state.preview.is_some());
-
-        let results = state.apply_replace().unwrap();
-        assert_eq!(results.len(), 1);
-        let content = std::fs::read_to_string(&file_path).unwrap();
-        assert_eq!(content, "hi world\n");
-    }
-
-    #[test]
-    fn project_search_with_file_filters() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let rs_file = temp_dir.path().join("main.rs");
-        let toml_file = temp_dir.path().join("Cargo.toml");
-        std::fs::write(&rs_file, "find_target in rust").unwrap();
-        std::fs::write(&toml_file, "find_target in toml").unwrap();
-
-        let mut state = ProjectSearchState::new(false);
-        state.find_query = crate::field::QueryField::from_text("find_target");
-        state.where_query = crate::field::QueryField::from_text("*.toml, -*.rs");
-        state.start_search(temp_dir.path());
-        state.wait_until_done();
-
-        assert_eq!(state.matches.len(), 1);
-        assert!(state.matches[0].path.ends_with("Cargo.toml"));
-    }
-
-    #[test]
-    fn format_and_parse_find_results() {
-        let matches = vec![
-            SearchMatch {
-                path: PathBuf::from("/path/to/file1.rs"),
-                line_number: 10,
-                column: 8,
-                line: "pub fn test1() {}".to_string(),
-                before_context: Vec::new(),
-                after_context: Vec::new(),
-            },
-            SearchMatch {
-                path: PathBuf::from("/path/to/file1.rs"),
-                line_number: 25,
-                column: 1,
-                line: "test1();".to_string(),
-                before_context: Vec::new(),
-                after_context: Vec::new(),
-            },
-            SearchMatch {
-                path: PathBuf::from("/path/to/file2.rs"),
-                line_number: 5,
-                column: 5,
-                line: "use test1;".to_string(),
-                before_context: Vec::new(),
-                after_context: Vec::new(),
-            },
-        ];
-
-        let formatted = format_find_results("test1", None, &matches, 7);
-        assert!(formatted.starts_with("Searching files for \"test1\"\n\n"));
-        assert!(formatted.contains("/path/to/file1.rs:"));
-        assert!(formatted.contains("    10: pub fn test1() {}"));
-        assert!(formatted.contains("\n3 matches across 2 files (7 files searched)\n"));
-
-        let buffer = lux_core::buffer::Buffer::from_bytes(formatted.as_bytes()).unwrap();
-        let parsed = parse_matches_from_buffer(&buffer, std::path::Path::new("/"));
-        assert_eq!(parsed.len(), 3);
-        assert_eq!(parsed[0].line_number, 10);
-        assert_eq!(parsed[1].line_number, 25);
-        assert_eq!(parsed[2].line_number, 5);
-    }
-}
+mod tests;

@@ -13,6 +13,28 @@ use super::wrap::place_byte;
 use super::{EditorViewFrame, SelectionRect, VisibleLine};
 
 impl EditorViewFrame {
+    /// Byte ranges from language servers do not need a grapheme count from
+    /// line start. Avoid scanning and allocating long line prefixes per frame.
+    pub fn byte_range_rects(
+        &self,
+        buffer: &Buffer,
+        bytes: std::ops::Range<usize>,
+        line_height: f32,
+    ) -> Vec<SelectionRect> {
+        let mut out = Vec::new();
+        if bytes.start <= bytes.end && bytes.end <= buffer.len_bytes() {
+            append(
+                &self.lines,
+                buffer,
+                (buffer.byte_to_line(bytes.start), bytes.start),
+                (buffer.byte_to_line(bytes.end), bytes.end),
+                line_height,
+                &mut out,
+            );
+        }
+        out
+    }
+
     /// Rectangles covering `start..end` on the lines of this frame, in
     /// document pixels (before scroll and the text origin are applied).
     /// Lines outside the frame produce nothing.
@@ -38,21 +60,69 @@ pub(super) fn push_range_rects(
     line_height: f32,
     out: &mut Vec<SelectionRect>,
 ) {
-    let first = lines.partition_point(|line| line.index < start.line);
+    append(
+        lines,
+        buffer,
+        (start.line, start.byte),
+        (end.line, end.byte),
+        line_height,
+        out,
+    );
+}
+
+fn append(
+    lines: &[VisibleLine],
+    buffer: &Buffer,
+    (start_line, start_byte): (usize, usize),
+    (end_line, end_byte): (usize, usize),
+    line_height: f32,
+    out: &mut Vec<SelectionRect>,
+) {
+    let first = lines.partition_point(|line| line.index < start_line);
     for line in &lines[first..] {
-        if line.index > end.line {
+        if line.index > end_line {
             break;
         }
         let Some(line_start) = buffer.line_start_byte(line.index) else {
             continue;
         };
-        let (x_start, row_start) = if line.index == start.line {
-            place_byte(&line.layout, start.byte - line_start)
+        if line.layout.has_rtl() && start_byte < end_byte {
+            // A logical selection can consist of multiple non-contiguous
+            // visual intervals, even when it occupies a single row.
+            let lo = start_byte.saturating_sub(line_start);
+            let hi = end_byte.saturating_sub(line_start);
+            let mut active: Option<SelectionRect> = None;
+            for cluster in line.layout.clusters() {
+                let y = line.top + cluster.row as f32 * line_height;
+                let selected = cluster.byte_range.start < hi && cluster.byte_range.end > lo;
+                if (!selected || active.as_ref().is_some_and(|r| r.y != y))
+                    && let Some(rect) = active.take()
+                {
+                    out.push(rect);
+                }
+                if selected {
+                    let rect = active.get_or_insert(SelectionRect {
+                        line: line.index,
+                        visual_row: line.visual_index,
+                        x_start: cluster.x,
+                        x_end: cluster.x,
+                        y,
+                    });
+                    rect.x_end = cluster.x + cluster.advance;
+                }
+            }
+            if let Some(rect) = active {
+                out.push(rect);
+            }
+            continue;
+        }
+        let (x_start, row_start) = if line.index == start_line {
+            place_byte(&line.layout, start_byte - line_start)
         } else {
             (0.0, 0)
         };
-        let (x_end, row_end) = if line.index == end.line {
-            place_byte(&line.layout, end.byte - line_start)
+        let (x_end, row_end) = if line.index == end_line {
+            place_byte(&line.layout, end_byte - line_start)
         } else {
             (line.layout.width(), last_row(&line.layout))
         };

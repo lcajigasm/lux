@@ -61,7 +61,9 @@ fn apply_lsp_text_edits_replaces_correct_ranges() {
         new_text: "new_func".into(),
     }];
 
-    actions::apply_lsp_edits(&mut app, &edits);
+    let revision = app.buffer.revision();
+    let result = formatting::prepare(&app.buffer, edits);
+    assert!(formatting::finish(&mut app, revision, result));
     assert_eq!(app.buffer.text(), "fn new_func() {}\n");
 }
 

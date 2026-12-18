@@ -131,6 +131,7 @@ fn the_status_bar_is_set_in_the_ui_face_at_12_pt() {
         None,
         false,
         None,
+        None,
         &mut quads,
         &mut glyphs,
     );

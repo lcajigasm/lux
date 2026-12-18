@@ -20,6 +20,38 @@ use async_lsp::lsp_types::{
 
 use crate::session::ServerSession;
 
+pub(crate) fn client_capabilities() -> async_lsp::lsp_types::SemanticTokensClientCapabilities {
+    use async_lsp::lsp_types::{
+        SemanticTokenType as Kind, SemanticTokensClientCapabilities,
+        SemanticTokensClientCapabilitiesRequests, SemanticTokensFullOptions, TokenFormat,
+    };
+    SemanticTokensClientCapabilities {
+        requests: SemanticTokensClientCapabilitiesRequests {
+            full: Some(SemanticTokensFullOptions::Bool(true)),
+            range: None,
+        },
+        formats: vec![TokenFormat::RELATIVE],
+        token_types: vec![
+            Kind::NAMESPACE,
+            Kind::TYPE,
+            Kind::CLASS,
+            Kind::ENUM,
+            Kind::INTERFACE,
+            Kind::STRUCT,
+            Kind::TYPE_PARAMETER,
+            Kind::PARAMETER,
+            Kind::VARIABLE,
+            Kind::PROPERTY,
+            Kind::ENUM_MEMBER,
+            Kind::FUNCTION,
+            Kind::METHOD,
+            Kind::MACRO,
+        ],
+        augments_syntax_tokens: Some(true),
+        ..Default::default()
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SemanticTokensError {
     #[error("language server is not connected")]
@@ -100,9 +132,9 @@ fn resolve_tokens(raw: &[SemanticToken], legend: &SemanticTokensLegend) -> Vec<R
     let mut resolved = Vec::with_capacity(raw.len());
     for token in raw {
         if token.delta_line == 0 {
-            start_char += token.delta_start;
+            start_char = start_char.saturating_add(token.delta_start);
         } else {
-            line += token.delta_line;
+            line = line.saturating_add(token.delta_line);
             start_char = token.delta_start;
         }
         let token_type = legend
@@ -113,6 +145,7 @@ fn resolve_tokens(raw: &[SemanticToken], legend: &SemanticTokensLegend) -> Vec<R
         let modifiers = legend
             .token_modifiers
             .iter()
+            .take(32)
             .enumerate()
             .filter(|(bit, _)| token.token_modifiers_bitset & (1 << bit) != 0)
             .map(|(_, modifier)| modifier.as_str().to_string())

@@ -95,6 +95,7 @@ pub(crate) struct OpenRequest {
     pub(crate) wake: Wake,
     pub(crate) language: &'static str,
     pub(crate) root: std::path::PathBuf,
+    pub(crate) command: Option<std::path::PathBuf>,
     pub(crate) url: Url,
     pub(crate) text: String,
 }
@@ -116,6 +117,7 @@ fn open_on_worker(request: OpenRequest) {
         wake,
         language,
         root,
+        command,
         url,
         text,
     } = request;
@@ -128,17 +130,18 @@ fn open_on_worker(request: OpenRequest) {
         .ok()
         .and_then(|path| Url::from_file_path(canonical(&path)).ok())
         .unwrap_or_else(|| url.clone());
-    let session = match lux_lsp::block_on(registry.get_or_start(language, &root)) {
-        Ok(session) => session,
-        Err(error) => {
-            let _ = sender.send(LspEvent::SessionFailed {
-                url,
-                message: format!("No {language} language server: {error}"),
-            });
-            wake();
-            return;
-        }
-    };
+    let session =
+        match lux_lsp::block_on(registry.get_or_start_with(language, &root, command.as_deref())) {
+            Ok(session) => session,
+            Err(error) => {
+                let _ = sender.send(LspEvent::SessionFailed {
+                    url,
+                    message: format!("No {language} language server: {error}"),
+                });
+                wake();
+                return;
+            }
+        };
     // `get_or_start` returns while the server is still initializing; a
     // `didOpen` sent then fails with "not connected".
     if let Err(reason) = wait_until_running(&session) {

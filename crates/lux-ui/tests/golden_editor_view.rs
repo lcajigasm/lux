@@ -450,3 +450,33 @@ fn indent_guides_never_sit_on_the_first_glyph() {
         assert_eq!(line.active_guide, None, "line {index}");
     }
 }
+
+#[test]
+fn whitespace_follows_wrapped_clusters_without_changing_rulers_or_selections() {
+    let mut view = build_view();
+    view.metrics_mut().word_wrap = true;
+    view.metrics_mut().column_rulers.push(usize::MAX);
+    let text = "one two three four five six seven eight nine ten\n\tend";
+    let buffer = Buffer::from_bytes(text.as_bytes()).unwrap();
+    let cursors = MultiCursor::new(Selection::new(
+        Position::document_start(),
+        Position::from_char(&buffer, 24),
+    ));
+    let viewport = Viewport {
+        width: 185.0,
+        height: 600.0,
+        scroll_x: 0.0,
+        scroll_y: 0.0,
+    };
+    let before = view.build_frame(&buffer, &cursors, &viewport, Duration::ZERO, None);
+    assert!(before.whitespace.is_empty());
+    assert!(before.column_ruler_x[2].is_finite());
+    view.set_show_whitespace(true);
+    let after = view.build_frame(&buffer, &cursors, &viewport, Duration::ZERO, None);
+    assert_eq!(before.selections, after.selections);
+    assert_eq!(before.column_ruler_x, after.column_ruler_x);
+    assert!(after.whitespace.iter().any(|m| !m.is_tab && m.y > 0.0));
+    assert!(after.whitespace.iter().any(|m| m.is_tab));
+    assert!(after.selections.iter().any(|r| r.y > 0.0));
+    assert_eq!(buffer.text(), text);
+}

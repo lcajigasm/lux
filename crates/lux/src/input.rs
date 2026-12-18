@@ -64,13 +64,17 @@ impl App {
     }
 
     pub(crate) fn reset_goal_columns(&mut self) {
+        self.update_goal_columns();
+        self.reveal_primary_cursor();
+    }
+
+    pub(crate) fn update_goal_columns(&mut self) {
         self.carets.goal_columns = self
             .cursors
             .cursors()
             .iter()
             .map(|s| s.head.column)
             .collect();
-        self.reveal_primary_cursor();
     }
 
     pub(crate) fn reveal_primary_cursor(&mut self) {
@@ -118,7 +122,6 @@ impl App {
         self.note_minimap_input(text, before);
     }
 
-    #[allow(dead_code)]
     pub(crate) fn expand_snippet(&mut self, template: &str) {
         if self.buffer.is_huge_file_mode() || self.editing_blocked() {
             return;
@@ -530,6 +533,7 @@ pub(crate) mod clipboard;
 pub(crate) mod comment;
 pub(crate) mod dispatch;
 mod indent;
+pub(crate) mod keybindings;
 mod motion;
 pub(crate) use motion::shortcut_letter;
 mod mouse;

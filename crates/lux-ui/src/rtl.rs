@@ -8,6 +8,9 @@ pub enum Direction {
 
 pub fn direction_for(text: &str) -> Direction {
     for c in text.chars() {
+        if !c.is_alphabetic() {
+            continue;
+        }
         match c {
             '\u{0590}'..='\u{05FF}'
             | '\u{0600}'..='\u{06FF}'
@@ -16,8 +19,7 @@ pub fn direction_for(text: &str) -> Direction {
             | '\u{08A0}'..='\u{08FF}'
             | '\u{FB50}'..='\u{FDFF}'
             | '\u{FE70}'..='\u{FEFF}' => return Direction::Rtl,
-            'A'..='Z' | 'a'..='z' => return Direction::Ltr,
-            _ => {}
+            _ => return Direction::Ltr,
         }
     }
     Direction::Ltr

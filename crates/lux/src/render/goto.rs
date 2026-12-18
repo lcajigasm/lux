@@ -29,7 +29,9 @@ pub(crate) fn render_goto(
 ) {
     let now = std::time::Instant::now();
     let reduced = crate::overlay_motion::reduced_motion();
-    let placeholder = if goto.query.as_str().starts_with(':') {
+    let placeholder = if let crate::goto::GotoMode::Locations(kind) = goto.mode {
+        kind.placeholder()
+    } else if goto.query.as_str().starts_with(':') {
         "Go to line…"
     } else if goto.mode == crate::goto::GotoMode::ProjectSymbols {
         "Go to symbol…"

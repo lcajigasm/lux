@@ -43,6 +43,7 @@ impl SidebarState {
 /// Opens `path` as the sidebar's folder. The header shows at once; the
 /// first level of entries is read on the worker.
 pub(crate) fn open_root(app: &mut App, path: PathBuf) {
+    app.ui.status_bar.notice = None;
     app.ui.sidebar = Some(SidebarState::unread(path.clone()));
     submit(app, Job::ReadRoot(path));
 }
@@ -70,16 +71,30 @@ pub(crate) fn apply_root(app: &mut App, read: RootRead) {
     };
     let unread =
         |tree: &FileTree| tree.root_path() == path && tree.unread_dir(tree.root()).is_some();
-    if sidebar.tree.as_ref().is_some_and(unread) {
-        let installed = sidebar.tree.as_mut().map(|tree| tree.install_root(read));
-        if matches!(installed, Some(Err(_))) && sidebar.extra.is_empty() {
+    let error = if let Some(tree) = sidebar.tree.as_mut().filter(|tree| unread(tree)) {
+        let error = tree.install_root(read).err();
+        if error.is_some() && sidebar.extra.is_empty() {
             app.ui.sidebar = None;
             app.update_viewport_dimensions();
         }
+        error
     } else if let Some(index) = sidebar.extra.iter().position(|f| unread(&f.tree))
-        && sidebar.extra[index].tree.install_root(read).is_err()
+        && let Err(error) = sidebar.extra[index].tree.install_root(read)
     {
         sidebar.extra.remove(index);
+        Some(error)
+    } else {
+        None
+    };
+    if let Some(error) = error {
+        app.ui.status_bar.notice = Some(format!(
+            "×  Check folder access and reopen {} — {error} (click to dismiss)",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        app.ui.announcement = Some(format!(
+            "Cannot open {}: {error}. Check the path and permissions, then reopen the folder.",
+            path.display()
+        ));
     }
     app.scheduler.invalidate_all();
 }

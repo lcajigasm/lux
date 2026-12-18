@@ -271,3 +271,28 @@ fn dismissing_goto_anything_returns_to_the_group_it_was_opened_from() {
     assert_eq!(app.ui.split.active_pane, 0);
     assert_eq!(app.documents.active_tab, Some(first));
 }
+
+#[test]
+fn jump_history_and_mark_return_to_the_original_group_and_selection() {
+    use crate::goto::history;
+    use lux_core::multicursor::MultiCursor;
+    use lux_core::position::Position;
+    use lux_core::selection::Selection;
+    let (mut app, ids) = app(3);
+    app.set_layout(LayoutPreset::Columns2);
+    arrange(&mut app, &[&ids[..1], &ids[1..]], 0);
+    app.cursors = MultiCursor::new(Selection::cursor(Position::from_char(&app.buffer, 1)));
+    history::set_mark(&mut app);
+    app.focus_group(1);
+    history::visit_mark(&mut app, false);
+    assert_eq!(app.ui.split.active_pane, 0);
+    assert_eq!(app.documents.active_tab, Some(ids[0]));
+    assert_eq!(app.cursors.primary().head.char, 1);
+    history::travel(&mut app, false);
+    assert_eq!(app.ui.split.active_pane, 1);
+    assert_eq!(app.documents.active_tab, Some(ids[1]));
+    history::travel(&mut app, true);
+    assert_eq!(app.ui.split.active_pane, 0);
+    assert_eq!(app.documents.active_tab, Some(ids[0]));
+    assert_eq!(app.cursors.primary().head.char, 1);
+}

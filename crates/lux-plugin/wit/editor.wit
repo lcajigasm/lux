@@ -1,0 +1,11 @@
+package lux:editor@1.0.0;
+
+interface document {
+    /// Number of lines at invocation. Requires file-read.
+    line-count: func() -> u32;
+}
+
+world command {
+    import document;
+    export run: func() -> u32;
+}

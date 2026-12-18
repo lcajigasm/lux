@@ -1,6 +1,6 @@
 # Temas y fuentes
 
-Lux **1.8.4** incluye **20** temas de color y **8** fuentes de desarrollo
+Lux **1.10.0** incluye **20** temas de color y **8** fuentes de desarrollo
 empaquetadas. La UI de temas y fuentes está verificada en macOS
 ([STATUS.md](../../STATUS.md)). Detalle: [THEMES.md](../../THEMES.md).
 

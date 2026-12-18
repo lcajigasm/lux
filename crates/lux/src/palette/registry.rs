@@ -2,7 +2,7 @@
 
 use lux_ui::command_palette::{Command, CommandRegistry, When};
 
-pub(super) fn populate_registry(registry: &mut CommandRegistry) {
+pub(super) fn populate_registry(registry: &mut CommandRegistry, locale: lux_ui::Locale) {
     let _ = lux_ui::status_bar::register_commands(registry);
 
     let commands = [
@@ -44,6 +44,26 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "File: New View into File",
             "File",
         ),
+        ("edit.upper_case", "Edit: Upper Case", "Edit"),
+        ("edit.lower_case", "Edit: Lower Case", "Edit"),
+        ("edit.toggle_case", "Edit: Toggle Case", "Edit"),
+        ("edit.sort_lines", "Edit: Sort Lines Ascending", "Edit"),
+        (
+            "edit.sort_lines_descending",
+            "Edit: Sort Lines Descending",
+            "Edit",
+        ),
+        (
+            "edit.toggle_block_comment",
+            "Edit: Toggle Block Comment",
+            "Edit",
+        ),
+        ("goto.back", "Goto: Jump Back", "Goto"),
+        ("goto.forward", "Goto: Jump Forward", "Goto"),
+        ("goto.set_mark", "Goto: Set Mark", "Goto"),
+        ("goto.mark", "Goto: Go to Mark", "Goto"),
+        ("goto.select_to_mark", "Goto: Select to Mark", "Goto"),
+        ("goto.swap_mark", "Goto: Swap with Mark", "Goto"),
         ("edit.undo", "Edit: Undo", "Edit"),
         ("edit.redo", "Edit: Redo", "Edit"),
         ("edit.soft_undo", "Edit: Soft Undo", "Edit"),
@@ -225,6 +245,12 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
         ("find.prev_result", "Find: Previous Result", "Find"),
         ("goto.anything", "Goto: Goto Anything...", "Goto"),
         ("goto.line", "Goto: Go to Line...", "Goto"),
+        (
+            "selection.shrink_scope",
+            "Selection: Shrink to Previous Scope",
+            "Selection",
+        ),
+        ("goto.breadcrumbs", "Goto: Show Symbol Breadcrumbs", "Goto"),
         ("goto.symbol", "Goto: Go to Symbol in Document...", "Goto"),
         (
             "goto.symbol_in_project",
@@ -243,10 +269,19 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
         ("git.accept_current", "Git: Accept Current Change", "Git"),
         ("git.accept_incoming", "Git: Accept Incoming Change", "Git"),
         ("git.accept_both", "Git: Accept Both Changes", "Git"),
+        ("git.amend", "Git: Amend Last Commit…", "Git"),
+        ("git.blame_line", "Git: Blame Current Line", "Git"),
+        (
+            "git.diff_side_by_side",
+            "Git: Compare Buffer with HEAD Side by Side",
+            "Git",
+        ),
         ("git.commit_staged", "Git: Commit Staged Changes", "Git"),
         ("git.status", "Git: Refresh Status", "Git"),
         ("git.blame", "Git: Blame", "Git"),
         ("git.history", "Git: File History", "Git"),
+        ("lsp.restart", "LSP: Restart Language Server", "LSP"),
+        ("lsp.logs", "LSP: Show Language Server Log", "LSP"),
         ("lsp.goto_definition", "LSP: Go to Definition", "LSP"),
         ("lsp.find_references", "LSP: Find References", "LSP"),
         ("lsp.format_document", "LSP: Format Document", "LSP"),
@@ -268,12 +303,30 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "Terminal: Cancel Current Task",
             "Terminal",
         ),
+        ("workspaceEdit.rename", "LSP: Rename Symbol…", "LSP"),
+        (
+            "workspaceEdit.quickFix",
+            "LSP: Preview First Text Quick Fix",
+            "LSP",
+        ),
         ("terminal.clear", "Terminal: Clear Terminal", "Terminal"),
         (
             "plugin.install_samples",
             "Plugin: Install Sample Plugins",
             "Plugin",
         ),
+        (
+            "plugin.line_count",
+            "Plugin: Count Document Lines",
+            "Plugin",
+        ),
+        (
+            "plugin.disable_count",
+            "Plugin: Disable Line Count",
+            "Plugin",
+        ),
+        ("plugin.enable_count", "Plugin: Enable Line Count", "Plugin"),
+        ("plugin.remove_count", "Plugin: Remove Line Count", "Plugin"),
         ("plugin.run_echo", "Plugin: Run 'echo' Plugin", "Plugin"),
         (
             "plugin.run_fmt",
@@ -320,6 +373,17 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
             "Project",
         ),
         ("project.close_project", "Project: Close Project", "Project"),
+        (
+            "keys.inspect",
+            "Keyboard: Inspect Shortcut...",
+            "Preferences",
+        ),
+        (
+            "keys.reset",
+            "Keyboard: Reset Command Shortcuts...",
+            "Preferences",
+        ),
+        ("snippet.import", "Snippets: Import File...", "Snippets"),
         ("snippet.insert", "Snippets: Insert Snippet...", "Snippets"),
         ("snippet.next_tabstop", "Snippets: Next Tabstop", "Snippets"),
         (
@@ -338,6 +402,11 @@ pub(super) fn populate_registry(registry: &mut CommandRegistry) {
     ];
 
     for (id, title, category) in commands {
+        let title = match locale.t(id) {
+            "" => title,
+            translated if locale == lux_ui::Locale::Es => translated,
+            _ => title,
+        };
         // A command gated by an `experimental.*` flag is listed only while
         // the flag is on; the palette puts enabled flags in its context.
         let when = lux_config::experimental::flag_for_command(id)

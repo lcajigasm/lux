@@ -138,7 +138,7 @@ def text_column_end(rows, channels, y, width, background):
     return width
 
 
-def measure(path):
+def measure(path, editor_top=0):
     width, height, channels, rows = load_png(path)
     background_samples = []
     for y in range(int(height * 0.40), int(height * 0.80)):
@@ -153,7 +153,7 @@ def measure(path):
     width = text_column_end(rows, channels, int(height * 0.60), width, background)
     # Skip the tab strip and the status bar. The status bar (#414339) is
     # close to the selection and would otherwise win the row search.
-    y0 = int(height * 0.04)
+    y0 = max(editor_top, int(height * 0.04))
     y1 = int(height * 0.72)
     band_score = [0] * height
     rules = [None] * height
@@ -281,8 +281,9 @@ def main():
         raise SystemExit("usage: selection_contrast.py LINE.png WORD.png OUT_DIR")
     line_path, word_path, out_dir = sys.argv[1:]
     out = Path(out_dir)
-    line = measure(line_path)
-    word = measure(word_path)
+    # Both captures use --snapshot-scale 2 and a 36pt tab strip.
+    line = measure(line_path, 72)
+    word = measure(word_path, 72)
     lines = []
     for label, sample in (("line", line), ("word", word)):
         if sample["ratio"] < FLOOR:

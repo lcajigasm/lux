@@ -20,6 +20,7 @@ pub enum CommitError {
     NoCommitToAmend(Box<dyn std::error::Error + Send + Sync>),
     DecodeCommit(Box<dyn std::error::Error + Send + Sync>),
     MessageNotUtf8,
+    Policy(&'static str),
 }
 
 impl fmt::Display for CommitError {
@@ -33,6 +34,7 @@ impl fmt::Display for CommitError {
             CommitError::Write(e) => write!(f, "failed to write commit: {e}"),
             CommitError::NoCommitToAmend(e) => write!(f, "no commit to amend: {e}"),
             CommitError::DecodeCommit(e) => write!(f, "failed to decode commit: {e}"),
+            CommitError::Policy(reason) => f.write_str(reason),
             CommitError::MessageNotUtf8 => write!(f, "commit message is not valid UTF-8"),
         }
     }
@@ -40,18 +42,32 @@ impl fmt::Display for CommitError {
 
 impl std::error::Error for CommitError {}
 
-/// Builds a tree object from `repo`'s currently staged index, starting
-/// from `HEAD`'s tree (or an empty one, on an unborn `HEAD`) and applying
-/// every index entry as an upsert — so untouched paths keep whatever
-/// they were at `HEAD`, and only what's actually staged changes.
-pub(crate) fn tree_from_index(repo: &gix::Repository) -> Result<gix::ObjectId, CommitError> {
-    let index = open_or_create_index(repo).map_err(CommitError::Staging)?;
-    let base_tree_id = repo
+/// A cached index can differ from HEAD even when the working file has
+/// been restored to its original contents after staging.
+pub fn has_staged_changes(repo: &gix::Repository) -> Result<bool, CommitError> {
+    let head = repo
         .head_tree_id_or_empty()
-        .map_err(CommitError::HeadTree)?;
-    let base_tree = repo
-        .find_tree(base_tree_id)
-        .map_err(|e| CommitError::ReadTree(Box::new(e)))?;
+        .map_err(CommitError::HeadTree)?
+        .detach();
+    Ok(tree_from_index(repo)? != head)
+}
+
+/// The index is the complete next tree. Starting from HEAD instead would
+/// silently reintroduce paths removed by a staged delete or rename.
+pub(crate) fn tree_from_index(repo: &gix::Repository) -> Result<gix::ObjectId, CommitError> {
+    if !repo
+        .index_path()
+        .try_exists()
+        .map_err(|error| CommitError::ReadTree(Box::new(error)))?
+        && repo.head_id().is_ok()
+    {
+        return Err(CommitError::Policy(
+            "Git index missing. Restore the index before committing",
+        ));
+    }
+    let index = open_or_create_index(repo).map_err(CommitError::Staging)?;
+    crate::safety::resolved(&index).map_err(CommitError::Staging)?;
+    let base_tree = repo.empty_tree();
     let mut editor = base_tree
         .edit()
         .map_err(|e| CommitError::BuildTree(Box::new(e)))?;
@@ -62,7 +78,7 @@ pub(crate) fn tree_from_index(repo: &gix::Repository) -> Result<gix::ObjectId, C
             .mode
             .to_tree_entry_mode()
             .map(|mode| mode.kind())
-            .expect("staging only ever writes FILE/FILE_EXECUTABLE entries");
+            .ok_or(CommitError::Policy("Unsupported Git index entry"))?;
         editor
             .upsert(path, kind, entry.id)
             .map_err(|e| CommitError::BuildTree(Box::new(e)))?;
@@ -105,6 +121,7 @@ pub fn commit(
     author_name: &str,
     author_email: &str,
 ) -> Result<gix::ObjectId, CommitError> {
+    crate::safety::validate_commit(repo, author_name, author_email)?;
     let tree_id = tree_from_index(repo)?;
     let mut head = repo
         .head()
@@ -141,6 +158,7 @@ pub fn amend(
     committer_name: &str,
     committer_email: &str,
 ) -> Result<gix::ObjectId, CommitError> {
+    crate::safety::validate_commit(repo, committer_name, committer_email)?;
     let original_commit = repo
         .head_commit()
         .map_err(|e| CommitError::NoCommitToAmend(Box::new(e)))?;

@@ -39,7 +39,7 @@ impl App {
 
     pub(crate) fn open_command_palette(&mut self, query: &str) {
         crate::modal::dismiss_all_modals(self);
-        let mut state = crate::palette::CommandPaletteState::new();
+        let mut state = crate::palette::CommandPaletteState::for_locale(self.chrome.locale);
         state.registry.import_usage(
             self.ui.settings.palette_uses.clone(),
             self.ui.settings.palette_clock,

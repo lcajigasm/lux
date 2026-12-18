@@ -478,8 +478,15 @@ pub(crate) fn edit_focused_field(
             let Some(field) = text_field(app) else {
                 return false;
             };
-            let text = field.cut();
-            let _ = clipboard.write_text(&text);
+            match clipboard.write_text(&field.selected_text()) {
+                Ok(()) => {
+                    field.cut();
+                }
+                Err(e) => {
+                    app.documents.message = Some(e.to_string());
+                    return true;
+                }
+            }
         }
         'v' => {
             let Ok(pasted) = clipboard.read_text() else {

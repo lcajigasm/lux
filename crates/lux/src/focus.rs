@@ -184,7 +184,7 @@ pub(crate) fn handle_focus_key(app: &mut App, ctx: &dyn PlatformContext, event: 
 }
 
 /// Handles keyboard navigation when the LSP Problems panel is focused.
-fn handle_problems_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
+fn handle_problems_key(app: &mut App, _ctx: &dyn PlatformContext, event: &KeyEvent) -> bool {
     let total_problems = app
         .ui
         .lsp
@@ -193,46 +193,22 @@ fn handle_problems_key(app: &mut App, ctx: &dyn PlatformContext, event: &KeyEven
         .map(|(_, diags)| diags.len())
         .sum::<usize>();
 
-    if total_problems == 0 {
-        return false;
-    }
-
     match &event.key {
-        Key::Named(NamedKey::ArrowDown) => {
-            if app.ui.lsp.problems.selected_index + 1 < total_problems {
-                app.ui.lsp.problems.selected_index += 1;
-                app.scheduler.invalidate_all();
-                return true;
-            }
-        }
-        Key::Named(NamedKey::ArrowUp) => {
-            if app.ui.lsp.problems.selected_index > 0 {
-                app.ui.lsp.problems.selected_index -= 1;
-                app.scheduler.invalidate_all();
-                return true;
-            }
+        Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) => {
+            let selected = &mut app.ui.lsp.problems.selected_index;
+            *selected = if event.key == Key::Named(NamedKey::ArrowDown) {
+                selected
+                    .saturating_add(1)
+                    .min(total_problems.saturating_sub(1))
+            } else {
+                selected.saturating_sub(1)
+            };
+            app.scheduler.invalidate_all();
+            return true;
         }
         Key::Named(NamedKey::Enter) => {
-            let mut count = 0;
-            let target_idx = app.ui.lsp.problems.selected_index;
-            for (url, diags) in &app.ui.lsp.all_diagnostics {
-                if target_idx < count + diags.len() {
-                    let diag = &diags[target_idx - count];
-                    if let Ok(file_path) = url.to_file_path() {
-                        crate::lsp::jump_to_location(
-                            app,
-                            Some(ctx),
-                            &file_path,
-                            diag.range.start.line as usize,
-                        );
-                        app.chrome.focus.escape_to_editor();
-                        sync_surface_focus(app, FocusTarget::Editor);
-                        app.scheduler.invalidate_all();
-                        return true;
-                    }
-                }
-                count += diags.len();
-            }
+            crate::lsp::problems::open_selected(app);
+            return true;
         }
         Key::Named(NamedKey::Escape) => {
             app.chrome.focus.escape_to_editor();

@@ -22,41 +22,50 @@ fn move_to(app: &mut App, x: f32, y: f32) {
 
 #[test]
 fn dragging_the_box_scrolls_in_proportion_to_the_pointer() {
-    let mut app = app_with_lines(5_000);
-    let geo = geometry(&app).expect("minimap on screen");
-    let layout = layout_for(&app, &geo);
-    assert!(!layout.fits);
-    let (box_top, box_h) = box_span(&app, &geo);
-    // Sliding-window box stays readable (40px for 20 visible lines), not 4px.
-    assert!(box_h >= 20.0, "box_h={box_h}");
-    let x = geo.left + 10.0;
-    let y = box_top + 3.0;
-    assert!(press(&mut app, x, y));
-    assert_eq!(
-        app.viewport.scroll_y, 0.0,
-        "a press on the box must not jump"
-    );
+    use crate::split::LayoutPreset::*;
+    for preset in [Single, Columns2, Columns3, Columns4, Rows2, Rows3, Grid2x2] {
+        let mut app = app_with_lines(5_000);
+        app.set_layout(preset);
+        app.enter_distraction_free();
+        app.exit_distraction_free();
+        let geo = geometry(&app).expect("minimap on screen");
+        let layout = layout_for(&app, &geo);
+        assert!(!layout.fits);
+        let (box_top, box_h) = box_span(&app, &geo);
+        // Sliding-window box stays readable (40px for 20 visible lines), not 4px.
+        assert!(
+            box_h >= 20.0 * (geo.height() / 400.0).min(1.0),
+            "{preset:?}: box_h={box_h}"
+        );
+        let x = geo.left + 10.0;
+        let y = box_top + 3.0;
+        assert!(press(&mut app, x, y));
+        assert_eq!(
+            app.viewport.scroll_y, 0.0,
+            "a press on the box must not jump"
+        );
 
-    move_to(&mut app, x, y + 40.0);
-    let expected = layout.scroll_for_box_top(40.0);
-    assert!(
-        (app.viewport.scroll_y - expected).abs() < 0.5,
-        "scrolled {} expected {expected}",
-        app.viewport.scroll_y
-    );
-    let (moved_top, _) = box_span(&app, &geo);
-    assert!((moved_top - (box_top + 40.0)).abs() < 0.05);
+        move_to(&mut app, x, y + 40.0);
+        let expected = layout.scroll_for_box_top(40.0);
+        assert!(
+            (app.viewport.scroll_y - expected).abs() < 0.5,
+            "scrolled {} expected {expected}",
+            app.viewport.scroll_y
+        );
+        let (moved_top, _) = box_span(&app, &geo);
+        assert!((moved_top - (box_top + 40.0)).abs() < 0.05);
 
-    move_to(&mut app, x, y + 20.0);
-    assert!((app.viewport.scroll_y - expected / 2.0).abs() < 0.5);
+        move_to(&mut app, x, y + 20.0);
+        assert!((app.viewport.scroll_y - expected / 2.0).abs() < 0.5);
 
-    crate::pointer::release(&mut app);
-    let settled = app.viewport.scroll_y;
-    move_to(&mut app, x, y + 200.0);
-    assert_eq!(
-        app.viewport.scroll_y, settled,
-        "released box must not follow"
-    );
+        crate::pointer::release(&mut app);
+        let settled = app.viewport.scroll_y;
+        move_to(&mut app, x, y + 200.0);
+        assert_eq!(
+            app.viewport.scroll_y, settled,
+            "released box must not follow"
+        );
+    }
 }
 
 #[test]

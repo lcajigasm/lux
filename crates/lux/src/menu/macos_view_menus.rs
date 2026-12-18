@@ -220,6 +220,19 @@ pub(crate) fn build_view_and_tool_menus(mtm: MainThreadMarker, main_menu: &NSMen
         ],
     );
 
+    add_submenu(
+        mtm,
+        &goto_menu,
+        "Jump History and Marks",
+        &[
+            ("Jump Back", "", 0, MenuAction::JumpBack),
+            ("Jump Forward", "", 0, MenuAction::JumpForward),
+            ("Set Mark", "", 0, MenuAction::SetMark),
+            ("Go to Mark", "", 0, MenuAction::GoToMark),
+            ("Select to Mark", "", 0, MenuAction::SelectToMark),
+            ("Swap with Mark", "", 0, MenuAction::SwapMark),
+        ],
+    );
     main_menu.addItem(&goto_menu_item);
     main_menu.setSubmenu_forItem(Some(&goto_menu), &goto_menu_item);
 

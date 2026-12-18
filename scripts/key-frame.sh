@@ -17,19 +17,9 @@ mkdir -p "$out"
 main_sha="2b61fc366a3a6a370bb034fe62a33d0856054334"
 token="abcdefghijklmnopqrstuvwxyz0123456789ABCD"
 
-bash "$root/scripts/stage-lux-app.sh" --release
-cp -R "$root/target/Lux.app" /tmp/Lux-after.app
-
-git fetch --depth 1 origin "$main_sha"
-git worktree add --detach /tmp/lux-main "$main_sha"
-(
-  cd /tmp/lux-main
-  CARGO_TARGET_DIR="$root/target" cargo build -p lux --release --locked
-)
-mkdir -p /tmp/lux-main/target/release
-cp "$root/target/release/lux" /tmp/lux-main/target/release/lux
-(cd /tmp/lux-main && bash scripts/stage-lux-app.sh --release --no-build)
-cp -R /tmp/lux-main/target/Lux.app /tmp/Lux-before.app
+# shellcheck source=scripts/perf-baseline.sh
+source "$root/scripts/perf-baseline.sh"
+perf_baseline "$main_sha"
 
 drive_snap() {
   local path="$1"
@@ -113,9 +103,9 @@ PY
   drive_stop || true
 }
 
-drive_init /tmp/Lux-before.app
+drive_init "$baseline_dir/source/target/Lux.app"
 type_file before "$DRIVE_WORK/lines-20k.txt"
-drive_init /tmp/Lux-after.app
+drive_init "$root/target/Lux.app"
 type_file after "$DRIVE_WORK/lines-20k.txt"
 
 python3 "$root/scripts/frame_png.py" frame "$out/typed.png"

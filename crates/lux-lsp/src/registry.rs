@@ -12,6 +12,8 @@ use crate::session::ServerSession;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LspError {
+    #[error("custom language server command must be an absolute executable path")]
+    RelativeCommand,
     #[error("no known language server for language `{0}`")]
     UnknownLanguage(String),
     #[error("project root {0:?} could not be resolved: {1}")]
@@ -36,6 +38,19 @@ impl ServerRegistry {
         language_id: &str,
         root: &Path,
     ) -> Result<Arc<ServerSession>, LspError> {
+        self.get_or_start_with(language_id, root, None).await
+    }
+
+    /// Only the user's trusted settings can provide an executable override.
+    pub async fn get_or_start_with(
+        &self,
+        language_id: &str,
+        root: &Path,
+        command: Option<&Path>,
+    ) -> Result<Arc<ServerSession>, LspError> {
+        if command.is_some_and(|path| !path.is_absolute()) {
+            return Err(LspError::RelativeCommand);
+        }
         let root = root
             .canonicalize()
             .map_err(|err| LspError::InvalidRoot(root.to_path_buf(), err))?;
@@ -51,7 +66,11 @@ impl ServerRegistry {
         let spec = discovery::spec_for_language(language_id)
             .copied()
             .ok_or_else(|| LspError::UnknownLanguage(language_id.to_string()))?;
-        let session = Arc::new(ServerSession::spawn(spec, root.clone()));
+        let executable = command.map_or_else(
+            || spec.command.to_owned(),
+            |path| path.to_string_lossy().into_owned(),
+        );
+        let session = Arc::new(ServerSession::spawn_with_command(spec, root, executable));
         sessions.insert(key, session.clone());
         Ok(session)
     }

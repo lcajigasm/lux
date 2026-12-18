@@ -65,6 +65,8 @@ PY
     drive_launch "$fixture" --snapshot-scale "$scale" --snapshot-on-usr1 "$png"
     # Give coverage faces and dynamic CoreText fallback worker time to settle.
     sleep 1.2
+    drive_geometry
+    printf '%s %s\n' "$DRIVE_CONTENT_W" "$DRIVE_CONTENT_H" > "$png.size"
     kill -USR1 "$DRIVE_PID"
     for _ in $(seq 1 40); do
       [[ -s "$png" ]] && break

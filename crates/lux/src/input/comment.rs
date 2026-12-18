@@ -18,7 +18,7 @@ pub(crate) fn toggle_line_or_block(app: &mut App) {
     toggle_block(app);
 }
 
-pub(super) fn toggle_block(app: &mut App) {
+pub(crate) fn toggle_block(app: &mut App) {
     let Some(lang) = comment_language(app) else {
         return;
     };

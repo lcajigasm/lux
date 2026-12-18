@@ -25,6 +25,10 @@ fn check(language: LanguageId, fixture: &str) {
     let mut doc = Document::new(language);
     doc.set_text(&source);
     let actual = dump(&doc.highlight(&source));
+    assert!(
+        !actual.is_empty(),
+        "fixture must exercise at least one capture"
+    );
 
     if std::env::var("LUX_SYNTAX_BLESS").is_ok() {
         std::fs::write(&golden_path, &actual)
@@ -174,5 +178,105 @@ mod highlight {
     #[test]
     fn diff() {
         check(LanguageId::Diff, "diff/sample.diff");
+    }
+}
+
+mod additional {
+    use super::*;
+    #[test]
+    fn zig() {
+        check(LanguageId::Zig, "zig/sample.zig");
+    }
+    #[test]
+    fn graphql() {
+        check(LanguageId::Graphql, "graphql/sample.graphql");
+    }
+    #[test]
+    fn ini() {
+        check(LanguageId::Ini, "ini/sample.ini");
+    }
+    #[test]
+    fn proto() {
+        check(LanguageId::Proto, "proto/sample.proto");
+    }
+    #[test]
+    fn hcl() {
+        check(LanguageId::Hcl, "hcl/sample.tf");
+    }
+    #[test]
+    fn nix() {
+        check(LanguageId::Nix, "nix/sample.nix");
+    }
+    #[test]
+    fn cmake() {
+        check(LanguageId::Cmake, "cmake/sample.cmake");
+    }
+    #[test]
+    fn gitignore() {
+        check(LanguageId::Gitignore, "gitignore/sample.gitignore");
+    }
+    #[test]
+    fn scss() {
+        check(LanguageId::Scss, "scss/sample.scss");
+    }
+    #[test]
+    fn prisma() {
+        check(LanguageId::Prisma, "prisma/sample.prisma");
+    }
+    #[test]
+    fn fish() {
+        check(LanguageId::Fish, "fish/sample.fish");
+    }
+    #[test]
+    fn scheme() {
+        check(LanguageId::Scheme, "scheme/sample.scm");
+    }
+    #[test]
+    fn clojure() {
+        check(LanguageId::Clojure, "clojure/sample.clj");
+    }
+    #[test]
+    fn regex() {
+        check(LanguageId::Regex, "regex/sample.regex");
+    }
+    #[test]
+    fn erlang() {
+        check(LanguageId::Erlang, "erlang/sample.erl");
+    }
+    #[test]
+    fn gleam() {
+        check(LanguageId::Gleam, "gleam/sample.gleam");
+    }
+    #[test]
+    fn r() {
+        check(LanguageId::R, "r/sample.r");
+    }
+    #[test]
+    fn elixir() {
+        check(LanguageId::Elixir, "elixir/sample.ex");
+    }
+    #[test]
+    fn scala() {
+        check(LanguageId::Scala, "scala/sample.scala");
+    }
+    #[test]
+    fn dart() {
+        check(LanguageId::Dart, "dart/sample.dart");
+    }
+    #[test]
+    fn julia() {
+        check(LanguageId::Julia, "julia/sample.jl");
+    }
+    #[test]
+    fn haskell() {
+        check(LanguageId::Haskell, "haskell/sample.hs");
+    }
+    #[test]
+    fn ocaml() {
+        check(LanguageId::Ocaml, "ocaml/sample.ml");
+    }
+    #[test]
+    fn commonlisp() {
+        check(LanguageId::CommonLisp, "commonlisp/sample.lisp");
     }
 }

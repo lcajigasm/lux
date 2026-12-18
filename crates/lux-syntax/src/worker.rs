@@ -3,6 +3,7 @@
 //! channels only (rule 5). After the first parse each edit is highlighted
 //! incrementally ([`Highlights::apply`]).
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::folding::FoldRange;
@@ -46,6 +47,7 @@ type Waker = std::sync::Arc<dyn Fn() + Send + Sync + 'static>;
 /// UI thread, per golden rule #6) never blocks on tree-sitter work. Driven
 /// entirely by non-blocking / event-driven channels (golden rule #5).
 pub struct BackgroundHighlighter {
+    snapshot: Arc<Mutex<Option<crate::Structure>>>,
     jobs: Option<crossbeam_channel::Sender<Job>>,
     results: crossbeam_channel::Receiver<HighlightResult>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -67,6 +69,8 @@ impl BackgroundHighlighter {
     ) -> Self {
         let (job_tx, job_rx) = crossbeam_channel::unbounded::<Job>();
         let (result_tx, result_rx) = crossbeam_channel::unbounded::<HighlightResult>();
+        let snapshot = Arc::new(Mutex::new(None));
+        let published = Arc::clone(&snapshot);
         let worker = std::thread::spawn(move || {
             let mut doc = Document::new(language);
             let mut highlights = Highlights::default();
@@ -78,7 +82,19 @@ impl BackgroundHighlighter {
                 // makes tree-sitter rebuild a large file).
                 let mut jobs = vec![job];
                 jobs.extend(job_rx.try_iter());
+                let rope = match jobs.last().unwrap() {
+                    Job::SetRope { rope, .. } | Job::Edit { rope, .. } => rope.clone(),
+                };
                 let updates = run_all(&mut doc, &mut highlights, jobs);
+                // Trees retained after a timeout still have old node shapes.
+                let next = if highlights.is_current() {
+                    doc.tree()
+                        .cloned()
+                        .map(|tree| crate::Structure::new(tree, rope))
+                } else {
+                    None
+                };
+                *published.lock().unwrap() = next;
                 let version = updates.last().map_or(0, |update| update.version);
                 // A fresh parse has its folds already; send them together.
                 let fold_ranges = (!highlights.folds_stale()).then(|| highlights.folds().to_vec());
@@ -108,10 +124,24 @@ impl BackgroundHighlighter {
             }
         });
         Self {
+            snapshot,
             jobs: Some(job_tx),
             results: result_rx,
             worker: Some(worker),
         }
+    }
+
+    /// An exact, nonblocking structural snapshot of the requested rope.
+    /// No parser runs on the input thread. A queued edit invalidates the
+    /// previous snapshot immediately because the rope changed identity.
+    #[must_use]
+    pub fn structure(&self, rope: &ropey::Rope) -> Option<crate::Structure> {
+        self.snapshot
+            .try_lock()
+            .ok()?
+            .as_ref()
+            .filter(|s| s.matches(rope))
+            .cloned()
     }
 
     /// Queues a job via non-blocking channel. Never blocks the caller.

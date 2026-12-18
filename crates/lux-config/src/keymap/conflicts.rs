@@ -1,12 +1,5 @@
-//! Conflict detection: two bindings in the same [`Keymap`] resolving to the
-//! same chord sequence on the same platform, in contexts that can't be told
-//! apart. `when` is treated as opaque (see `binding.rs`) — a real
-//! overlapping-context analysis would need to evaluate and compare `when`
-//! expressions, a much bigger feature this deliverable's text doesn't ask
-//! for ("resolución de conflictos con diagnóstico visible", not "a `when`
-//! expression engine"). So two bindings only count as conflicting when
-//! their `when` clauses are identical (including both being unset) —
-//! genuinely indistinguishable at runtime — not merely unproven to differ.
+//! Static conflicts share the same sequence and condition on a platform.
+//! Context-dependent overlaps are shown by the desktop shortcut inspector.
 
 use std::collections::HashMap;
 use std::fmt;

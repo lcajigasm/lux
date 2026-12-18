@@ -133,6 +133,10 @@ impl Highlights {
         &self.folds
     }
 
+    pub(crate) fn is_current(&self) -> bool {
+        self.pending_dirty.is_empty()
+    }
+
     /// Whether an edit since the last [`Self::refresh_folds`] may have moved
     /// the folds.
     #[must_use]
@@ -445,6 +449,12 @@ fn dirty_ranges(
             .collect();
         lines.extend(paragraphs);
     }
+    let hosts: Vec<_> = lines
+        .iter()
+        .flat_map(|line| crate::injections::hosts(doc, line))
+        .map(|host| line_span(rope, &host.byte_range()))
+        .collect();
+    lines.extend(hosts);
     merge(lines)
 }
 

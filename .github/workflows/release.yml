@@ -38,8 +38,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null \
-              | grep -Fxq 'lux-macos-universal.dmg'; then
+          if assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null)" &&
+              grep -Fxq 'lux-macos-universal.dmg' <<< "$assets"; then
             echo "has_dmg=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_dmg=false" >> "$GITHUB_OUTPUT"
@@ -177,7 +177,8 @@ jobs:
           fi
           (
             cd all-assets
-            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > ../lux-checksums.tmp
+            mv ../lux-checksums.tmp SHA256SUMS
           )
           cp all-assets/SHA256SUMS upload-assets/SHA256SUMS
           ls -l upload-assets

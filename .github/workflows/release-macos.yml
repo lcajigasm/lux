@@ -88,7 +88,8 @@ jobs:
           gh release download "$RELEASE_TAG" --dir dist/release-assets
           (
             cd dist/release-assets
-            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 > SHA256SUMS
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 > ../lux-checksums.tmp
+            mv ../lux-checksums.tmp SHA256SUMS
           )
           gh release upload "$RELEASE_TAG" dist/release-assets/SHA256SUMS --clobber
 

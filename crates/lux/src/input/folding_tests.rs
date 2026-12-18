@@ -161,26 +161,36 @@ fn test_fold_by_level() {
 
 #[test]
 fn test_gutter_fold_toggle_via_mouse() {
-    let code = "fn foo() {\n    let a = 1;\n    let b = 2;\n}\n";
-    let mut app = test_app(code);
+    for scale in [1.0, 2.0] {
+        let code = format!(
+            "fn foo() {{ // 漢🙂e\u{301}{}\n    let a = 1;\n    let b = 2;\n}}\n",
+            "x".repeat(4096)
+        );
+        let mut app = test_app(&code);
+        app.scale_factor = scale;
+        app.editor_view
+            .set_text_dimensions(14.0 * scale, crate::app::LINE_HEIGHT * scale);
+        app.editor_view.metrics_mut().word_wrap = false;
+        // Set viewport dimensions
+        app.viewport.height = 600.0;
+        app.viewport.width = 800.0;
 
-    // Set viewport dimensions
-    app.viewport.height = 600.0;
-    app.viewport.width = 800.0;
+        let ctx = DummyContext;
 
-    let ctx = DummyContext;
+        // Click the center of the fold marker in the first visual row.
+        let line_h = crate::app::LINE_HEIGHT * app.scale_factor;
+        let gutter = app.editor_view.reference_width("0");
+        app.mouse.position.x =
+            (crate::render::text::gutter_total_width(gutter, scale) - 5.0 * scale) as f64;
+        app.mouse.position.y = (app.tab_bar_height() + line_h * 0.5) as f64;
 
-    // Line 0 is at mouse_y ~ tab_bar_height + 5.0, mouse_x in gutter
-    let line_h = crate::app::LINE_HEIGHT * app.scale_factor;
-    app.mouse.position.x = 10.0;
-    app.mouse.position.y = (app.tab_bar_height() + line_h * 0.5) as f64;
+        assert!(app.handle_mouse_click_on_chrome(&ctx, MouseButton::Left));
+        assert!(app.fold_state.is_line_folded(0));
 
-    assert!(app.handle_mouse_click_on_chrome(&ctx, MouseButton::Left));
-    assert!(app.fold_state.is_line_folded(0));
-
-    // Click again to unfold
-    assert!(app.handle_mouse_click_on_chrome(&ctx, MouseButton::Left));
-    assert!(!app.fold_state.is_line_folded(0));
+        // Click again to unfold
+        assert!(app.handle_mouse_click_on_chrome(&ctx, MouseButton::Left));
+        assert!(!app.fold_state.is_line_folded(0));
+    }
 }
 
 #[test]

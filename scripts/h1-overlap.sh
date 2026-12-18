@@ -17,19 +17,9 @@ mkdir -p "$out"
 
 before_sha="32aa8c5931a398e5aa7136052f30def5cf1d0075"
 
-bash "$root/scripts/stage-lux-app.sh" --release
-cp -R "$root/target/Lux.app" /tmp/Lux-after.app
-
-git fetch --depth 1 origin "$before_sha"
-git worktree add --detach /tmp/lux-before "$before_sha"
-(
-  cd /tmp/lux-before
-  CARGO_TARGET_DIR="$root/target" cargo build -p lux --release --locked
-)
-mkdir -p /tmp/lux-before/target/release
-cp "$root/target/release/lux" /tmp/lux-before/target/release/lux
-(cd /tmp/lux-before && bash scripts/stage-lux-app.sh --release --no-build)
-cp -R /tmp/lux-before/target/Lux.app /tmp/Lux-before.app
+# shellcheck source=scripts/perf-baseline.sh
+source "$root/scripts/perf-baseline.sh"
+perf_baseline "$before_sha"
 
 drive_snap() {
   local path="$1"
@@ -86,9 +76,9 @@ measure() {
   done
 }
 
-drive_init /tmp/Lux-before.app
+drive_init "$baseline_dir/source/target/Lux.app"
 measure before
-drive_init /tmp/Lux-after.app
+drive_init "$root/target/Lux.app"
 measure after
 
 median_of() {
@@ -149,23 +139,21 @@ zed_note="pending"
 printf 'warm\n' > "$DRIVE_WORK/compare.txt"
 echo "--> Sublime and Zed, official cask" | tee -a "$out/raw.txt"
 if brew install --cask sublime-text >> "$out/raw.txt" 2>&1; then
-  subl="$(command -v subl || true)"
-  if [[ -n "$subl" ]]; then
-    "$subl" -n "$DRIVE_WORK/compare.txt" >/dev/null 2>&1 || true
+  if python3 "$root/scripts/perf-command.py" open -a "Sublime Text" "$DRIVE_WORK/compare.txt" >/dev/null 2>&1; then
     if swift /tmp/lux-find-window.swift "Sublime Text" >/dev/null 2>&1; then
       subl_note="window listed"
     else
       subl_note="pending: window did not appear"
     fi
-    osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
+    python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
   else
-    subl_note="pending: subl not on PATH after the cask install"
+    subl_note="pending: Sublime Text launch failed"
   fi
 else
   subl_note="pending: brew install --cask sublime-text failed"
 fi
 if brew install --cask zed >> "$out/raw.txt" 2>&1; then
-  if open -a "Zed" "$DRIVE_WORK/compare.txt" >> "$out/raw.txt" 2>&1; then
+  if python3 "$root/scripts/perf-command.py" open -a "Zed" "$DRIVE_WORK/compare.txt" >> "$out/raw.txt" 2>&1; then
     if swift /tmp/lux-find-window.swift Zed >/dev/null 2>&1; then
       zed_note="window listed"
     else
@@ -174,7 +162,7 @@ if brew install --cask zed >> "$out/raw.txt" 2>&1; then
   else
     zed_note="pending: open -a Zed failed"
   fi
-  osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
+  python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
 else
   zed_note="pending: brew install --cask zed failed"
 fi

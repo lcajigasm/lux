@@ -9,12 +9,12 @@
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="Lux" />
+      <Directory Id="Lux" Name="Lux" />
     </StandardDirectory>
 
     <ComponentGroup Id="LuxFiles" Directory="Lux">
       <Component>
-        <File Source="$(var.LuxExe)" />
+        <File Name="lux.exe" Source="$(var.LuxExe)" />
       </Component>
     </ComponentGroup>
 

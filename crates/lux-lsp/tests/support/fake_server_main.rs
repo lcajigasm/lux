@@ -19,10 +19,11 @@
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use async_lsp::lsp_types::notification::Progress;
+use async_lsp::lsp_types::notification::{Progress, PublishDiagnostics};
 use async_lsp::lsp_types::{
-    HoverProviderCapability, InitializeParams, InitializeResult, NumberOrString, ProgressParams,
-    ProgressParamsValue, ServerCapabilities, WorkDoneProgress, WorkDoneProgressBegin,
+    Diagnostic, HoverProviderCapability, InitializeParams, InitializeResult, NumberOrString,
+    ProgressParams, ProgressParamsValue, PublishDiagnosticsParams, ServerCapabilities,
+    TextDocumentSyncCapability, TextDocumentSyncKind, WorkDoneProgress, WorkDoneProgressBegin,
     WorkDoneProgressEnd, WorkDoneProgressReport,
 };
 use async_lsp::panic::CatchUnwindLayer;
@@ -34,12 +35,21 @@ use tower::ServiceBuilder;
 async fn main() {
     let (server, _client) = async_lsp::MainLoop::new_server(|client| {
         let mut router = Router::new(());
+        let diagnostics = client.clone();
+        let logging = client.clone();
         router
             .request::<async_lsp::lsp_types::request::Initialize, _>(|_, params| async move {
                 capture_params(&params);
                 Ok(InitializeResult {
                     capabilities: ServerCapabilities {
                         hover_provider: Some(HoverProviderCapability::Simple(true)),
+                        text_document_sync: Some(TextDocumentSyncCapability::Kind(
+                            if std::path::Path::new("fake-lsp-incremental").exists() {
+                                TextDocumentSyncKind::INCREMENTAL
+                            } else {
+                                TextDocumentSyncKind::FULL
+                            },
+                        )),
                         ..ServerCapabilities::default()
                     },
                     server_info: None,
@@ -71,6 +81,9 @@ async fn main() {
                 ControlFlow::Continue(())
             })
             .request::<async_lsp::lsp_types::request::HoverRequest, _>(|_, _| async move {
+                if std::fs::remove_file("fake-lsp-exit-during-hover").is_ok() {
+                    std::process::exit(1);
+                }
                 // Configurable delay before responding -- lets a test prove
                 // a slow, in-flight LSP request never blocks other
                 // concurrent async work on the same executor thread (the
@@ -90,12 +103,50 @@ async fn main() {
                     range: None,
                 }))
             })
-            .notification::<async_lsp::lsp_types::notification::DidOpenTextDocument>(|_, _| {
-                ControlFlow::Continue(())
-            })
-            .notification::<async_lsp::lsp_types::notification::DidChangeTextDocument>(|_, _| {
-                ControlFlow::Continue(())
-            })
+            .notification::<async_lsp::lsp_types::notification::DidOpenTextDocument>(
+                move |_, params| {
+                    if std::path::Path::new("fake-lsp-logs").exists() {
+                        for i in 0..105 {
+                            logging
+                                .notify::<async_lsp::lsp_types::notification::LogMessage>(
+                                    async_lsp::lsp_types::LogMessageParams {
+                                        typ: async_lsp::lsp_types::MessageType::INFO,
+                                        message: format!("{i}\n{}", "x".repeat(900)),
+                                    },
+                                )
+                                .unwrap();
+                        }
+                    }
+                    std::fs::write("fake-lsp-open.json", serde_json::to_vec(&params).unwrap())
+                        .unwrap();
+                    ControlFlow::Continue(())
+                },
+            )
+            .notification::<async_lsp::lsp_types::notification::DidChangeTextDocument>(
+                move |_, params| {
+                    std::fs::write("fake-lsp-change.json", serde_json::to_vec(&params).unwrap())
+                        .unwrap();
+                    if std::path::Path::new("fake-lsp-stale-diagnostics").exists() {
+                        let doc = params.text_document;
+                        let current = Diagnostic {
+                            message: "current".into(),
+                            ..Default::default()
+                        };
+                        for (version, list) in
+                            [(doc.version, vec![current]), (doc.version - 1, vec![])]
+                        {
+                            diagnostics
+                                .notify::<PublishDiagnostics>(PublishDiagnosticsParams::new(
+                                    doc.uri.clone(),
+                                    list,
+                                    Some(version),
+                                ))
+                                .unwrap();
+                        }
+                    }
+                    ControlFlow::Continue(())
+                },
+            )
             .notification::<async_lsp::lsp_types::notification::DidCloseTextDocument>(|_, _| {
                 ControlFlow::Continue(())
             });

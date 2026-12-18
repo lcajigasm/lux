@@ -1,0 +1,11 @@
+0..8 keyword.function
+9..15 variable
+9..15 function.call
+15..16 punctuation.bracket
+16..17 variable
+17..18 punctuation.bracket
+23..29 keyword.return
+30..31 variable
+32..33 operator
+34..35 variable
+36..39 keyword.function

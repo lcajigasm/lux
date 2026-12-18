@@ -288,8 +288,8 @@ impl App {
             return;
         }
 
-        // Modals own keys before the document. An unhandled shortcut still falls through.
-        if !crate::tab_strip::handle_key(self, key_event)
+        if !crate::input::keybindings::handle(self, ctx, key_event)
+            && !crate::tab_strip::handle_key(self, key_event)
             && !crate::about::handle_about_key(self, ctx, key_event)
             && !crate::conflict::handle_conflict_key(self, ctx, key_event)
             && !crate::git::handle_branch_picker_key(self, key_event)

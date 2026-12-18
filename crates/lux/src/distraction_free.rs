@@ -5,6 +5,11 @@ use crate::app::App;
 /// Visual and window state saved prior to entering distraction-free mode.
 #[derive(Debug, Clone)]
 pub(crate) struct DistractionFreeSnapshot {
+    focus: lux_ui::focus::FocusTarget,
+    layout: crate::split::LayoutPreset,
+    ratios: (f32, f32),
+    terminal: bool,
+    problems: bool,
     pub(crate) was_fullscreen: bool,
     pub(crate) was_sidebar_visible: bool,
     pub(crate) was_minimap_enabled: bool,
@@ -95,6 +100,11 @@ impl App {
         let was_minimap_enabled = self.ui.minimap.is_enabled();
 
         let snapshot = DistractionFreeSnapshot {
+            layout: self.ui.split.preset,
+            ratios: (self.ui.split.ratio, self.ui.split.ratio_y),
+            terminal: self.ui.term.visible,
+            problems: self.ui.lsp.problems.visible,
+            focus: self.chrome.focus.current(),
             was_fullscreen,
             was_sidebar_visible,
             was_minimap_enabled,
@@ -113,6 +123,14 @@ impl App {
                 .map_or(80, |n| n as usize)
         };
 
+        // Preserve live sessions and pane contents while hiding their chrome.
+        self.ui.term.visible = false;
+        self.ui.lsp.problems.visible = false;
+        if let Some(sidebar) = &mut self.ui.sidebar {
+            sidebar.visible = false;
+        }
+        self.ui.split.dragging_divider = None;
+        crate::focus::focus_editor(self);
         self.ui.distraction_free = Some(DistractionFreeState::new(snapshot, col_chars));
 
         if let Some(gpu_window) = &self.gpu_window {
@@ -131,6 +149,19 @@ impl App {
 
         if let Some(sidebar) = &mut self.ui.sidebar {
             sidebar.visible = df.snapshot.was_sidebar_visible;
+        }
+
+        if self.ui.split.preset == df.snapshot.layout {
+            (self.ui.split.ratio, self.ui.split.ratio_y) = df.snapshot.ratios;
+        }
+        self.ui.split.dragging_divider = None;
+        self.ui.term.visible = df.snapshot.terminal;
+        self.ui.lsp.problems.visible = df.snapshot.problems;
+        if crate::focus::is_target_visible(&self.ui, df.snapshot.focus) {
+            self.chrome.focus.set_focus(df.snapshot.focus);
+            crate::focus::sync_surface_focus(self, df.snapshot.focus);
+        } else {
+            crate::focus::focus_editor(self);
         }
 
         if df.snapshot.was_minimap_enabled != self.ui.minimap.is_enabled() {

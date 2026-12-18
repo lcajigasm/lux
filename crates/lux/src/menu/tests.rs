@@ -13,6 +13,26 @@ fn test_menu_action_tag_roundtrip() {
         MenuAction::CloseTab,
         MenuAction::CloneViewToGroup,
         MenuAction::NewViewIntoFile,
+        MenuAction::UpperCase,
+        MenuAction::LowerCase,
+        MenuAction::ToggleCase,
+        MenuAction::SortLines,
+        MenuAction::SortLinesDescending,
+        MenuAction::ToggleBlockComment,
+        MenuAction::Transpose,
+        MenuAction::InsertLineBefore,
+        MenuAction::InsertLineAfter,
+        MenuAction::IndentLines,
+        MenuAction::DedentLines,
+        MenuAction::ReindentLines,
+        MenuAction::TrimTrailing,
+        MenuAction::FinalNewline,
+        MenuAction::JumpBack,
+        MenuAction::JumpForward,
+        MenuAction::SetMark,
+        MenuAction::GoToMark,
+        MenuAction::SelectToMark,
+        MenuAction::SwapMark,
         MenuAction::Undo,
         MenuAction::Redo,
         MenuAction::Cut,
@@ -306,4 +326,57 @@ fn one_distraction_free_press_toggles_it_once() {
     super::handle_menu_action(&mut app, &ctx, MenuAction::ToggleDistractionFree);
     crate::input::dispatch::execute_keymap_command(&mut app, "toggle_distraction_free", None, None);
     assert!(app.is_distraction_free());
+}
+
+#[test]
+fn text_operations_match_the_palette_and_keep_undo_boundaries() {
+    let ctx = TestCtx {
+        folder_to_pick: None,
+    };
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    app.buffer = lux_core::buffer::Buffer::from_bytes("z\r\nstraße\r\na".as_bytes()).unwrap();
+    super::handle_menu_action(&mut app, &ctx, MenuAction::SortLines);
+    assert_eq!(app.buffer.text(), "a\r\nstraße\r\nz");
+    assert!(app.undo_step());
+    assert_eq!(app.buffer.text(), "z\r\nstraße\r\na");
+    crate::palette::execute_command(&mut app, &ctx, "edit.select_all");
+    super::handle_menu_action(&mut app, &ctx, MenuAction::UpperCase);
+    assert_eq!(app.buffer.text(), "Z\r\nSTRASSE\r\nA");
+    assert!(app.undo_step());
+    crate::palette::execute_command(&mut app, &ctx, "edit.upper_case");
+    assert_eq!(app.buffer.text(), "Z\r\nSTRASSE\r\nA");
+}
+
+#[test]
+fn marks_select_and_swap_across_renamed_and_closed_tabs() {
+    use crate::goto::history;
+    use lux_core::multicursor::MultiCursor;
+    use lux_core::position::Position;
+    use lux_core::selection::Selection;
+    let ctx = TestCtx {
+        folder_to_pick: None,
+    };
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    let ids = crate::tab_strip::tests::open_tabs(&mut app, 3);
+    app.switch_to_tab(ids[0]);
+    let old = PathBuf::from("/example/old.txt");
+    let new = PathBuf::from("/example/new.txt");
+    app.documents.path = Some(old.clone());
+    app.sync_active_document_to_entry();
+    crate::palette::execute_command(&mut app, &ctx, "goto.set_mark");
+    app.cursors = MultiCursor::new(Selection::cursor(Position::from_char(&app.buffer, 1)));
+    super::handle_menu_action(&mut app, &ctx, MenuAction::SelectToMark);
+    assert_eq!(app.cursors.primary().char_range(), 0..1);
+    crate::sidebar::drag::retarget_paths(&mut app, &old, &new);
+    app.switch_to_tab(ids[1]);
+    assert!(app.close_clean_tab_now(ids[0]));
+    assert!(app.close_clean_tab_now(ids[2]));
+    super::handle_menu_action(&mut app, &ctx, MenuAction::SwapMark);
+    assert_eq!(app.documents.active_tab, Some(ids[0]));
+    assert_eq!(app.documents.path.as_ref(), Some(&new));
+    assert_eq!(app.cursors.primary().head.char, 0);
+    history::visit_mark(&mut app, false);
+    assert_eq!(app.documents.active_tab, Some(ids[1]));
+    assert!(app.reopen_last_closed_tab());
+    assert_eq!(app.documents.active_tab, Some(ids[2]));
 }

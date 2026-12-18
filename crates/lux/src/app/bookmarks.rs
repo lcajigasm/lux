@@ -65,6 +65,7 @@ impl App {
     }
 
     fn jump_to_bookmarked_line(&mut self, target_line: usize) {
+        crate::goto::history::remember(self);
         if self.fold_state.is_line_hidden(target_line) {
             self.fold_state.unfold_cursor(target_line);
         }

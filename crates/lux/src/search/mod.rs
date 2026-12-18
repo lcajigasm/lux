@@ -45,7 +45,16 @@ pub(crate) struct SearchBarLayout {
     pub(crate) close_btn_rect: [f32; 4],
 }
 
+struct SearchOrigin {
+    tab: Option<lux_ui::tabs::TabId>,
+    revision: u64,
+    cursors: MultiCursor,
+    scroll: (f32, f32),
+}
+
 pub(crate) struct SearchBarState {
+    origin: Option<SearchOrigin>,
+    pub(crate) query_error: Option<String>,
     pub(crate) search_bar: SearchBar,
     pub(crate) find_query: crate::field::QueryField,
     pub(crate) replace_text: crate::field::QueryField,
@@ -64,6 +73,8 @@ impl SearchBarState {
     pub(crate) fn new(replace_mode: bool) -> Self {
         Self {
             search_bar: SearchBar::new(),
+            origin: None,
+            query_error: None,
             find_query: crate::field::QueryField::new(),
             replace_text: crate::field::QueryField::new(),
             replace_mode,
@@ -94,7 +105,17 @@ impl SearchBarState {
         } else {
             None
         };
-        let _ = self.search_bar.set_query_scoped(buffer, query, scope);
+        self.query_error = self
+            .search_bar
+            .set_query_scoped(buffer, query, scope)
+            .err()
+            .map(|error| {
+                // The search engine keeps its last successful results on failure.
+                // Never highlight or replace those matches under an invalid query.
+                self.search_bar = SearchBar::new();
+                let reason = error.0.lines().last().unwrap_or("invalid pattern");
+                format!("Regex: {}", reason.trim_start_matches("error: "))
+            });
     }
 
     pub(crate) fn toggle_case(&mut self, buffer: &Buffer) {
@@ -139,6 +160,9 @@ impl SearchBarState {
     }
 
     pub(crate) fn replace_current(&mut self, buffer: &mut Buffer) -> Option<Transaction> {
+        if self.query_error.is_some() || buffer.is_huge_file_mode() {
+            return None;
+        }
         self.search_bar
             .replace_current(buffer, &self.replace_text)
             .ok()
@@ -146,6 +170,9 @@ impl SearchBarState {
     }
 
     pub(crate) fn replace_all(&mut self, buffer: &mut Buffer) -> Option<Transaction> {
+        if self.query_error.is_some() || buffer.is_huge_file_mode() {
+            return None;
+        }
         self.search_bar.replace_all(buffer, &self.replace_text).ok()
     }
 }
@@ -196,6 +223,12 @@ pub(crate) fn open_find(app: &mut crate::app::App, replace_mode: bool) {
         search.focused_field = SearchField::Find;
     } else {
         let mut search = SearchBarState::new(replace_mode);
+        search.origin = Some(SearchOrigin {
+            tab: app.documents.active_tab,
+            revision: app.buffer.revision(),
+            cursors: app.cursors.clone(),
+            scroll: (app.viewport.scroll_x, app.viewport.scroll_y),
+        });
         if !initial_query.is_empty() {
             search.find_query = crate::field::QueryField::from_text(initial_query);
         }
@@ -275,6 +308,23 @@ pub(crate) fn find_all(app: &mut crate::app::App) {
     }
 }
 
+/// Cancel an incremental preview. Edits and tab switches invalidate old
+/// offsets. Find All accepts the current matches and bypasses this path.
+fn cancel(app: &mut crate::app::App) {
+    let origin = app.ui.search_bar.as_mut().and_then(|bar| bar.origin.take());
+    toggles::close(app);
+    if let Some(origin) = origin
+        && origin.tab == app.documents.active_tab
+        && origin.revision == app.buffer.revision()
+    {
+        app.cursors = origin.cursors;
+        app.reset_goal_columns();
+        (app.viewport.scroll_x, app.viewport.scroll_y) = origin.scroll;
+        app.restore_search_baseline();
+        app.scheduler.invalidate_all();
+    }
+}
+
 pub(crate) fn handle_search_key(
     app: &mut crate::app::App,
     _ctx: &dyn PlatformContext,
@@ -293,7 +343,7 @@ pub(crate) fn handle_search_key(
 
     match &event.key {
         Key::Named(NamedKey::Escape) => {
-            toggles::close(app);
+            cancel(app);
             true
         }
 
@@ -412,6 +462,9 @@ pub(crate) fn handle_search_key(
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod incremental_tests;
 
 #[cfg(test)]
 mod tests {

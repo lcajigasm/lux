@@ -2,15 +2,23 @@
 //! Powered by `lux-lsp` (`async-lsp`-backed, zero UI thread blocking).
 
 mod actions;
+pub(crate) mod annotations;
 mod auto_complete;
 mod completion_accept;
+pub(crate) mod workspace;
+pub(crate) use completion_accept::lsp_position_to_char;
 mod completion_popup;
 #[cfg(test)]
 mod completion_tests;
 mod document_sync;
+mod formatting;
+pub(crate) mod management;
+pub(crate) mod navigation;
+pub(crate) mod problems;
 #[cfg(test)]
 mod real_server_tests;
 mod session;
+use problems::{jump_to_next_diagnostic, jump_to_prev_diagnostic};
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +36,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use lux_lsp::async_lsp::lsp_types::{
-    CompletionItem, Diagnostic, DiagnosticSeverity, Location, Position, Range, TextEdit, Url,
+    CompletionItem, Diagnostic, DiagnosticSeverity, Position, Range, Url,
 };
 use lux_lsp::{DocumentSync, ServerRegistry, ServerSession};
 use lux_platform::event::{ElementState, KeyEvent};
@@ -87,6 +95,8 @@ pub(crate) struct ProblemsPanelState {
 }
 
 pub(crate) enum LspEvent {
+    Workspace(Box<workspace::Reply>),
+    Annotation(annotations::Reply),
     /// The server for `url` is running and the document is open there.
     SessionReady {
         url: Url,
@@ -117,18 +127,18 @@ pub(crate) enum LspEvent {
     HoverReady {
         text: Option<String>,
     },
-    DefinitionReady {
-        locations: Vec<Location>,
-    },
-    ReferencesReady {
-        locations: Vec<Location>,
-    },
+    NavigationReady(navigation::Reply),
     FormattingReady {
-        edits: Vec<TextEdit>,
+        url: Url,
+        revision: u64,
+        result: Result<formatting::Prepared, String>,
     },
 }
 
 pub(crate) struct LspState {
+    workspace: workspace::State,
+    pub(crate) annotations: annotations::State,
+    pub(crate) navigation: navigation::State,
     pub(crate) registry: Arc<ServerRegistry>,
     /// Open documents and the servers they are bound to.
     pub(crate) bindings: session::Bindings,
@@ -156,6 +166,9 @@ impl LspState {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = channel();
         Self {
+            workspace: workspace::State::default(),
+            navigation: navigation::State::default(),
+            annotations: annotations::State::default(),
             registry: Arc::new(ServerRegistry::new()),
             bindings: session::Bindings::default(),
             current_url: None,
@@ -204,52 +217,6 @@ impl LspState {
             .filter(|d| d.severity == Some(DiagnosticSeverity::WARNING))
             .count()
     }
-}
-
-pub(crate) fn jump_to_next_diagnostic(app: &mut App) -> bool {
-    if app.ui.lsp.diagnostics.is_empty() {
-        return false;
-    }
-    let cur_line = app.cursors.primary().head.line as u32;
-    let next_diag = app
-        .ui
-        .lsp
-        .diagnostics
-        .iter()
-        .find(|d| d.range.start.line > cur_line)
-        .or_else(|| app.ui.lsp.diagnostics.first())
-        .cloned();
-
-    if let Some(d) = next_diag {
-        crate::goto::jump_to_line(app, d.range.start.line + 1);
-        app.documents.message = Some(format!("Problem: {}", d.message));
-        app.scheduler.invalidate_all();
-        return true;
-    }
-    false
-}
-
-pub(crate) fn jump_to_prev_diagnostic(app: &mut App) -> bool {
-    if app.ui.lsp.diagnostics.is_empty() {
-        return false;
-    }
-    let cur_line = app.cursors.primary().head.line as u32;
-    let prev_diag = app
-        .ui
-        .lsp
-        .diagnostics
-        .iter()
-        .rfind(|d| d.range.start.line < cur_line)
-        .or_else(|| app.ui.lsp.diagnostics.last())
-        .cloned();
-
-    if let Some(d) = prev_diag {
-        crate::goto::jump_to_line(app, d.range.start.line + 1);
-        app.documents.message = Some(format!("Problem: {}", d.message));
-        app.scheduler.invalidate_all();
-        return true;
-    }
-    false
 }
 
 pub(crate) fn lsp_language_for_path(path: &Path) -> Option<&'static str> {
@@ -318,13 +285,23 @@ pub(crate) fn sync_document_open(
         .sidebar
         .as_ref()
         .and_then(|s| s.workspace_root.clone());
+    let options = match management::options(app, language, path, workspace.as_deref()) {
+        Ok(options) => options,
+        Err(message) => {
+            app.ui.lsp.bindings.pending.remove(&url);
+            app.documents.message = Some(message);
+            app.scheduler.invalidate_all();
+            return;
+        }
+    };
     session::spawn_open(session::OpenRequest {
         registry: Arc::clone(&app.ui.lsp.registry),
         servers: Arc::clone(&app.ui.lsp.bindings.servers),
         sender: app.ui.lsp.sender.clone(),
         wake: ctx.background_waker(),
         language,
-        root: session::project_root(workspace.as_deref(), path),
+        root: options.root,
+        command: options.command,
         url,
         text: text.to_string(),
     });
@@ -352,6 +329,9 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
 
     while let Ok(event) = app.ui.lsp.receiver.try_recv() {
         match event {
+            LspEvent::Annotation(reply) => {
+                needs_redraw |= app.ui.lsp.annotations.receive(reply);
+            }
             LspEvent::SessionReady { url, binding } => {
                 app.ui.lsp.bindings.pending.remove(&url);
                 let still_open = app.documents.entries.iter().any(|entry| {
@@ -404,23 +384,11 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                             diagnostics.clone(),
                         );
                     }
-                    if let Some(slot) = app
-                        .ui
-                        .lsp
-                        .all_diagnostics
-                        .iter_mut()
-                        .find(|(candidate, _)| candidate == &url)
-                    {
-                        slot.1 = diagnostics;
-                    } else {
-                        app.ui.lsp.all_diagnostics.push((url, diagnostics));
-                    }
+                    app.ui.lsp.update_problems(url, diagnostics);
                 } else {
-                    app.ui
-                        .lsp
-                        .all_diagnostics
-                        .retain(|(candidate, _)| candidate != &url);
+                    app.ui.lsp.update_problems(url, Vec::new());
                 }
+                needs_redraw |= app.ui.lsp.problems.visible;
             }
             LspEvent::CompletionsReady {
                 generation,
@@ -477,35 +445,21 @@ pub(crate) fn poll_lsp_events(app: &mut App, ctx: &dyn PlatformContext) {
                     app.ui.lsp.hover_popup = None;
                 }
             }
-            LspEvent::DefinitionReady { locations } => {
-                if let Some(loc) = locations.first()
-                    && let Ok(target_path) = app.ui.lsp.bindings.app_url(&loc.uri).to_file_path()
-                {
-                    actions::jump_to_location(
-                        app,
-                        Some(ctx),
-                        &target_path,
-                        loc.range.start.line as usize,
-                    );
-                    needs_redraw = true;
-                }
-            }
-            LspEvent::ReferencesReady { locations } => {
-                if let Some(loc) = locations.first()
-                    && let Ok(target_path) = app.ui.lsp.bindings.app_url(&loc.uri).to_file_path()
-                {
-                    actions::preview_location(
-                        app,
-                        &target_path,
-                        loc.range.start.line as usize,
-                        loc.range.start.character as usize,
-                    );
-                    needs_redraw = true;
-                }
-            }
-            LspEvent::FormattingReady { edits } => {
-                actions::apply_lsp_edits(app, &edits);
+            LspEvent::Workspace(reply) => {
+                workspace::show(app, *reply);
                 needs_redraw = true;
+            }
+            LspEvent::NavigationReady(reply) => {
+                needs_redraw |= navigation::show(app, ctx, reply);
+            }
+            LspEvent::FormattingReady {
+                url,
+                revision,
+                result,
+            } => {
+                if app.ui.lsp.server_url().as_ref() == Some(&url) {
+                    needs_redraw |= formatting::finish(app, revision, result);
+                }
             }
         }
     }
@@ -533,10 +487,17 @@ pub(crate) fn handle_lsp_key(app: &mut App, ctx: &dyn PlatformContext, event: &K
         return true;
     }
 
+    if matches!(&event.key, Key::Named(NamedKey::Escape)) && app.ui.lsp.annotations.dismiss() {
+        app.scheduler.invalidate_all();
+        return true;
+    }
+
     // 3. LSP shortcuts
     match &event.key {
         Key::Named(NamedKey::F(12)) => {
-            if app.modifiers.shift {
+            if app.modifiers.alt {
+                navigation::back(app);
+            } else if app.modifiers.shift {
                 actions::find_references(app, ctx);
             } else {
                 actions::goto_definition(app, ctx);

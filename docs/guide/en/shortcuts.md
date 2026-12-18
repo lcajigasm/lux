@@ -1,12 +1,18 @@
 # Keyboard shortcuts
 
-Default keymap quick reference for Lux **1.8.4**. Open **Settings**
+Default keymap quick reference for Lux **1.10.0**. Open **Settings**
 (`Cmd+,` / `Ctrl+,`) to change keymap presets (Sublime / VS Code / JetBrains).
 Coverage is verified on macOS; see [STATUS.md](../../STATUS.md).
 
 | Action | macOS | Windows / Linux |
 |---|---|---|
 | Goto Anything | `Cmd+P` | `Ctrl+P` |
+| Go to definition | `F12` | `F12` |
+| Find references | `Shift+F12` | `Shift+F12` |
+| Jump back / forward | `Option+F12` / `Cmd+K, Right` | `Alt+F12` / `Ctrl+K, Right` |
+| Set / visit a mark | `Cmd+K, Space` / `Cmd+K, G` | `Ctrl+K, Space` / `Ctrl+K, G` |
+| Select to / swap with mark | `Cmd+K, A` / `Cmd+K, X` | `Ctrl+K, A` / `Ctrl+K, X` |
+| Upper / lower case | `Cmd+K, U` / `Cmd+K, L` | `Ctrl+K, U` / `Ctrl+K, L` |
 | Command Palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Settings | `Cmd+,` | `Ctrl+,` |
 | Goto Symbol in Project | `Cmd+Shift+R` | `Ctrl+Shift+R` |
@@ -38,6 +44,11 @@ Coverage is verified on macOS; see [STATUS.md](../../STATUS.md).
 
 On Windows / Linux, two columns also bind to `Alt+Shift+2` and two rows to
 `Alt+Shift+8`. `Ctrl+Alt+2` is an extra split-right chord.
+
+With a language server connected, a single definition opens directly.
+For multiple definitions or references, type part of a path to filter, use
+the arrow keys to preview, then press Enter to keep the target or Esc to
+restore the original tab and selections.
 
 ## Related
 

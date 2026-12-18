@@ -89,6 +89,7 @@ pub(crate) fn import_from(
     path: PathBuf,
 ) {
     let settings_path = app.ui.settings.settings_path.clone();
+    let undo = app.ui.settings.undo_import.clone();
     let config = app.ui.settings.config.clone();
     crate::ui_io::spawn_serial(app, ctx, move || {
         let label = source.label();
@@ -108,7 +109,7 @@ pub(crate) fn import_from(
             .map(|item| (item.lux_key.to_string(), item.value.clone()))
             .collect::<Vec<_>>();
         if !pairs.is_empty() {
-            if let Err(error) = super::write_user_values(&settings_path, &pairs) {
+            if let Err(error) = super::migration::write(&settings_path, &pairs, Some(&undo)) {
                 return Some(Done::Imported(format!(
                     "No {label} settings imported: {error}"
                 )));

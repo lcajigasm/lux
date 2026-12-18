@@ -137,3 +137,25 @@ fn resize_touches_only_the_terminal_the_dock_shows() {
     assert_eq!(state.active_pty().unwrap().size(), (17, 61));
     state.shutdown_all();
 }
+
+#[test]
+fn relative_shell_does_not_run_from_workspace() {
+    let mut state = TerminalState::new();
+    state.shell = Some("./local".into());
+    assert!(state.ensure_session(None).is_err());
+    assert!(state.session_ids.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_session_after_closing_the_first_avoids_name_collisions() {
+    let mut state = TerminalState::new();
+    state.shell = Some("/bin/sh".into());
+    state.ensure_session(None).unwrap();
+    let second = state.spawn_session(None, None, None).unwrap();
+    assert!(state.close_session(0));
+    let third = state.spawn_session(None, None, None).unwrap();
+    assert_ne!(second, third);
+    assert_eq!(state.session_names, ["Terminal 2", "Terminal 1"]);
+    state.shutdown_all();
+}

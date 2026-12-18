@@ -18,18 +18,17 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="Licencia"></a>
   <a href="https://github.com/lcajigasm/lux/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lcajigasm/lux/ci.yml?branch=main&label=CI" alt="CI"></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/rust-2024%20edition-orange.svg" alt="Rust 2024"></a>
-  <a href="README.md#privacy--core-philosophy"><img src="https://img.shields.io/badge/telemetry-zero-blueviolet.svg" alt="Cero telemetría"></a>
+  <a href="README.md#privacy"><img src="https://img.shields.io/badge/telemetry-zero-blueviolet.svg" alt="Cero telemetría"></a>
 </p>
 
 ---
 
 ## Resumen
 
-**Lux** es un editor de texto y código nativo, rápido, libre y de código
-abierto, construido en Rust. Combina la velocidad y la ergonomía de
-**Sublime Text 3** — arranque en frío instantáneo (&lt; 150 ms), latencia de
-entrada imperceptible (&lt; 8 ms, medida ~0,84 ms p99), edición de ficheros
-enormes y multicursor de primera clase — con acabado nativo en macOS.
+Lux es un editor de código nativo escrito en Rust. Abre un proyecto,
+busca archivos con **⌘P** y añade coincidencias a la selección con **⌘D**.
+Consulta la [wiki](https://github.com/lcajigasm/lux/wiki) y la
+[hoja de ruta](TODO.md).
 
 La fuente de verdad de lo que funciona, por plataforma, es
 [docs/STATUS.md](docs/STATUS.md). Hoy **macOS** es la única plataforma
@@ -140,19 +139,19 @@ Atajos completos: [docs/guide/es/shortcuts.md](docs/guide/es/shortcuts.md).
 
 ---
 
-## Rendimiento medido
+## Rendimiento y límites
 
-| Métrica | Presupuesto | Medido |
-|---|---|---|
-| Arranque en frío | &lt; 150 ms | **~62 ms** (Apple Silicon) |
-| Latencia tecla→píxel (p99) | &lt; 8 ms | **~0,84 ms** |
-| RSS base | &lt; 50 MB | **~28 MB** |
-| Fichero de 100 MB | &lt; 3× tamaño | **~1,6×** |
-| CPU en idle | 0,0 % | **0,0 %** (sin polling) |
+En macOS el objetivo es mostrar el primer fotograma interactivo en menos de
+150 ms y actualizar el píxel tras una pulsación en menos de 8 ms en el percentil 99.
+Consulta las [mediciones por equipo](docs/PERFORMANCE.md).
 
-Presupuestos y harness: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Puedes deshacer el formateo en un paso. Lux abre en modo de solo lectura
+los archivos de 10 a 128 MiB y rechaza los de mayor tamaño, los binarios
+detectados y las líneas de más de 1 MiB.
 
----
+Para renombrar símbolos en varios archivos, activa `experimental.workspaceEdits`.
+Guarda primero los archivos afectados, revisa los cambios en un solo panel
+y mantén las pestañas abiertas para deshacer la operación en conjunto.
 
 ## Compilar desde el código
 

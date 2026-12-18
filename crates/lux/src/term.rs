@@ -19,6 +19,7 @@ pub(crate) const DEFAULT_TERM_HEIGHT: f32 = 240.0;
 
 /// State for the bottom dock terminal panel and project tasks runner.
 pub(crate) struct TerminalState {
+    pub(crate) shell: Option<String>,
     pub(crate) visible: bool,
     pub(crate) focused: bool,
     pub(crate) height: f32,
@@ -44,6 +45,7 @@ impl Default for TerminalState {
 impl TerminalState {
     pub(crate) fn new() -> Self {
         Self {
+            shell: None,
             visible: false,
             focused: false,
             height: DEFAULT_TERM_HEIGHT,
@@ -129,10 +131,29 @@ impl TerminalState {
         if let Some(dir) = cwd {
             default_profile.cwd = Some(dir.to_path_buf());
         }
+        if profile.is_none()
+            && let Some(shell) = &self.shell
+        {
+            if !Path::new(shell).is_absolute() || shell.contains('\0') {
+                return Err(PtyError::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "terminal.shell must be an absolute executable path",
+                )));
+            }
+            default_profile.program.clone_from(shell);
+        }
         let prof = profile.unwrap_or(&default_profile);
 
-        let count = self.session_ids.len() + 1;
-        let session_name = name.unwrap_or_else(|| format!("Terminal {count}"));
+        let session_name = name.unwrap_or_else(|| {
+            let mut count = 1;
+            loop {
+                let candidate = format!("Terminal {count}");
+                if !self.session_names.contains(&candidate) {
+                    break candidate;
+                }
+                count += 1;
+            }
+        });
         let size = self.default_size();
 
         let id = self.terminals.spawn(&session_name, prof, size)?;

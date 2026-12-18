@@ -19,19 +19,9 @@ log() { echo "$*" | tee -a "$raw"; }
 main_sha="2b61fc366a3a6a370bb034fe62a33d0856054334"
 bytes=$((100 * 1024 * 1024))
 
-bash "$root/scripts/stage-lux-app.sh" --release
-cp -R "$root/target/Lux.app" /tmp/Lux-after.app
-
-git fetch --depth 1 origin "$main_sha"
-git worktree add --detach /tmp/lux-main "$main_sha"
-(
-  cd /tmp/lux-main
-  CARGO_TARGET_DIR="$root/target" cargo build -p lux --release --locked
-)
-mkdir -p /tmp/lux-main/target/release
-cp "$root/target/release/lux" /tmp/lux-main/target/release/lux
-(cd /tmp/lux-main && bash scripts/stage-lux-app.sh --release --no-build)
-cp -R /tmp/lux-main/target/Lux.app /tmp/Lux-before.app
+# shellcheck source=scripts/perf-baseline.sh
+source "$root/scripts/perf-baseline.sh"
+perf_baseline "$main_sha"
 
 drive_snap() {
   local path="$1"
@@ -132,9 +122,9 @@ PY
   drive_stop || true
 }
 
-drive_init /tmp/Lux-before.app
+drive_init "$baseline_dir/source/target/Lux.app"
 measure before
-drive_init /tmp/Lux-after.app
+drive_init "$root/target/Lux.app"
 measure after
 
 python3 "$root/scripts/frame_png.py" frame "$out/opened.png"
@@ -179,9 +169,7 @@ subl_note="pending"
 zed_note="pending"
 log "--> Sublime and Zed, official cask, window listed"
 if brew install --cask sublime-text >> "$raw" 2>&1; then
-  subl="$(command -v subl || true)"
-  if [[ -n "$subl" ]]; then
-    "$subl" -n "$DRIVE_WORK/warm.txt" >/dev/null 2>&1 || true
+  if python3 "$root/scripts/perf-command.py" open -a "Sublime Text" "$DRIVE_WORK/warm.txt" >/dev/null 2>&1; then
     if swift /tmp/lux-find-window.swift "Sublime Text" >/dev/null 2>&1; then
       subl_note="window listed"
       log "Sublime Text window listed"
@@ -189,17 +177,17 @@ if brew install --cask sublime-text >> "$raw" 2>&1; then
       subl_note="pending: window did not appear"
       log "Sublime Text window did not appear"
     fi
-    osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
+    python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
   else
-    subl_note="pending: subl not on PATH after the cask install"
-    log "subl not on PATH"
+    subl_note="pending: Sublime Text launch failed"
+    log "Sublime Text launch failed"
   fi
 else
   subl_note="pending: brew install --cask sublime-text failed"
   log "brew install --cask sublime-text failed"
 fi
 if brew install --cask zed >> "$raw" 2>&1; then
-  if open -a "Zed" "$DRIVE_WORK/warm.txt" >> "$raw" 2>&1; then
+  if python3 "$root/scripts/perf-command.py" open -a "Zed" "$DRIVE_WORK/warm.txt" >> "$raw" 2>&1; then
     if swift /tmp/lux-find-window.swift Zed >/dev/null 2>&1; then
       zed_note="window listed"
       log "Zed window listed"
@@ -211,7 +199,7 @@ if brew install --cask zed >> "$raw" 2>&1; then
     zed_note="pending: open -a Zed failed"
     log "open -a Zed failed"
   fi
-  osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
+  python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
 else
   zed_note="pending: brew install --cask zed failed"
   log "brew install --cask zed failed"
@@ -245,6 +233,6 @@ printf '%s\n' "$zed_note" > "$out/zed.txt"
 
 log "H4 before ${before_ms} ms after ${after_ms} ms cause ${cause}"
 awk -v m="$after_ms" 'BEGIN {
-  if (m + 0 >= 150) print "H3 budget miss: " m " ms"
-  else print "H3 within budget: " m " ms"
+  if (m + 0 >= 1000) print "H4 budget miss: " m " ms"
+  else print "H4 within budget: " m " ms"
 }'

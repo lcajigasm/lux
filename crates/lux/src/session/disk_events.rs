@@ -42,7 +42,7 @@ impl Loaded {
     #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
     pub(crate) fn read(path: PathBuf, old: &Buffer) -> std::io::Result<Self> {
         let buffer = Buffer::open(&path)?;
-        let edits = if old.is_huge_file_mode() {
+        let edits = if old.is_huge_file_mode() || buffer.is_huge_file_mode() {
             Vec::new()
         } else {
             replace_edits(old, &buffer)
@@ -62,6 +62,22 @@ impl Loaded {
     }
 }
 
+// FSEvents reports /private/var and /private/tmp. Preserve the spelling
+// used to open the tab, including for conflict prompts and deleted files.
+fn disk_path(path: &Path) -> &Path {
+    #[cfg(target_os = "macos")]
+    if (path.starts_with("/private/var") || path.starts_with("/private/tmp"))
+        && let Some(s) = path.to_str().and_then(|s| s.strip_prefix("/private"))
+    {
+        return Path::new(s);
+    }
+    path
+}
+
+fn matches_path(open: Option<&Path>, event: &Path) -> bool {
+    open.is_some_and(|p| disk_path(p) == disk_path(event))
+}
+
 /// The text of the tab on `path`: the editor's live buffer when it is the
 /// active tab, otherwise its entry's copy.
 pub(crate) fn live_buffer<'a>(app: &'a App, path: &Path) -> Option<&'a Buffer> {
@@ -71,7 +87,7 @@ pub(crate) fn live_buffer<'a>(app: &'a App, path: &Path) -> Option<&'a Buffer> {
     app.documents
         .entries
         .iter()
-        .find(|entry| entry.path.as_deref() == Some(path))
+        .find(|entry| matches_path(entry.path.as_deref(), path))
         .map(|entry| &entry.buffer)
 }
 
@@ -118,18 +134,26 @@ pub(crate) fn apply_changes(app: &mut App, changes: Vec<FileChange>) -> bool {
     crate::goto::symbols::note_changes(app, &changes);
     crate::git::note_disk_changes(app, changes.iter().map(|change| &change.path));
     crate::build::systems::note_disk_changes(app, &changes);
+    if changes
+        .iter()
+        .any(|change| crate::settings::scope::is_override(&change.path))
+    {
+        crate::settings::scope::start(app);
+    }
     let mut repaint_needed = false;
     for change in changes {
         match change.kind {
             ChangeKind::Reload => start_reload(app, change.path),
             ChangeKind::Conflict => {
-                let is_dirty_open = app
+                if let Some(open) = app
                     .documents
                     .entries
                     .iter()
-                    .any(|e| e.path.as_ref() == Some(&change.path) && e.is_dirty());
-                if is_dirty_open {
-                    app.ui.dialogs.conflict_prompt = Some(ConflictPrompt::new(change.path));
+                    .filter(|e| e.is_dirty())
+                    .filter_map(|e| e.path.as_ref())
+                    .find(|path| disk_path(path) == disk_path(&change.path))
+                {
+                    app.ui.dialogs.conflict_prompt = Some(ConflictPrompt::new(open.clone()));
                     repaint_needed = true;
                 }
             }
@@ -150,11 +174,11 @@ pub(crate) fn apply_changes(app: &mut App, changes: Vec<FileChange>) -> bool {
 
 /// Whether the editor's live buffer is the document at `path`.
 fn is_active(app: &App, path: &Path) -> bool {
-    app.documents.path.as_deref() == Some(path)
+    matches_path(app.documents.path.as_deref(), path)
         || app
             .documents
             .active_entry()
-            .is_some_and(|entry| entry.path.as_deref() == Some(path))
+            .is_some_and(|entry| matches_path(entry.path.as_deref(), path))
 }
 
 fn is_clean(app: &App, path: &Path) -> bool {
@@ -164,7 +188,7 @@ fn is_clean(app: &App, path: &Path) -> bool {
     app.documents
         .entries
         .iter()
-        .filter(|entry| entry.path.as_deref() == Some(path))
+        .filter(|entry| matches_path(entry.path.as_deref(), path))
         .all(|entry| !entry.is_dirty())
 }
 
@@ -172,7 +196,7 @@ fn is_open(app: &App, path: &Path) -> bool {
     app.documents
         .entries
         .iter()
-        .any(|entry| entry.path.as_deref() == Some(path))
+        .any(|entry| matches_path(entry.path.as_deref(), path))
 }
 
 /// Reads `path` on a worker thread. The UI thread returns at once.
@@ -236,7 +260,7 @@ pub(crate) fn reload_tabs(app: &mut App, loaded: &Loaded) {
     }
     let active_tab = app.documents.active_tab.filter(|_| active);
     for entry in app.documents.entries.iter_mut() {
-        if entry.path.as_deref() != Some(path) {
+        if !matches_path(entry.path.as_deref(), path) {
             continue;
         }
         if Some(entry.tab_id) == active_tab {
@@ -275,7 +299,10 @@ fn record_reload(
     let new = &loaded.buffer;
     let before = cursors.cursors().to_vec();
     let after: Vec<Selection> = match loaded.edits.as_slice() {
-        _ if buffer.revision() != loaded.base || buffer.is_huge_file_mode() => {
+        _ if buffer.revision() != loaded.base
+            || buffer.is_huge_file_mode()
+            || new.is_huge_file_mode() =>
+        {
             *history = History::new();
             clamp_all(&before, new)
         }
@@ -329,7 +356,11 @@ fn map_selection(sel: &Selection, edits: &[Edit], buffer: &Buffer) -> Selection 
 pub(crate) fn mark_removed(app: &mut App, path: &Path) -> bool {
     let mut marked = false;
     for entry in app.documents.entries.iter_mut() {
-        if entry.path.as_deref().is_some_and(|p| p.starts_with(path)) {
+        if entry
+            .path
+            .as_deref()
+            .is_some_and(|p| disk_path(p).starts_with(disk_path(path)))
+        {
             entry.saved_version = NOT_ON_DISK;
             entry.disk_snapshot = None;
             marked = true;
@@ -339,7 +370,7 @@ pub(crate) fn mark_removed(app: &mut App, path: &Path) -> bool {
         .documents
         .path
         .as_deref()
-        .is_some_and(|p| p.starts_with(path))
+        .is_some_and(|p| disk_path(p).starts_with(disk_path(path)))
     {
         app.documents.saved_version = NOT_ON_DISK;
         app.documents.disk_snapshot = None;

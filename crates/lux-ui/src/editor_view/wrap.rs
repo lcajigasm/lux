@@ -74,8 +74,25 @@ pub(super) fn place_byte(layout: &LineLayout, byte_in_line: usize) -> (f32, u32)
         if cluster.byte_range.contains(&byte_in_line) {
             let span = (cluster.byte_range.end - cluster.byte_range.start).max(1) as f32;
             let offset = (byte_in_line - cluster.byte_range.start) as f32;
-            return (cluster.x + cluster.advance * (offset / span), cluster.row);
+            let fraction = if cluster.rtl {
+                1.0 - offset / span
+            } else {
+                offset / span
+            };
+            return (cluster.x + cluster.advance * fraction, cluster.row);
         }
+    }
+    if layout.has_rtl()
+        && let Some(last) = clusters.iter().max_by_key(|c| c.byte_range.end)
+    {
+        return (
+            if last.rtl {
+                last.x
+            } else {
+                last.x + last.advance
+            },
+            last.row,
+        );
     }
     let row = clusters.last().map(|cluster| cluster.row).unwrap_or(0);
     let x = clusters

@@ -1,7 +1,7 @@
 //! Snippet registry, storage, scope resolution, and filesystem loader.
 
 use super::builtins;
-use super::parser::{RawSnippet, parse_json_snippets, parse_sublime_snippet};
+use super::parser::RawSnippet;
 use std::path::Path;
 
 /// An indexed snippet available for tab expansion or palette insertion.
@@ -97,9 +97,12 @@ impl SnippetRegistry {
 
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_file() && super::import::supported(&path) {
                 self.load_file(&path);
-            } else if path.is_dir() {
+            } else if kind.is_dir() {
                 self.load_from_dir(&path);
             }
         }
@@ -116,18 +119,8 @@ impl SnippetRegistry {
             Err(_) => return,
         };
 
-        let file_stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("snippet");
-
-        if path.extension().is_some_and(|ext| ext == "sublime-snippet") {
-            if let Some(raw) = parse_sublime_snippet(&content, file_stem) {
-                self.add_raw(raw);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "json") {
-            let parsed = parse_json_snippets(&content, file_stem);
-            for raw in parsed {
+        if let Ok(snippets) = super::import::parse(path, &content) {
+            for raw in snippets {
                 self.add_raw(raw);
             }
         }
@@ -135,7 +128,11 @@ impl SnippetRegistry {
 
     /// Loads custom user and workspace snippets from standard directories.
     pub fn load_custom_snippets(&mut self, workspace_root: Option<&Path>) {
-        if let Some(config_dir) = dirs_next_config_dir() {
+        let dir = crate::settings::default_settings_dir();
+        self.load_from_dir(&dir.join("snippets"));
+        if let Some(config_dir) = dirs_next_config_dir()
+            && config_dir.join("lux") != dir
+        {
             self.load_from_dir(&config_dir.join("lux").join("snippets"));
         }
         if let Some(home_dir) = std::env::var_os("HOME").map(std::path::PathBuf::from) {

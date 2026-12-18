@@ -8,6 +8,10 @@ pub enum Locale {
 }
 
 pub const ALL_KEYS: &[&str] = &[
+    "project.files",
+    "status.bar",
+    "search.query",
+    "search.buffer",
     "command.palette",
     "command.change_language",
     "command.change_encoding",
@@ -33,6 +37,8 @@ pub const ALL_KEYS: &[&str] = &[
     "edit.indent",
     "edit.dedent",
     "edit.toggle_comment",
+    "search.prev",
+    "search.find_all",
     "search.find",
     "search.replace",
     "search.replace_all",
@@ -86,6 +92,14 @@ impl Locale {
 
     pub fn t(self, key: &str) -> &'static str {
         match (self, key) {
+            (Locale::En, "project.files") => "Project Files",
+            (Locale::Es, "project.files") => "Archivos del proyecto",
+            (Locale::En, "status.bar") => "Status Bar",
+            (Locale::Es, "status.bar") => "Barra de estado",
+            (Locale::En, "search.query") => "Search Query",
+            (Locale::Es, "search.query") => "Texto de búsqueda",
+            (Locale::En, "search.buffer") => "Find in Buffer",
+            (Locale::Es, "search.buffer") => "Buscar en el archivo",
             (Locale::En, "command.palette") => "Command Palette",
             (Locale::Es, "command.palette") => "Paleta de comandos",
             (Locale::En, "command.change_language") => "Change Language Mode",
@@ -139,6 +153,10 @@ impl Locale {
             (Locale::En, "edit.toggle_comment") => "Toggle Line Comment",
             (Locale::Es, "edit.toggle_comment") => "Alternar comentario de línea",
 
+            (Locale::En, "search.prev") => "Prev",
+            (Locale::Es, "search.prev") => "Ant.",
+            (Locale::En, "search.find_all") => "Find All",
+            (Locale::Es, "search.find_all") => "Todos",
             (Locale::En, "search.find") => "Find",
             (Locale::Es, "search.find") => "Buscar",
             (Locale::En, "search.replace") => "Replace",

@@ -2,6 +2,7 @@
 
 pub mod builtins;
 pub mod dispatch;
+pub(crate) mod import;
 pub mod parser;
 pub mod picker;
 pub mod registry;

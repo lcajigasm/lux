@@ -313,3 +313,66 @@ fn settings_rows_pad_16_pt_and_the_title_row_has_a_close_button() {
         );
     }
 }
+
+#[test]
+fn reduce_motion_keeps_carets_visible_during_direct_scrolling() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    std::fs::write(&path, r#"{"workbench.reduceMotion":true}"#).unwrap();
+    let mut state = SettingsState::new(path);
+    state.apply_to_app(&mut app);
+    state.open_settings_ui();
+    assert!(
+        state
+            .panel
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.key == "workbench.reduceMotion")
+    );
+    assert!(!app.chrome.motion.cursor_blinks());
+    app.insert_at_cursor("first\nsecond\nthird");
+    app.scroll(lux_platform::ScrollDelta::Pixels(
+        dpi::PhysicalPosition::new(0.0, -31.0),
+    ));
+    assert_eq!(app.viewport.scroll_y, 31.0);
+    let elapsed = app.chrome.motion.caret_elapsed(crate::app::BLINK_INTERVAL);
+    assert_eq!(elapsed, std::time::Duration::ZERO);
+    let frame =
+        app.editor_view
+            .build_frame(&app.buffer, &app.cursors, &app.viewport, elapsed, None);
+    assert_eq!(frame.cursors.len(), 1);
+    assert!(frame.cursors[0].visible);
+}
+
+#[test]
+fn executable_preferences_come_only_from_the_saved_user_layer() {
+    let temp = tempfile::tempdir().unwrap();
+    let user = temp.path().join("settings.json");
+    let project = temp.path().join("project.json");
+    std::fs::write(
+        &user,
+        r#"{"terminal.shell":"/bin/sh","tasks.defaultProfile":"Lint"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &project,
+        r#"{"terminal.shell":"./malicious","tasks.defaultProfile":"Other"}"#,
+    )
+    .unwrap();
+    let state = SettingsState::new(user);
+    state
+        .config
+        .lock()
+        .unwrap()
+        .set_layer_path(Layer::Project, project)
+        .unwrap();
+    let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
+    state.apply_to_app(&mut app);
+    assert_eq!(app.ui.term.shell.as_deref(), Some("/bin/sh"));
+    assert_eq!(app.ui.build.default_profile.as_deref(), Some("Lint"));
+    state.config.lock().unwrap().clear_layer(Layer::User);
+    state.apply_to_app(&mut app);
+    assert!(app.ui.term.shell.is_none() && app.ui.build.default_profile.is_none());
+}

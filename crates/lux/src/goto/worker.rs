@@ -132,7 +132,7 @@ pub(crate) fn apply_search(app: &mut App, loaded: SearchLoaded) {
 #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 fn read_text(path: &Path) -> Option<String> {
     crate::ui_io::assert_off_ui_thread("goto::read_text");
-    std::fs::read_to_string(path).ok()
+    lux_core::buffer::Buffer::read_small_text(path).ok()
 }
 
 fn run_pending_search(pending: PendingSearch) -> Vec<GotoItem> {
@@ -166,29 +166,40 @@ pub(super) fn filter_symbol_items(
     sym_query: &str,
 ) -> Vec<GotoItem> {
     let sym_query_lower = sym_query.to_lowercase();
+    let mut parents: Vec<(usize, String)> = Vec::new();
     symbols
         .into_iter()
-        .filter(|s| {
-            if sym_query.is_empty() {
-                true
-            } else {
-                s.name.to_lowercase().contains(&sym_query_lower)
+        .filter_map(|s| {
+            while parents
+                .last()
+                .is_some_and(|(end, _)| *end <= s.start_byte || *end < s.end_byte)
+            {
+                parents.pop();
             }
-        })
-        .map(|s| GotoItem {
-            subtitle: String::new(),
-            subtitle_hits: Vec::new(),
-            hits: substring_span(&s.name, sym_query).into_iter().collect(),
-            label: s.name,
-            detail: format!("{} :{}", s.kind.badge(), s.line),
-            path: target_path.to_string(),
-            line: Some(s.line),
-            col: Some(s.column),
-            kind: GotoItemKind::Symbol {
-                kind_badge: s.kind.badge(),
-                line: s.line,
-                col: s.column,
-            },
+            let subtitle = parents
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(" › ");
+            parents.push((s.end_byte, s.name.clone()));
+            if !sym_query.is_empty() && !s.name.to_lowercase().contains(&sym_query_lower) {
+                return None;
+            }
+            Some(GotoItem {
+                subtitle,
+                subtitle_hits: Vec::new(),
+                hits: substring_span(&s.name, sym_query).into_iter().collect(),
+                label: s.name,
+                detail: format!("{} :{}", s.kind.badge(), s.line),
+                path: target_path.to_string(),
+                line: Some(s.line),
+                col: Some(s.column),
+                kind: GotoItemKind::Symbol {
+                    kind_badge: s.kind.badge(),
+                    line: s.line,
+                    col: s.column,
+                },
+            })
         })
         .collect()
 }
@@ -235,6 +246,18 @@ mod tests {
     use super::*;
     use lux_platform::{FileDialogs, PlatformContext};
     use std::sync::Arc;
+
+    #[test]
+    fn filtered_outline_keeps_parent_path_and_excludes_siblings() {
+        let symbols = lux_syntax::extract_symbols_from_source(
+            "mod a { fn first() {} mod b { fn second() {} } } fn second() {}",
+            Some("lib.rs"),
+        );
+        let items = filter_symbol_items(symbols, "lib.rs", "second");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].subtitle, "a › b");
+        assert!(items[1].subtitle.is_empty());
+    }
 
     struct DummyContext;
     impl PlatformContext for DummyContext {

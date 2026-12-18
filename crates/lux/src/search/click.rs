@@ -15,7 +15,7 @@ pub(crate) fn handle_search_click(app: &mut crate::app::App, mouse_x: f32, mouse
     }
 
     if rect_contains(layout.close_btn_rect, mouse_x, mouse_y) {
-        super::toggles::close(app);
+        super::cancel(app);
         return true;
     }
 

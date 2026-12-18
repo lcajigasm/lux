@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use lux_platform::PlatformContext;
 
 use crate::app::App;
+mod timing;
+
+mod safety;
 
 struct Slot {
     probe_path: Option<PathBuf>,
@@ -323,6 +326,7 @@ fn render_dump(app: &App, slot: &Slot) -> String {
         Some(state) => {
             let mode = match state.mode {
                 crate::goto::GotoMode::Anything => "anything",
+                crate::goto::GotoMode::Locations(_) => "locations",
                 crate::goto::GotoMode::ProjectSymbols => "project",
             };
             (1, mode, state.query.text())
@@ -356,21 +360,7 @@ fn render_dump(app: &App, slot: &Slot) -> String {
     out.push_str("picker_label=");
     out.push_str(&escape(&picker_label));
     out.push('\n');
-    let (find, replace) = match &app.ui.search_bar {
-        Some(search) => (1, u8::from(search.replace_mode)),
-        None => (0, 0),
-    };
-    out.push_str(&format!(
-        "find={find}\nreplace={replace}\nproject_search={}\nsettings={}\nsettings_scroll={}\n",
-        u8::from(app.ui.project_search.is_some()),
-        u8::from(app.ui.settings.panel.is_some()),
-        app.ui
-            .settings
-            .panel
-            .as_ref()
-            .map(|panel| panel.scroll.round() as i64)
-            .unwrap_or(0),
-    ));
+    safety::append(&mut out, app);
     out.push_str("edit_menu=");
     match &app.mouse.context_menu {
         Some(menu) => {
@@ -523,6 +513,7 @@ fn render_dump(app: &App, slot: &Slot) -> String {
         slot.frame_us.iter().copied().max().unwrap_or(0),
         slot.redraws,
     ));
+    timing::append(&mut out, app, slot);
     let input = LAST_INPUT
         .lock()
         .map(|slot| slot.clone())

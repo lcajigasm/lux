@@ -1,16 +1,17 @@
 # Status
 
-> Source of truth for what actually works, per platform (golden rule #9).
+> Source of truth for what actually works, per platform (golden rule #8).
 > Updated in the same PR that changes behavior. The README promises nothing
 > this file does not confirm.
 
-Legend: ✅ works · ❌ not implemented · `~` partial (behind an `experimental.*` flag, noted below)
+Legend: ✅ works · ❌ not implemented · `~` partial or awaiting platform verification
 
-**macOS** is the only fully tested platform (880+ tests pass, `cargo run -p xtask` green).
-**Linux / Windows** — code exists and cross-compiles, but no CI and no behavioral testing.
+**macOS** has the broadest desktop test coverage.
+**Linux / Windows** — headless tests and cross-compilation alone do not establish GUI parity.
 Marked `~` (partial) where code is platform-specific and present, or `❌` where only headless
-crates exist without desktop integration. Mobile platforms are separately noted.
+crates exist without desktop integration. See the [mobile device matrix](MOBILE.md).
 
+See [development verification](VERIFICATION.md) for the current test results and limitations.
 See [status-history.md](status-history.md) for the chronological build log and phase notes.
 
 ---
@@ -48,7 +49,7 @@ See [status-history.md](status-history.md) for the chronological build log and p
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 18 grammars wired; error-anchored incremental diff + 250 ms parse timeout keeping last-good colors (ADR 0027); 20k-line Rust error-keystroke < 2 ms (`phase3_budgets`); 5-language fuzz parity (`incremental_tests`) |
+| Tree-sitter incremental highlighting | ✅ | ~ | ~ | 51 language IDs with golden token fixtures; error-anchored incremental diff + 250 ms parse timeout keeping last-good colors (ADR 0027); 20k-line Rust error-keystroke < 2 ms (`phase3_budgets`); 5-language fuzz parity (`incremental_tests`) |
 | Token-based themes (scopes → colors) | ✅ | ❌ | ❌ | `phase-03-temas-basados-tokens`; WCAG contrast verified |
 | Bracket pair colorization | ✅ | ❌ | ❌ | `phase-03-bracket-pair-colorization-folding` receipt |
 | Syntax-based code folding | ✅ | ❌ | ❌ | Same receipt as bracket colorization |
@@ -73,11 +74,12 @@ See [status-history.md](status-history.md) for the chronological build log and p
 |---|---|---|---|---|
 | Multi-root workspaces (`.lux-project`) | ✅ | ❌ | ❌ | Workspace tests in `lux` crate |
 | File tree explorer (lazy load, inline ops) | ✅ | ❌ | ❌ | `lux-ui::file_tree` tests |
-| Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | Platform-specific FS watcher backends |
+| Native FS watchers (FSEvents / inotify / RDCW) | ✅ | ~ | ~ | FSEvents by default. Optional macOS kqueue for small projects, including burst creation and follow-up writes. See [ADR 0029](adr/0029-macos-watcher.md). |
+| CLI session delivery and `--wait` | ~ | ~ | ❌ | Connected Unix socket tests cover immediate close. Named listener validation remains blocked on the isolated Mac. |
 | Find in files (ripgrep, frame-budgeted streaming; match columns, whole word, context lines, result cap, unsaved buffers, non-UTF-8 reporting; Find Results header with root/flags; sidebar follows active tab into extra folders) | ✅ | ❌ | ❌ | `lux-search` tests; `find_in_files_tests`; `find_in_files_v06_tests`; `sidebar::follow`; `render/text/find_decor` |
 | Replace in project (preview, diff, confirm) | ✅ | ❌ | ❌ | Project-wide replace UI flow |
 | Sessions & crash recovery | ✅ | ❌ | ❌ | `phase-01` session restore; off-UI-thread async |
-| Huge/binary file handling | ~ | ❌ | ❌ | Detect works; enforcement deferred |
+| Huge/binary file handling | ✅ | ❌ | ❌ | Bounded reads, read-only large files and refusal above 128 MiB. See lux-core buffer/open.rs |
 
 ## Configuration
 
@@ -111,14 +113,14 @@ See [status-history.md](status-history.md) for the chronological build log and p
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
 | Server lifecycle management | ✅ | ❌ | ❌ | `crates/lux-lsp` session/runtime tests |
-| Document sync (full text) | ~ | ❌ | ❌ | `lux-lsp` sync; ranges: TODO pending |
+| Negotiated incremental / full text sync | ✅ | ❌ | ❌ | `lux-lsp/tests/document_sync.rs` exercises UTF-16, CRLF, stale diagnostics, reconnect and real clangd |
 | Diagnostics panel (squiggles, problems dock) | ✅ | ❌ | ❌ | Verified with rust-analyzer, clangd, gopls |
 | Autocomplete (LSP + offline buffer-word fallback, live fuzzy filter, lazy doc resolve, Replace/Insert modes, undo-safe prefix replace) | ✅ | ❌ | ❌ | `crates/lux/src/lsp/completion_tests.rs`; `lux-lsp::completion` tests |
-| Navigation (def, refs, symbol; first result only) | ~ | ❌ | ❌ | `lux-lsp::navigation` tests |
-| Hover / signature / inlay hints | ~ | ❌ | ❌ | Hover only (in-app); signature+inlay: headless |
-| Code actions + `WorkspaceEdit` | ❌ | ❌ | ❌ | In `lux-lsp` headless crate only |
-| Cross-file rename | ❌ | ❌ | ❌ | In `lux-lsp` headless crate only |
-| Formatting | ~ | ❌ | ❌ | Replaces buffer outside undo stack |
+| Definitions and references | ✅ | ❌ | ❌ | Filterable picker, preview and return history. Real clangd desktop tests |
+| Hover / signature / inlay hints | ~ | ❌ | ❌ | Hover in the editor. Signature help and inlays available through separate experimental flags |
+| Code actions + `WorkspaceEdit` | ~ | ❌ | ❌ | Experimental text edits only. Versions and ranges checked before mutation. |
+| Cross-file rename | ~ | ❌ | ❌ | Experimental text edits only. Versions and ranges checked before mutation. |
+| Formatting | ✅ | ❌ | ❌ | One undo step, stale replies discarded. Desktop tests with real clangd |
 
 **Verified against:** rust-analyzer, clangd, gopls (all pass). pyright and
 typescript-language-server untested. lux-lsp is headless — `lux-ui` wiring
@@ -149,16 +151,23 @@ moves all rows above to `~` or `✅`.
 
 | Capability | macOS | Linux | Windows | Evidence |
 |---|---|---|---|---|
-| Screen reader support (AccessKit) | ✅ (VoiceOver) | ❌ (NVDA) | ❌ (Orca) | `phase-02-accesskit`; VoiceOver verified |
+| Screen reader support (AccessKit) | ✅ (VoiceOver) | ❌ (Orca) | ❌ (NVDA) | `phase-02-accesskit`; VoiceOver verified |
 | High contrast / UI scaling / reduced motion | ✅ | ❌ | ❌ | WCAG AA unit tests; chrome theme system |
-| i18n (es/en catalog) | ❌ | ❌ | ❌ | Catalog exists; UI strings not localized yet |
-| RTL layout | ❌ | ❌ | ❌ | `lux-ui::rtl` module exists but not called |
+| i18n (es/en catalog) | ~ | ❌ | ❌ | Partial command and accessible labels behind experimental.spanishUI |
+| RTL layout | ~ | ❌ | ❌ | Mixed-direction selection tests. Full layout verification pending. |
 
 ## Experimental
 
 | Flag | Gates | Why experimental |
 |---|---|---|
-| `experimental.plugins` | every `plugin.*` command | Component `Linker` is empty (TODO X-02); plugins can only export `run() -> u32` |
+| `experimental.editableExcerpts` | F2 in Find in Files | One-line drafts in a single pane. Enter reviews, then edits unsaved tabs. |
+| `experimental.workspaceEdits` | Rename and first text-only quick fix | Single pane, clean files, local paths and manual save. Real gopls and clangd tests. |
+| `experimental.spanishUI` | Spanish command and accessibility labels | Partial catalog coverage |
+| `experimental.bidirectional` | Bidirectional selection geometry | Native assistive technology checks pending |
+| `experimental.signatureHelp` | Signature with active parameter | Active editor pane |
+| `experimental.inlayHints` | End-of-line annotations | Anchors use UTF-16 columns |
+| `experimental.semanticTokens` | Server token colors | Full requests limited to 2 MiB |
+| `experimental.plugins` | every `plugin.*` command | [Document line count](EXPERIMENTAL-PLUGINS.md) is the only editor import. Local sample management only. |
 
 ---
 
@@ -175,6 +184,4 @@ macros (record/play/save), cloned views across splits, native menu bar (macOS),
 font family selection with ligatures, session restore on launch, recent-file
 list, soft word wrap, gutter fold markers, and bracket pair highlights.
 
-All integration tests pass in `crates/lux` (221 total), and `cargo run -p xtask`
-passes all CI checks (fmt, clippy with `-D warnings`, workspace tests,
-cargo deny, file/struct limits, and core isolation).
+Distraction-free mode preserves split ratios for unchanged layouts and restores panel visibility and focus (desktop input tests).

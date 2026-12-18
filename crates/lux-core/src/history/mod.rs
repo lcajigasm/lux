@@ -31,6 +31,9 @@ pub struct Transaction {
     /// edit built via `Transaction::new` always gets its own undo step,
     /// regardless of whether its edits happen to sit next to a later one.
     chainable: bool,
+    /// Operation provenance for the current editing session. Like coalescing
+    /// eligibility it is transient, independent of persisted undo contents.
+    formatting: bool,
 }
 
 impl Transaction {
@@ -46,6 +49,15 @@ impl Transaction {
             selections_before,
             selections_after,
             chainable: false,
+            formatting: false,
+        }
+    }
+
+    /// A formatter applied these edits to the document as a single step.
+    pub fn formatting(edits: Vec<Edit>, before: Vec<Selection>, after: Vec<Selection>) -> Self {
+        Self {
+            formatting: true,
+            ..Self::new(edits, before, after)
         }
     }
 
@@ -63,6 +75,7 @@ impl Transaction {
             selections_before: vec![selection_before],
             selections_after: vec![selection_after],
             chainable: true,
+            formatting: false,
         }
     }
 
@@ -329,8 +342,25 @@ impl History {
             .unwrap_or_default()
     }
 
+    pub fn next_undo_is_formatting(&self) -> bool {
+        self.undo_stack
+            .last()
+            .is_some_and(|entry| entry.transaction.formatting)
+    }
+
+    pub fn next_redo_is_formatting(&self) -> bool {
+        self.redo_stack
+            .last()
+            .is_some_and(|entry| entry.transaction.formatting)
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo_stack.is_empty()
+    }
+
+    /// Identifies the exact branch that would be restored by redo.
+    pub fn redo_state_id(&self) -> Option<u64> {
+        self.redo_stack.last().map(|entry| entry.after)
     }
 
     pub fn can_redo(&self) -> bool {

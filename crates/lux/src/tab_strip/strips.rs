@@ -66,6 +66,21 @@ pub(crate) fn all(app: &App) -> Vec<Strip> {
         return Vec::new();
     }
     if !split_on(app) {
+        // Keep the scratch buffer available for typing, but do not
+        // advertise it as an open file in an empty workspace.
+        if app.documents.tabs.tabs().len() == 1
+            && app.documents.entries.len() == 1
+            && app.documents.path.is_none()
+            && app.buffer.len_chars() == 0
+            && !app.document_dirty()
+            && app
+                .ui
+                .sidebar
+                .as_ref()
+                .is_some_and(|s| s.workspace_root.is_some())
+        {
+            return Vec::new();
+        }
         let (left, width) = super::span(app);
         return vec![strip(app, None, [left, 0.0, width, height])];
     }

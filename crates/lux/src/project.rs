@@ -324,6 +324,7 @@ impl App {
         self.ui.announcement = Some(format!("Opened project: {}", name));
         self.ui.project.active_project_path = Some(path.to_path_buf());
         self.ui.project.workspace = Some(workspace);
+        crate::settings::scope::start(self);
         self.update_viewport_dimensions();
         self.scheduler.invalidate_all();
     }
@@ -458,6 +459,7 @@ impl App {
         self.ui.project.active_project_path = None;
         self.ui.project.workspace = None;
         self.ui.sidebar = None;
+        crate::settings::scope::start(self);
         self.ui.announcement = Some("Project closed".into());
         self.update_viewport_dimensions();
         self.scheduler.invalidate_all();

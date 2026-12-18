@@ -105,6 +105,13 @@ fn name_range(name: &ObjectPropName<'_>) -> Range {
 /// mismatch otherwise.
 fn check_value(kind: PropertyKind, value: &JsonValue<'_>) -> Option<String> {
     match (kind, value) {
+        (PropertyKind::Keybindings, JsonValue::Array(a)) => a.elements.iter().any(|entry| {
+            let JsonValue::Object(object) = entry else {return true};
+            ["key","command"].iter().any(|key| !object.properties.iter().any(|p| {
+                p.name.as_str() == *key && matches!(p.value,JsonValue::StringLit(_))
+            }))
+        }).then(|| "expected shortcut objects with key and command strings".to_owned()),
+        (PropertyKind::Keybindings, other) => Some(mismatch("an array of shortcuts",other)),
         (PropertyKind::String, JsonValue::StringLit(_)) => None,
         (PropertyKind::String, other) => Some(mismatch("a string", other)),
 
@@ -114,6 +121,12 @@ fn check_value(kind: PropertyKind, value: &JsonValue<'_>) -> Option<String> {
         (PropertyKind::Number, JsonValue::NumberLit(_)) => None,
         (PropertyKind::Number, other) => Some(mismatch("a number", other)),
 
+        (PropertyKind::PositiveIntegerList, JsonValue::Array(a)) => {
+            a.elements.iter().any(|item| {
+                !matches!(item, JsonValue::NumberLit(n) if n.value.parse::<usize>().is_ok_and(|v| v > 0))
+            }).then(|| "expected an array of positive integers".to_owned())
+        }
+        (PropertyKind::PositiveIntegerList, other) => Some(mismatch("an array of positive integers", other)),
         (PropertyKind::Integer, JsonValue::NumberLit(n)) => {
             if n.value.contains('.') {
                 Some(format!(
@@ -235,6 +248,18 @@ mod tests {
         assert_eq!(diagnostics.len(), 1);
         assert!(diagnostics[0].message.contains("tab"));
         assert!(diagnostics[0].message.contains("space"));
+    }
+
+    #[test]
+    fn column_rulers_require_positive_integer_columns() {
+        assert!(
+            validate(r#"{"editor.showWhitespace":true, "editor.columnRulers":[80,100]}"#)
+                .is_empty()
+        );
+        for value in ["true", "[0]", "[-1]", "[1.2]", "[80, \"9\"]"] {
+            let text = format!(r#"{{"editor.columnRulers":{value}}}"#);
+            assert_eq!(validate(&text).len(), 1);
+        }
     }
 
     #[test]

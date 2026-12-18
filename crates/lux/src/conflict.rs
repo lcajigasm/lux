@@ -53,7 +53,14 @@ impl ConflictPrompt {
 /// What a conflict action's worker did, applied on the UI thread.
 pub(crate) enum Resolved {
     /// The diff of the disk text against the buffer, ready for its tab.
-    Diff { title: String, content: String },
+    Diff {
+        title: String,
+        content: String,
+    },
+    CompareFailed {
+        path: PathBuf,
+        error: String,
+    },
     /// The buffer as written over the disk file, and its history state
     /// then, or why the write failed.
     Overwritten {
@@ -92,8 +99,14 @@ pub(crate) fn handle_conflict_action(
                 return;
             };
             crate::ui_io::spawn(app, Some(ctx), move || {
-                let disk_text = std::fs::read_to_string(&path).unwrap_or_default();
-                Some(Done::Conflict(diff(&path, &disk_text, &buffer.text())))
+                let result = match Buffer::read_small_text(&path) {
+                    Ok(text) => diff(&path, &text, &buffer.text()),
+                    Err(error) => Resolved::CompareFailed {
+                        path,
+                        error: error.to_string(),
+                    },
+                };
+                Some(Done::Conflict(result))
             });
         }
         ConflictAction::OverwriteDisk => {
@@ -192,6 +205,9 @@ fn diff(path: &Path, disk_text: &str, buffer_text: &str) -> Resolved {
 /// Applies a finished conflict action. Memory only.
 pub(crate) fn apply_resolved(app: &mut App, resolved: Resolved) {
     match resolved {
+        Resolved::CompareFailed { path, error } => {
+            app.documents.message = Some(format!("Cannot compare {}: {error}", path.display()));
+        }
         Resolved::Diff { title, content } => {
             if let Ok(diff_buffer) = Buffer::from_bytes(content.as_bytes()) {
                 let tab_id = app.documents.tabs.open(&title);

@@ -52,6 +52,15 @@ pub(super) fn click_project_search(
         return true;
     }
 
+    if state.drafts.is_some() {
+        if let Some(idx) = geom.row_index_at(my)
+            && idx < state.matches.len()
+        {
+            app.ui.project_search.as_mut().unwrap().select_excerpt(idx);
+            app.scheduler.invalidate_all();
+        }
+        return true;
+    }
     let s = m.scale;
     let input_h = 30.0 * s;
     let gap = 6.0 * s;
@@ -98,6 +107,9 @@ pub(super) fn hover_project_search(app: &mut App, mx: f32, my: f32) -> bool {
         let Some(state) = app.ui.project_search.as_ref() else {
             return false;
         };
+        if state.drafts.is_some() {
+            return false;
+        }
         (state.matches.len(), state.selected_index)
     };
     let geom = {

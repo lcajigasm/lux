@@ -110,3 +110,34 @@ fn a_range_on_a_line_scrolled_off_screen_has_no_rects() {
     assert_eq!(rects.len(), 1);
     assert_eq!(rects[0].y, frame.lines[0].top);
 }
+
+#[test]
+fn mixed_direction_selection_has_two_visual_islands() {
+    let buffer = Buffer::from_bytes("abc אבג xyz".as_bytes()).unwrap();
+    let mut view = view(false);
+    view.text_layout_mut().set_bidirectional(true);
+    let a = Position::document_start();
+    let b = Position::from_char(&buffer, 5);
+    let cursors = MultiCursor::new(Selection::new(a, b));
+    let frame = view.build_frame(&buffer, &cursors, &viewport(800., 0.), Duration::ZERO, None);
+    assert_eq!(frame.selections.len(), 2);
+    assert_eq!(frame.selections, frame.range_rects(&buffer, a, b, 20.));
+}
+
+#[test]
+fn pointer_inside_rtl_run_returns_the_logical_position() {
+    let buffer = Buffer::from_bytes("abc אבג xyz".as_bytes()).unwrap();
+    let mut view = view(false);
+    view.text_layout_mut().set_bidirectional(true);
+    let first = Position::from_char(&buffer, 5);
+    let second = Position::from_char(&buffer, 6);
+    let right = view.x_for_position(&buffer, first, 0.);
+    let left = view.x_for_position(&buffer, second, 0.);
+    assert!(right > left);
+    for (x, expected) in [(right - 0.1, first), (left + 0.1, second)] {
+        assert_eq!(
+            view.hit_test(&buffer, &viewport(800., 0.), x, 5., 0., None),
+            expected
+        );
+    }
+}

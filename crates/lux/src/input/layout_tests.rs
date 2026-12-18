@@ -439,6 +439,7 @@ fn test_split_visual_focus_indicator_and_static_cursors() {
     let geom = compute_layout_geometry(&app.ui.split, bounds, 1.0);
 
     let params = crate::render::split::SplitRenderParams {
+        lsp: &app.ui.lsp,
         split: &app.ui.split,
         documents: &app.documents,
         area: bounds,
@@ -454,7 +455,7 @@ fn test_split_visual_focus_indicator_and_static_cursors() {
         active_cursors: &app.cursors,
         active_fold_state: &app.fold_state,
         active_bookmarks: &app.bookmarks,
-        elapsed: std::time::Duration::from_millis(100),
+        elapsed: crate::app::BLINK_INTERVAL, // active caret is in its hidden phase
         active_scroll: (0.0, 0.0),
         theme: &app.chrome.theme,
         syntax_theme: lux_syntax::theme::by_name(app.chrome.theme.name)
@@ -504,11 +505,15 @@ fn test_split_visual_focus_indicator_and_static_cursors() {
         "inactive pane 1 must not have accent top border"
     );
 
-    // Inactive pane 1 must render a static caret with alpha 0.65
+    // The static caret uses an opaque, contrast-adjusted accent.
+    let canvas = crate::render::paint::color(app.chrome.theme.background);
     let p1_has_static_caret = quad_instances.iter().any(|q| {
         q.rect[0] >= p1_rect[0]
             && q.rect[0] <= p1_rect[0] + p1_rect[2]
-            && (q.color[3] - 0.65).abs() < 0.05
+            && q.rect[2] == 2.0 * params.stroke
+            && q.rect[3] == params.font_size + 2.0 * params.stroke
+            && q.color[3] == 1.0
+            && crate::render::panel::contrast_ratio(q.color, canvas) >= 3.0
     });
     assert!(
         p1_has_static_caret,

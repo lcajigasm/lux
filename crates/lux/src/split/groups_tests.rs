@@ -159,6 +159,7 @@ fn each_group_paints_its_minimap_inside_its_own_rect() {
     let mut glyphs = Vec::new();
     let (mut gutter_quads, mut gutter_glyphs) = (Vec::new(), Vec::new());
     let params = SplitRenderParams {
+        lsp: &app.ui.lsp,
         split: &app.ui.split,
         documents: &app.documents,
         area,

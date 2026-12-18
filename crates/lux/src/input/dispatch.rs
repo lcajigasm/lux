@@ -20,12 +20,13 @@ pub(crate) fn dispatch_keymap_or_chord(
         return false;
     };
 
-    let platform = if cfg!(target_os = "macos") {
-        lux_config::Platform::Mac
-    } else if cfg!(target_os = "windows") {
-        lux_config::Platform::Windows
-    } else {
-        lux_config::Platform::Linux
+    let platform = crate::palette::host_platform();
+    let resolve = |app: &App, seq: &lux_config::ChordSequence| {
+        app.keymap
+            .bindings
+            .iter()
+            .find(|b| b.resolve(platform) == seq && super::keybindings::enabled(app, b))
+            .map(|b| b.command.clone())
     };
 
     // If there is a pending chord waiting for completion
@@ -37,7 +38,7 @@ pub(crate) fn dispatch_keymap_or_chord(
         }
 
         let seq = lux_config::ChordSequence(vec![first_chord, chord.clone()]);
-        if let Some(cmd) = app.keymap.command_for(&seq, platform).map(str::to_owned) {
+        if let Some(cmd) = resolve(app, &seq) {
             app.ui.announcement = None;
             execute_keymap_command(app, &cmd, clipboard, ctx);
             return true;
@@ -48,7 +49,7 @@ pub(crate) fn dispatch_keymap_or_chord(
 
         // Fall back to attempting the second chord as a standalone single-chord command
         let single = lux_config::ChordSequence(vec![chord]);
-        if let Some(cmd) = app.keymap.command_for(&single, platform).map(str::to_owned) {
+        if let Some(cmd) = resolve(app, &single) {
             execute_keymap_command(app, &cmd, clipboard, ctx);
             return true;
         }
@@ -58,7 +59,7 @@ pub(crate) fn dispatch_keymap_or_chord(
     // Check if this chord starts a multi-chord sequence in the active keymap
     let is_chord_prefix = app.keymap.bindings.iter().any(|b| {
         let resolved = b.resolve(platform);
-        resolved.0.len() > 1 && resolved.0[0] == chord
+        resolved.0.len() > 1 && resolved.0[0] == chord && super::keybindings::enabled(app, b)
     });
 
     if is_chord_prefix {
@@ -72,7 +73,7 @@ pub(crate) fn dispatch_keymap_or_chord(
     }
 
     let seq = lux_config::ChordSequence(vec![chord]);
-    if let Some(cmd) = app.keymap.command_for(&seq, platform).map(str::to_owned) {
+    if let Some(cmd) = resolve(app, &seq) {
         execute_keymap_command(app, &cmd, clipboard, ctx);
         return true;
     }
@@ -242,6 +243,21 @@ pub(crate) fn execute_keymap_command(
         }
         "toggle_bookmark" => {
             app.toggle_bookmark();
+        }
+        "goto.back" => crate::goto::history::travel(app, false),
+        "goto.forward" => crate::goto::history::travel(app, true),
+        "goto.set_mark" => crate::goto::history::set_mark(app),
+        "goto.mark" => crate::goto::history::visit_mark(app, false),
+        "goto.select_to_mark" => crate::goto::history::select_to_mark(app),
+        "goto.swap_mark" => crate::goto::history::visit_mark(app, true),
+        "edit.sort_lines"
+        | "edit.sort_lines_descending"
+        | "edit.upper_case"
+        | "edit.lower_case"
+        | "edit.toggle_case" => {
+            if let Some(ctx) = ctx {
+                crate::palette::execute_command(app, ctx, cmd);
+            }
         }
         "next_bookmark" => {
             app.next_bookmark();

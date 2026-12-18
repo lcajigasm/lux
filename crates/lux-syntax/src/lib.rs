@@ -18,11 +18,14 @@ pub mod folding;
 pub mod html_preview;
 pub mod incremental;
 pub mod indent_rules;
+pub mod injections;
 mod intern;
 pub mod language;
-pub mod markdown;
+mod markdown;
 mod mirror;
+mod structure;
 pub mod symbols;
+pub use structure::Structure;
 pub mod theme;
 mod tree_diff;
 mod worker;
@@ -66,6 +69,7 @@ pub struct Document {
     highlight_query: Query,
     query_cursor: std::cell::RefCell<QueryCursor>,
     capture_kinds: Vec<&'static str>,
+    injections: injections::Cache,
     markdown_inline: Option<std::cell::RefCell<markdown::InlineHighlighter>>,
 }
 
@@ -83,6 +87,7 @@ impl Document {
                 panic!("{} highlights.scm: {err}", language.name());
             });
         Self {
+            injections: injections::Cache::default(),
             markdown_inline: markdown::inline_for(language),
             capture_kinds: intern::capture_kinds(&highlight_query),
             language,
@@ -169,6 +174,12 @@ impl Document {
                 kind: self.capture_kinds[capture.index as usize],
             });
         }
+        let _ = self.inject(
+            &byte_range,
+            |span| Cow::Borrowed(source.get(span).unwrap_or_default()),
+            &mut tokens,
+            None,
+        );
         if let Some(inline) = &self.markdown_inline {
             let mut text =
                 |range: Range<usize>| Cow::Borrowed(source.get(range).unwrap_or_default());
@@ -265,6 +276,12 @@ impl Document {
                 });
             }
         }
+        self.inject(
+            &byte_range,
+            |span| Cow::Owned(rope.byte_slice(span).to_string()),
+            &mut tokens,
+            deadline,
+        )?;
         if let Some(inline) = &self.markdown_inline {
             let mut text = |range: Range<usize>| {
                 let end = range.end.min(rope.len_bytes());

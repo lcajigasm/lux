@@ -36,6 +36,7 @@ pub(crate) struct StatusBarLayout {
 
 #[derive(Debug, Default)]
 pub(crate) struct StatusBarState {
+    pub(crate) notice: Option<String>,
     pub(crate) layout: StatusBarLayout,
 }
 

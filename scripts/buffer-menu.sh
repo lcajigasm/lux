@@ -174,7 +174,8 @@ require_menu_geometry anchored
 capture "$out/context-menu.png"
 
 read -r origin_x origin_y win_w win_h <<<"$(window_bounds)"
-corner_x=$((origin_x + win_w - 36))
+# Keep the pointer inside the editor, left of the minimap.
+corner_x=$((origin_x + win_w - 140))
 corner_y=$((origin_y + win_h - 40))
 drive_key right "$corner_x" "$corner_y"
 sleep 0.3

@@ -18,6 +18,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use portable_pty::{MasterPty, native_pty_system};
 
 use crate::child::{ChildWatch, DropSignal, ExitNotice};
+mod input;
 
 pub use portable_pty::{CommandBuilder, ExitStatus, PtySize};
 
@@ -160,6 +161,7 @@ pub struct PtyNotify {
 pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    input: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
     child: ChildWatch,
     pub(crate) term: Arc<FairMutex<Term<ChannelListener>>>,
     events: Receiver<Event>,
@@ -267,6 +269,7 @@ impl Pty {
         Ok(Self {
             master: pair.master,
             writer,
+            input: None,
             child: ChildWatch::spawn(child, drained, notify.exit),
             term,
             events,
@@ -400,12 +403,14 @@ impl Pty {
             master,
             writer,
             mut child,
+            input,
             reader,
             ..
         } = self;
 
         // Hangup, then a forced kill if the child ignores it; the waiter
         // thread reaps it and hands over the status.
+        drop(input);
         let status = child.kill_and_wait()?;
 
         // Drop our copy of the writer and the master pty handle *before*

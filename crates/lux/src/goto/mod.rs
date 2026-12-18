@@ -10,6 +10,7 @@ use lux_ui::goto_anything::RecentFiles;
 use lux_ui::tabs::TabId;
 
 pub(crate) mod display;
+pub(crate) mod history;
 pub(crate) mod preview;
 mod search;
 pub(crate) mod symbols;
@@ -55,6 +56,7 @@ pub(crate) struct GotoItem {
 /// Snapshot of document state before Goto Anything was opened, used for transient preview rollback on Escape.
 #[derive(Debug, Clone)]
 pub(crate) struct GotoSnapshot {
+    pub(crate) revision: u64,
     pub(crate) active_tab: Option<TabId>,
     /// The focused split group, which dismissing focuses again.
     pub(crate) group: usize,
@@ -66,8 +68,9 @@ pub(crate) struct GotoSnapshot {
 }
 
 impl GotoSnapshot {
-    fn take(app: &crate::app::App) -> Self {
+    pub(crate) fn take(app: &crate::app::App) -> Self {
         Self {
+            revision: app.buffer.revision(),
             active_tab: app.documents.active_tab,
             group: app.ui.split.active_pane,
             cursors: app.cursors.clone(),
@@ -84,10 +87,13 @@ pub(crate) enum GotoMode {
     #[default]
     Anything,
     ProjectSymbols,
+    Locations(crate::lsp::navigation::Kind),
 }
 
 pub(crate) struct GotoState {
     pub(crate) mode: GotoMode,
+    pub(crate) locations: Vec<GotoItem>,
+    pub(crate) accept_on_load: bool,
     pub(crate) query: crate::field::QueryField,
     pub(crate) selected_index: usize,
     pub(crate) recent_files: RecentFiles,
@@ -108,6 +114,8 @@ impl Default for GotoState {
     fn default() -> Self {
         Self {
             mode: GotoMode::default(),
+            locations: Vec::new(),
+            accept_on_load: false,
             query: crate::field::QueryField::new(),
             selected_index: 0,
             recent_files: RecentFiles::new(),
@@ -159,6 +167,10 @@ impl GotoState {
     }
 
     pub(crate) fn refresh_results(&mut self, app: &crate::app::App) {
+        if matches!(self.mode, GotoMode::Locations(_)) {
+            crate::lsp::navigation::filter(self);
+            return;
+        }
         if self.mode == GotoMode::ProjectSymbols {
             (self.items, self.notice) = symbols::items(app, &self.query);
             return;
@@ -254,6 +266,9 @@ pub(crate) fn handle_goto_key(
             true
         }
         Key::Named(NamedKey::Enter) => {
+            if crate::lsp::navigation::accept(app, ctx) {
+                return true;
+            }
             let (target_path, line, col) = {
                 let Some(goto) = &app.ui.goto_anything else {
                     return false;
@@ -269,6 +284,9 @@ pub(crate) fn handle_goto_key(
                 // Nothing to open: leave as Escape does.
                 close(app);
             } else if let Some(mut goto) = app.ui.goto_anything.take() {
+                if let Some(origin) = goto.snapshot.take() {
+                    history::record(app, origin);
+                }
                 goto.record_open(&target_path);
                 crate::ui_io::cancel_latest(app);
                 execute_goto(app, ctx, &target_path, line, col);
@@ -306,6 +324,14 @@ pub(crate) fn refresh_and_preview(app: &mut crate::app::App) {
     };
 
     worker::cancel_search(app);
+    if matches!(mode, GotoMode::Locations(_)) {
+        preview::cancel(app);
+        if let Some(goto) = app.ui.goto_anything.as_mut() {
+            crate::lsp::navigation::filter(goto);
+        }
+        update_live_preview(app);
+        return;
+    }
     if mode == GotoMode::ProjectSymbols {
         let (items, notice) = symbols::items(app, &query);
         if let Some(goto) = app.ui.goto_anything.as_mut() {
@@ -392,7 +418,7 @@ pub(crate) fn update_live_preview(app: &mut crate::app::App) {
     }
 
     if let Some(line_num) = line {
-        jump_to_line_and_col(app, line_num, col);
+        jump_to_preview(app, line_num, col);
     }
 }
 
@@ -461,6 +487,18 @@ pub(crate) fn execute_goto(
     }
 }
 
+pub(crate) fn jump_to_preview(app: &mut crate::app::App, line: u32, col: Option<u32>) {
+    if matches!(
+        app.ui.goto_anything.as_ref().map(|g| g.mode),
+        Some(GotoMode::Locations(_))
+    ) {
+        let pos = crate::lsp::navigation::position(app, line, col);
+        place_caret(app, pos);
+    } else {
+        jump_to_line_and_col(app, line, col);
+    }
+}
+
 pub(crate) fn jump_to_line(app: &mut crate::app::App, line_one_based: u32) {
     jump_to_line_and_col(app, line_one_based, None);
 }
@@ -485,6 +523,11 @@ pub(crate) fn jump_to_line_and_col(
         .unwrap_or(line_start + app.buffer.len_chars());
     let byte_offset = (line_start + target_col).min(next_line_start);
     let pos = Position::from_byte(&app.buffer, byte_offset);
+    place_caret(app, pos);
+}
+
+fn place_caret(app: &mut crate::app::App, pos: Position) {
+    let target_line = pos.line;
     app.cursors = lux_core::multicursor::MultiCursor::new(Selection::cursor(pos));
     app.reset_goal_columns();
 
@@ -496,105 +539,4 @@ pub(crate) fn jump_to_line_and_col(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn goto_state_initializes_empty() {
-        let goto = GotoState::default();
-        assert!(goto.query.is_empty());
-        assert_eq!(goto.selected_index, 0);
-        assert!(goto.items.is_empty());
-    }
-
-    #[test]
-    fn goto_search_matches_query_and_line_number() {
-        let goto = GotoState {
-            query: crate::field::QueryField::from_text("main.rs:42:10"),
-            cached_candidates: vec![
-                "src/main.rs".to_string(),
-                "src/lib.rs".to_string(),
-                "tests/test.rs".to_string(),
-            ],
-            ..Default::default()
-        };
-        let query = lux_ui::goto_anything::Query::parse(&goto.query);
-        assert_eq!(query.line, Some(42));
-        assert_eq!(query.col, Some(10));
-    }
-
-    #[test]
-    fn goto_navigation_clamps_bounds() {
-        let mut goto = GotoState::default();
-        assert_eq!(goto.selected_index, 0);
-        goto.select_prev();
-        assert_eq!(goto.selected_index, 0);
-        goto.select_next(3);
-        assert_eq!(goto.selected_index, 1);
-        goto.select_next(2);
-        assert_eq!(goto.selected_index, 1);
-    }
-
-    #[test]
-    fn file_results_carry_the_ranked_match_positions() {
-        let app = crate::app::App::new(
-            include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec(),
-        );
-        let mut goto = GotoState {
-            query: crate::field::QueryField::from_text("apprs"),
-            cached_candidates: vec!["crates/lux/src/app.rs".to_string()],
-            ..Default::default()
-        };
-        goto.refresh_results(&app);
-        let item = &goto.items[0];
-        let lit: Vec<&str> = item
-            .hits
-            .iter()
-            .map(|span| &item.label[span.clone()])
-            .collect();
-        // `a`, `p`, `p` of `app` and `r`, `s` of `rs` — not the `a` of `crates`.
-        // The title is the file name; the path line keeps the same hits.
-        assert_eq!(item.label, "app.rs");
-        assert_eq!(lit, ["a", "p", "p", "r", "s"]);
-        assert_eq!(item.hits[0], 0..1);
-        assert_eq!(item.hits[4], 5..6);
-        assert_eq!(item.subtitle, "crates/lux/src/app.rs");
-        assert_eq!(item.subtitle_hits[0], 15..16);
-        assert_eq!(item.subtitle_hits[4], 20..21);
-        assert!(goto.two_line());
-    }
-
-    #[test]
-    fn an_open_tab_and_its_folder_entry_are_one_result() {
-        let dir = std::env::temp_dir().join(format!("lux-goto-dedupe-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        let file = dir.join("src/status_bar.rs");
-        std::fs::write(&file, "fn main() {}\n").unwrap();
-        let mut app = crate::app::App::new(
-            include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec(),
-        );
-        app.ui.sidebar = crate::sidebar::SidebarState::open_folder(dir.clone());
-        // The open file spells the folder differently (`/private/var` for
-        // `/var` on macOS); a plain prefix would list it twice.
-        app.documents.initial_path = Some(dir.canonicalize().unwrap().join("src/status_bar.rs"));
-        let mut candidates = search::collect_candidates(&app);
-        let index = lux_workspace::WorkspaceIndex::build(&dir).unwrap();
-        let files: Vec<PathBuf> = index.files().map(|p| p.to_path_buf()).collect();
-        search::merge_workspace_files(&mut candidates, &dir, &files);
-        let hits: Vec<_> = candidates
-            .iter()
-            .filter(|c| c.ends_with("status_bar.rs"))
-            .collect();
-        assert_eq!(hits, ["src/status_bar.rs"], "{candidates:?}");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn goto_mode_project_symbols_initialization() {
-        let goto = GotoState {
-            mode: GotoMode::ProjectSymbols,
-            ..Default::default()
-        };
-        assert_eq!(goto.mode, GotoMode::ProjectSymbols);
-    }
-}
+mod tests;

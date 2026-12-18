@@ -17,6 +17,26 @@ pub(crate) enum MenuAction {
     CloseTab = 15,
     CloneViewToGroup = 16,
     NewViewIntoFile = 17,
+    UpperCase = 220,
+    LowerCase = 221,
+    ToggleCase = 222,
+    SortLines = 223,
+    SortLinesDescending = 224,
+    ToggleBlockComment = 225,
+    Transpose = 226,
+    InsertLineBefore = 227,
+    InsertLineAfter = 228,
+    IndentLines = 229,
+    DedentLines = 230,
+    ReindentLines = 231,
+    TrimTrailing = 232,
+    FinalNewline = 233,
+    JumpBack = 234,
+    JumpForward = 235,
+    SetMark = 236,
+    GoToMark = 237,
+    SelectToMark = 238,
+    SwapMark = 239,
     Undo = 20,
     Redo = 21,
     Cut = 22,
@@ -136,7 +156,7 @@ pub(crate) use recent::note;
 
 #[cfg(test)]
 pub(crate) use chords::clear_claim;
-pub(crate) use chords::{action_for_command, claim_document_request, claim_key};
+pub(crate) use chords::{action_for_command, claim_document_request, claim_key, native_equivalent};
 #[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
 pub(crate) use queue::post_action;
 pub(crate) use queue::{poll_actions, register_waker};
@@ -207,6 +227,40 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
         MenuAction::NewViewIntoFile => {
             app.new_view_into_file();
         }
+        MenuAction::UpperCase => crate::palette::execute_command(app, ctx, "edit.upper_case"),
+        MenuAction::LowerCase => crate::palette::execute_command(app, ctx, "edit.lower_case"),
+        MenuAction::ToggleCase => crate::palette::execute_command(app, ctx, "edit.toggle_case"),
+        MenuAction::SortLines => crate::palette::execute_command(app, ctx, "edit.sort_lines"),
+        MenuAction::SortLinesDescending => {
+            crate::palette::execute_command(app, ctx, "edit.sort_lines_descending")
+        }
+        MenuAction::ToggleBlockComment => {
+            crate::palette::execute_command(app, ctx, "edit.toggle_block_comment")
+        }
+        MenuAction::Transpose => crate::palette::execute_command(app, ctx, "edit.transpose"),
+        MenuAction::InsertLineBefore => {
+            crate::palette::execute_command(app, ctx, "edit.insert_line_before")
+        }
+        MenuAction::InsertLineAfter => {
+            crate::palette::execute_command(app, ctx, "edit.insert_line_after")
+        }
+        MenuAction::IndentLines => crate::palette::execute_command(app, ctx, "edit.indent"),
+        MenuAction::DedentLines => crate::palette::execute_command(app, ctx, "edit.dedent"),
+        MenuAction::ReindentLines => crate::palette::execute_command(app, ctx, "edit.reindent"),
+        MenuAction::TrimTrailing => {
+            crate::palette::execute_command(app, ctx, "file.trim_trailing_whitespace")
+        }
+        MenuAction::FinalNewline => {
+            crate::palette::execute_command(app, ctx, "file.ensure_final_newline")
+        }
+        MenuAction::JumpBack => crate::palette::execute_command(app, ctx, "goto.back"),
+        MenuAction::JumpForward => crate::palette::execute_command(app, ctx, "goto.forward"),
+        MenuAction::SetMark => crate::palette::execute_command(app, ctx, "goto.set_mark"),
+        MenuAction::GoToMark => crate::palette::execute_command(app, ctx, "goto.mark"),
+        MenuAction::SelectToMark => {
+            crate::palette::execute_command(app, ctx, "goto.select_to_mark")
+        }
+        MenuAction::SwapMark => crate::palette::execute_command(app, ctx, "goto.swap_mark"),
         MenuAction::Undo => {
             if app.undo_step() {
                 crate::split::clone_view::clamp_cloned_panes_after_undo(app);
@@ -221,7 +275,11 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
         MenuAction::Copy => {
             app.copy_to_clipboard(Some(ctx.clipboard()));
         }
-        MenuAction::Paste => app.paste_from_clipboard(Some(ctx.clipboard())),
+        MenuAction::Paste => {
+            if !crate::term::input::paste(app, ctx) {
+                app.paste_from_clipboard(Some(ctx.clipboard()));
+            }
+        }
         MenuAction::SelectAll => {
             app.cursors =
                 lux_core::multicursor::MultiCursor::new(lux_core::selection::Selection::new(
@@ -314,7 +372,9 @@ pub(crate) fn handle_menu_action(app: &mut App, ctx: &dyn PlatformContext, actio
             if app.ui.term.visible {
                 app.ui.term.focused = true;
                 let root = app.workspace_root();
-                let _ = app.ui.term.ensure_session(root.as_deref());
+                if let Err(error) = app.ui.term.ensure_session(root.as_deref()) {
+                    app.ui.announcement = Some(format!("Cannot open terminal: {error}"));
+                }
             } else {
                 app.ui.term.focused = false;
             }

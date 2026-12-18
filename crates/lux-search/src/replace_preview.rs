@@ -10,6 +10,7 @@
 //! that replaces everything, and no silently clobbering a file that
 //! changed since the preview was built.
 
+mod batch;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

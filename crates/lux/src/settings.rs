@@ -4,8 +4,11 @@
 mod catalog;
 pub(crate) mod importers;
 pub(crate) mod layout;
+mod migration;
+pub(crate) use migration::reset_shortcuts;
 mod page_input;
 mod panel;
+pub(crate) mod scope;
 mod wheel;
 
 pub(crate) use page_input::{handle_click, handle_key};
@@ -33,6 +36,7 @@ pub(crate) const DEFAULT_SETTINGS_JSON: &str = r#"{
   "editor.fontSize": 13.0,
   "editor.lineHeight": 1.4,
   "editor.fontLigatures": true,
+  "workbench.reduceMotion": false,
   "editor.tabWidth": 4,
   "editor.indentSize": 4,
   "editor.indentStyle": "space",
@@ -40,14 +44,24 @@ pub(crate) const DEFAULT_SETTINGS_JSON: &str = r#"{
   "editor.trimTrailingWhitespacePreserveCursor": false,
   "editor.insertFinalNewline": false,
   "editor.wordWrap": false,
+  "editor.showWhitespace": false,
+  "editor.columnRulers": [],
   "editor.distractionFreeColumnWidth": 80,
   "editor.minimap": true,
   "workbench.colorTheme": "lux-dark",
   "workbench.keymap": "sublime",
+  "workbench.keybindings": [],
   "workbench.icon": "corner",
   "git.gutterIndicators": true,
   "git.fileTreeBadges": true,
   "git.statusBarBranch": true,
+  "experimental.spanishUI": false,
+  "experimental.bidirectional": false,
+  "experimental.signatureHelp": false,
+  "experimental.inlayHints": false,
+  "experimental.semanticTokens": false,
+  "experimental.editableExcerpts": false,
+  "experimental.workspaceEdits": false,
   "experimental.plugins": false
 }"#;
 
@@ -91,6 +105,9 @@ pub(crate) struct SettingsState {
     pub(crate) schemes: Vec<crate::color_scheme::LoadedScheme>,
     pub(crate) palette_uses: HashMap<String, u64>,
     pub(crate) palette_clock: u64,
+    undo_import: migration::Undo,
+    scope: scope::State,
+    pub(crate) shortcuts: crate::input::keybindings::Shortcuts,
 }
 
 #[cfg(test)]
@@ -141,6 +158,9 @@ impl SettingsState {
             schemes,
             palette_uses: HashMap::new(),
             palette_clock: 0,
+            undo_import: Default::default(),
+            scope: Default::default(),
+            shortcuts: Default::default(),
         }
     }
 
@@ -176,12 +196,34 @@ impl SettingsState {
     fn apply_config(config: &Mutex<LayeredConfig>, app: &mut App) {
         let config = config.lock().unwrap();
         let resolved = config.resolved();
+        let preference = |key: &str| {
+            config
+                .user_settings()?
+                .get(key)?
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned)
+        };
+        app.ui.term.shell = preference("terminal.shell");
+        app.ui.build.default_profile = preference("tasks.defaultProfile");
+        app.ui.lsp.annotations.configure(resolved);
+        app.editor_view
+            .text_layout_mut()
+            .set_bidirectional(resolved["experimental.bidirectional"] == true);
+        app.chrome.locale = if resolved["experimental.spanishUI"] == true {
+            lux_ui::Locale::Es
+        } else {
+            lux_ui::Locale::En
+        };
 
         let font_size = resolved["editor.fontSize"].as_f64().unwrap_or(13.0);
         let line_height = resolved["editor.lineHeight"].as_f64().unwrap_or(1.4);
         let (size, line) = physical_text_metrics(font_size, line_height, app.scale_factor);
         app.editor_view.set_text_dimensions(size, line);
         app.apply_editor_font(resolved["editor.fontFamily"].as_str());
+        app.chrome.motion.reduced = resolved["workbench.reduceMotion"]
+            .as_bool()
+            .unwrap_or(false);
         if let Some(lig) = resolved["editor.fontLigatures"].as_bool() {
             app.editor_view.metrics_mut().ligatures = lig;
         }
@@ -191,12 +233,15 @@ impl SettingsState {
                 app.viewport.scroll_x = 0.0;
             }
         }
-        if let Some(rulers) = resolved["editor.columnRulers"].as_array() {
-            app.editor_view.metrics_mut().column_rulers = rulers
-                .iter()
-                .filter_map(|r| r.as_u64().map(|n| n as usize))
-                .collect();
-        }
+        app.editor_view
+            .set_show_whitespace(resolved["editor.showWhitespace"].as_bool().unwrap_or(false));
+        app.editor_view.metrics_mut().column_rulers = resolved["editor.columnRulers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| usize::try_from(r.as_u64()?).ok())
+            .filter(|&n| n > 0)
+            .collect();
         if let Some(mode) = resolved["editor.completionMode"].as_str() {
             app.ui
                 .lsp
@@ -245,6 +290,7 @@ impl SettingsState {
             }
         }
 
+        crate::input::keybindings::configure(app, config.user_settings());
         crate::app_icon::apply(resolved["workbench.icon"].as_str());
         drop(config);
 
@@ -295,17 +341,7 @@ impl SettingsState {
 
         if let Ok(url) = lux_lsp::async_lsp::lsp_types::Url::from_file_path(path) {
             app.ui.lsp.current_url = Some(url.clone());
-            if let Some(entry) = app
-                .ui
-                .lsp
-                .all_diagnostics
-                .iter_mut()
-                .find(|(u, _)| *u == url)
-            {
-                entry.1 = items.clone();
-            } else {
-                app.ui.lsp.all_diagnostics.push((url, items.clone()));
-            }
+            app.ui.lsp.update_problems(url, items.clone());
         }
         crate::app::view_bind::set_buffer_diagnostics(app, items);
         app.scheduler.invalidate_all();
@@ -427,16 +463,8 @@ pub(crate) fn reload_user_settings(app: &mut App) {
 /// file that cannot be read or does not parse is left untouched and the
 /// error is returned for the user: replacing it would lose every other
 /// setting. A missing file starts from an empty object.
-#[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn write_user_values(path: &Path, pairs: &[(String, Value)]) -> Result<(), String> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
-    };
-    let edited = lux_config::layering::jsonc::set_top_level(&text, pairs)
-        .map_err(|error| format!("{} was not changed: {error}", path.display()))?;
-    fs::write(path, edited).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    migration::write(path, pairs, None)
 }
 
 impl App {
@@ -447,8 +475,10 @@ impl App {
 
     /// Applies the user layer when the settings-file watcher reloaded it.
     pub(crate) fn poll_settings_watcher(&mut self) {
+        scope::poll(self);
         if self.ui.settings.watcher_reloaded() {
             self.apply_user_settings();
+            self.ui.settings.refresh_open_panel();
         }
     }
 }

@@ -6,11 +6,9 @@
 //! real default two-chord bindings), and conflict detection with a visible
 //! diagnostic (`conflicts.rs`).
 //!
-//! Not in scope here: actually dispatching a key event to a command — no
-//! input/dispatch layer exists yet for this to hook into, wiring that up
-//! is a future integration's job, not this data model's; and a real
-//! `when`-clause expression language (`conflicts.rs` explains why treating
-//! it as opaque is a deliberate simplification, not an oversight).
+//! The desktop input layer evaluates conditions using the same boolean
+//! expression engine as the command palette. Static conflict checks compare
+//! identical conditions. The shortcut inspector resolves live overlaps.
 
 pub mod binding;
 pub mod chord;

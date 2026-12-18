@@ -10,6 +10,10 @@ use crate::app::App;
 pub(crate) enum PalettePrompt {
     /// Tools: Save Macro… — the name of the `.sublime-macro` file.
     SaveMacro,
+    Rename,
+    Workspace,
+    InspectKeys,
+    ResetKeys,
     /// Save Macro found `name` already saved. The query starts as `name`:
     /// Enter on it replaces the file, an edited name saves a new one.
     ReplaceMacro {
@@ -21,6 +25,10 @@ pub(crate) enum PalettePrompt {
 impl PalettePrompt {
     pub(crate) fn placeholder(&self) -> &'static str {
         match self {
+            Self::Rename => "New identifier…",
+            Self::Workspace => "↑↓ Review edits · Enter to apply · Esc to cancel",
+            Self::InspectKeys => "Shortcut, e.g. ctrl+k ctrl+d or terminalFocus:ctrl+k…",
+            Self::ResetKeys => "Command ID, e.g. edit.duplicate_line…",
             Self::SaveMacro | Self::ReplaceMacro { .. } => "Macro name, then Enter to save…",
         }
     }
@@ -28,6 +36,13 @@ impl PalettePrompt {
     /// Runs the action for `text`. Returns `false` to keep the prompt open
     /// (the text was refused and the reason is in the status message).
     pub(crate) fn submit(&self, app: &mut App, text: &str) -> bool {
+        if matches!(self, Self::InspectKeys | Self::ResetKeys) {
+            return crate::input::keybindings::prompt(
+                app,
+                text.trim(),
+                matches!(self, Self::ResetKeys),
+            );
+        }
         let name = match crate::macros::library::valid_name(text) {
             Ok(name) => name.to_string(),
             Err(error) => {
@@ -36,6 +51,8 @@ impl PalettePrompt {
             }
         };
         match self {
+            Self::Rename | Self::Workspace => return false,
+            Self::InspectKeys | Self::ResetKeys => unreachable!(),
             Self::SaveMacro => crate::macros::dispatch::save_macro_as(app, &name),
             Self::ReplaceMacro {
                 name: existing,

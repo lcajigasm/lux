@@ -1,6 +1,6 @@
 # Themes and fonts
 
-Lux **1.8.4** ships **20** color themes and **8** bundled developer fonts.
+Lux **1.10.0** ships **20** color themes and **8** bundled developer fonts.
 Theme and font UI is verified on macOS ([STATUS.md](../../STATUS.md)).
 Details: [THEMES.md](../../THEMES.md).
 
