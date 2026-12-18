@@ -198,10 +198,8 @@ export HOMEBREW_NO_AUTO_UPDATE=1
 export NONINTERACTIVE=1
 log "--> Sublime and Zed cold start (window listed, not first presented frame)"
 if brew install --cask sublime-text >> "$raw" 2>&1; then
-  subl="$(command -v subl || true)"
-  if [[ -n "$subl" ]]; then
-    subl_start="$(python3 -c 'import time; print(time.time())')"
-    "$subl" -n "$DRIVE_WORK/empty-1.txt" >/dev/null 2>&1 || true
+  subl_start="$(python3 -c 'import time; print(time.time())')"
+  if open -a "Sublime Text" "$DRIVE_WORK/empty-1.txt" >/dev/null 2>&1; then
     if subl_seen="$(window_ms "Sublime Text")"; then
       subl_cold="$(python3 - "$subl_start" << 'PY'
 import sys, time
@@ -215,7 +213,7 @@ PY
     fi
     osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
   else
-    subl_cold="subl not on PATH"
+    subl_cold="Sublime Text launch failed"
   fi
 else
   subl_cold="brew install sublime-text failed"

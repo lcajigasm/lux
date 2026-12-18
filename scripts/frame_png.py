@@ -2,7 +2,8 @@
 """Checks for a Lux SIGUSR1 frame.
 
 The encoder in `snapshot.rs` writes 8-bit RGBA with filter 0. The editor
-well is Lux Dark `#14161D`.
+well is Lux Dark on a fresh install. Historical comparison builds can
+seed the shared settings file with Monokai before the current app runs.
 """
 
 import struct
@@ -10,7 +11,7 @@ import sys
 import zlib
 from pathlib import Path
 
-WELL = (0x14, 0x16, 0x1D)
+WELLS = ((0x14, 0x16, 0x1D), (0x27, 0x28, 0x22))
 
 
 def load(path: Path):
@@ -58,11 +59,16 @@ def sample(path: Path):
     return width, height, pts
 
 
-def near_well(pixel: bytes) -> bool:
-    return (
-        abs(pixel[0] - WELL[0]) <= 8
-        and abs(pixel[1] - WELL[1]) <= 8
-        and abs(pixel[2] - WELL[2]) <= 8
+def well_count(pts):
+    # Use one palette per capture, including when counting non-background ink.
+    return max(
+        sum(
+            abs(px[0] - red) <= 8
+            and abs(px[1] - green) <= 8
+            and abs(px[2] - blue) <= 8
+            for px in pts
+        )
+        for red, green, blue in WELLS
     )
 
 
@@ -70,7 +76,7 @@ def require_frame(path: Path) -> None:
     width, height, pts = sample(path)
     if width < 400 or height < 300:
         raise SystemExit(f"{path} is {width}x{height}")
-    wells = sum(1 for px in pts if near_well(px))
+    wells = well_count(pts)
     if wells < 40:
         raise SystemExit(f"{path} has no editor well ({wells})")
     print(f"{path} {width}x{height} well {wells}")
@@ -78,7 +84,7 @@ def require_frame(path: Path) -> None:
 
 def require_ink(path: Path) -> None:
     _, _, pts = sample(path)
-    ink = sum(1 for px in pts if not near_well(px))
+    ink = len(pts) - well_count(pts)
     if ink < 30:
         raise SystemExit(f"{path} has no text ink ({ink})")
     print(f"{path} ink {ink}")

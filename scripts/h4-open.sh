@@ -169,9 +169,7 @@ subl_note="pending"
 zed_note="pending"
 log "--> Sublime and Zed, official cask, window listed"
 if brew install --cask sublime-text >> "$raw" 2>&1; then
-  subl="$(command -v subl || true)"
-  if [[ -n "$subl" ]]; then
-    "$subl" -n "$DRIVE_WORK/warm.txt" >/dev/null 2>&1 || true
+  if open -a "Sublime Text" "$DRIVE_WORK/warm.txt" >/dev/null 2>&1; then
     if swift /tmp/lux-find-window.swift "Sublime Text" >/dev/null 2>&1; then
       subl_note="window listed"
       log "Sublime Text window listed"
@@ -181,8 +179,8 @@ if brew install --cask sublime-text >> "$raw" 2>&1; then
     fi
     osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
   else
-    subl_note="pending: subl not on PATH after the cask install"
-    log "subl not on PATH"
+    subl_note="pending: Sublime Text launch failed"
+    log "Sublime Text launch failed"
   fi
 else
   subl_note="pending: brew install --cask sublime-text failed"
