@@ -428,6 +428,23 @@ fn verify_rename(
         app.ui.lsp.session().is_some()
     });
     caret_at(&mut app, source.find(symbol).unwrap() + 1);
+    if a.extension().is_some_and(|ext| ext == "rs") {
+        // initialize can complete before rust-analyzer has indexed util.rs.
+        // Require a resolved cross-file symbol before sending the one rename.
+        retry_until(
+            &mut app,
+            &ctx,
+            "the Rust rename target",
+            |a, c| crate::lsp::request_hover(a, c),
+            |a| {
+                a.ui.lsp
+                    .hover_popup
+                    .as_ref()
+                    .is_some_and(|p| p.text.contains("Doubles a number"))
+            },
+        );
+        app.ui.lsp.hover_popup = None;
+    }
     assert!(!super::workspace::request(&mut app, &ctx, Some("2 bad")));
     for confirm in [false, true] {
         assert!(super::workspace::request(&mut app, &ctx, Some("Updated")));

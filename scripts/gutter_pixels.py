@@ -12,7 +12,7 @@ import sys
 import zlib
 from pathlib import Path
 
-BG = (0x27, 0x28, 0x22)
+BG = (0x14, 0x16, 0x1D)
 INK = 16
 
 
@@ -64,7 +64,7 @@ def editor_band(rows):
     height = len(rows)
     width = len(rows[0])
     top = None
-    for y in range(height):
+    for y in range(72, height):
         near = sum(1 for x in range(0, width, 4) if dist(rows[y][x], BG) <= 8)
         if near > (width // 4) * 0.5:
             top = y
@@ -72,7 +72,7 @@ def editor_band(rows):
     if top is None:
         raise SystemExit("no editor background")
     bottom = height
-    for y in range(height - 1, top, -1):
+    for y in range(height - 1 - 44, top, -1):
         near = sum(1 for x in range(0, width, 4) if dist(rows[y][x], BG) <= 8)
         if near > (width // 4) * 0.5:
             bottom = y + 1
@@ -238,9 +238,11 @@ def editor_strip(rows):
         near = sum(1 for x in range(0, width, 4) if dist(rows[y][x], background) <= 8)
         return near > step * 0.45
 
-    top = next(y for y in range(height) if mostly(y))
+    # The unified title bar and status bar now share the editor color.
+    # These are 2x captures, with a 36pt tab row.
+    top = next(y for y in range(72, height) if mostly(y))
     bottom = height
-    for y in range(height - 1, top, -1):
+    for y in range(height - 1 - 44, top, -1):
         if mostly(y):
             bottom = y + 1
             break

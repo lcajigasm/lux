@@ -182,10 +182,24 @@ fn save_session_records_the_window_frame() {
 
 #[test]
 fn an_external_edit_reloads_a_clean_file_and_asks_when_dirty() {
+    check_external_edit(true);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_external_edit_through_a_macos_temp_alias_reloads_and_conflicts() {
+    check_external_edit(false);
+}
+
+fn check_external_edit(canonical: bool) {
     let dir = tempfile::tempdir().unwrap();
     let raw = dir.path().join("note.txt");
     std::fs::write(&raw, "disk\n").unwrap();
-    let file = std::fs::canonicalize(&raw).unwrap();
+    let file = if canonical {
+        std::fs::canonicalize(&raw).unwrap()
+    } else {
+        raw
+    };
 
     let mut app = App::new(include_bytes!("../../../lux-render/tests/fixtures/ahem.ttf").to_vec());
     let buf = Buffer::from_bytes(b"disk\n").unwrap();

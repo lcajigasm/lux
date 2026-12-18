@@ -98,65 +98,24 @@ if [[ "$opened_file" != 1 ]]; then
   exit 1
 fi
 
-# Row heights are not in the probe.  Two folders are open:
-#   row 0 = alpha-project (close at content y≈71  →  dy≈46)
-#   row 1 = beta-project  (close at content y≈93  →  dy≈68)
-# We need to close beta-project (row 1).  Try row-1 close-button first,
-# then fall back to a narrow grid centred on that region.
+# The first folder owns the 26pt header. Its file occupies one 22pt
+# row. Click the middle of the following title, in the 28pt close strip.
+drive_geometry
+click_x=$((DRIVE_CONTENT_X + 224 - 14))
+click_y=$((DRIVE_EDITOR_Y + 26 + 22 + 11))
+drive_click "$click_x" "$click_y"
 closed=0
-click_x=""
-click_y=""
-roots=""
-tree=""
-# First pass: row-1 close-button at sidebar edge (beta-project).
-# dx around 198-200 (left edge of close strip), dy 64-72 (row 1 centre).
-for dy in 64 66 68 70 72; do
-  for dx in 194 196 198 200 202; do
-    click_x=$((x + dx))
-    click_y=$((y + dy))
-    drive_click "$click_x" "$click_y"
-    sleep 0.25
-    drive_dump || true
-    roots="$(drive_field roots)"
-    tree="$(drive_field tree)"
-    if [[ "$roots" == "alpha-project" && "$tree" == *keep.txt* && "$tree" != *gone.txt* && "$tree" != *beta-project* ]]; then
-      closed=1
-      echo "closed beta at $click_x $click_y"
-      break 2
-    fi
-    if [[ "$roots" != "alpha-project|beta-project" ]]; then
-      capture || true
-      echo "click $click_x $click_y left roots=$roots" >&2
-      echo "tree=$tree" >&2
-      exit 1
-    fi
-  done
+for _ in $(seq 1 40); do
+  drive_dump || exit 1
+  roots="$(drive_field roots)"
+  tree="$(drive_field tree)"
+  if [[ "$roots" == "alpha-project" && "$tree" == *keep.txt* && "$tree" != *gone.txt* && "$tree" != *beta-project* ]]; then
+    closed=1
+    echo "closed beta at $click_x $click_y"
+    break
+  fi
+  sleep 0.1
 done
-# Fallback: narrow grid centred on row-1 close-strip (dx 186-210, dy 50-120).
-if [[ "$closed" != 1 ]]; then
-  for dy in $(seq 50 4 120); do
-    for dx in $(seq 186 6 210); do
-      click_x=$((x + dx))
-      click_y=$((y + dy))
-      drive_click "$click_x" "$click_y"
-      sleep 0.25
-      drive_dump || true
-      roots="$(drive_field roots)"
-      tree="$(drive_field tree)"
-      if [[ "$roots" == "alpha-project" && "$tree" == *keep.txt* && "$tree" != *gone.txt* && "$tree" != *beta-project* ]]; then
-        closed=1
-        echo "closed beta at $click_x $click_y"
-        break 2
-      fi
-      if [[ "$roots" != "alpha-project|beta-project" ]]; then
-        capture || true
-        echo "click $click_x $click_y left roots=$roots" >&2
-        echo "tree=$tree" >&2
-        exit 1
-      fi
-    done
-  done
-fi
 if [[ "$closed" != 1 ]]; then
   capture || true
   echo "close left roots=$roots" >&2

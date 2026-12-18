@@ -2,7 +2,7 @@
 """Checks for a Lux SIGUSR1 frame.
 
 The encoder in `snapshot.rs` writes 8-bit RGBA with filter 0. The editor
-well is Monokai `#272822`.
+well is Lux Dark `#14161D`.
 """
 
 import struct
@@ -10,7 +10,7 @@ import sys
 import zlib
 from pathlib import Path
 
-WELL = (0x27, 0x28, 0x22)
+WELL = (0x14, 0x16, 0x1D)
 
 
 def load(path: Path):

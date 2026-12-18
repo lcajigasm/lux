@@ -6,8 +6,8 @@ import sys
 import zlib
 from pathlib import Path
 
-PANEL = (0x1E, 0x1F, 0x1C)
-EDITOR = (0x27, 0x28, 0x22)
+PANEL = (0x1C, 0x1E, 0x25)  # Lux Dark panel, 4% foreground
+EDITOR = (0x14, 0x16, 0x1D)
 
 
 def load_png(path: Path):

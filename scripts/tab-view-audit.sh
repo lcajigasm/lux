@@ -55,7 +55,11 @@ fi
 app="$(HOME="$real_home" bash "$root/scripts/stage-lux-app.sh" --no-build)"
 echo "--> bundled app $app" | tee -a "$report"
 
-export HOME="$home"
+export HOME="$home" XDG_CONFIG_HOME="$home/.config"
+# Exercise diagnostic isolation with a known unknown setting, as in the
+# view binding unit test. Fresh default settings are valid.
+mkdir -p "$XDG_CONFIG_HOME/lux"
+printf '%s\n' '{"editor.fontSize":13,"unknown.testSetting":true}' > "$XDG_CONFIG_HOME/lux/settings.json"
 drive_init "$app"
 cleanup() {
   drive_stop || true
