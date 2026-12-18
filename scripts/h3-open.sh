@@ -169,7 +169,7 @@ subl_note="pending"
 zed_note="pending"
 log "--> Sublime and Zed, official cask, window listed"
 if brew install --cask sublime-text >> "$raw" 2>&1; then
-  if open -a "Sublime Text" "$DRIVE_WORK/warm.txt" >/dev/null 2>&1; then
+  if python3 "$root/scripts/perf-command.py" open -a "Sublime Text" "$DRIVE_WORK/warm.txt" >/dev/null 2>&1; then
     if swift /tmp/lux-find-window.swift "Sublime Text" >/dev/null 2>&1; then
       subl_note="window listed"
       log "Sublime Text window listed"
@@ -177,7 +177,7 @@ if brew install --cask sublime-text >> "$raw" 2>&1; then
       subl_note="pending: window did not appear"
       log "Sublime Text window did not appear"
     fi
-    osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
+    python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Sublime Text" to quit' >/dev/null 2>&1 || true
   else
     subl_note="pending: Sublime Text launch failed"
     log "Sublime Text launch failed"
@@ -187,7 +187,7 @@ else
   log "brew install --cask sublime-text failed"
 fi
 if brew install --cask zed >> "$raw" 2>&1; then
-  if open -a "Zed" "$DRIVE_WORK/warm.txt" >> "$raw" 2>&1; then
+  if python3 "$root/scripts/perf-command.py" open -a "Zed" "$DRIVE_WORK/warm.txt" >> "$raw" 2>&1; then
     if swift /tmp/lux-find-window.swift Zed >/dev/null 2>&1; then
       zed_note="window listed"
       log "Zed window listed"
@@ -199,7 +199,7 @@ if brew install --cask zed >> "$raw" 2>&1; then
     zed_note="pending: open -a Zed failed"
     log "open -a Zed failed"
   fi
-  osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
+  python3 "$root/scripts/perf-command.py" osascript -e 'tell application "Zed" to quit' >/dev/null 2>&1 || true
 else
   zed_note="pending: brew install --cask zed failed"
   log "brew install --cask zed failed"
