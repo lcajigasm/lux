@@ -252,3 +252,57 @@ fn test_mouse_gutter_click_toggles_bookmark() {
     app.begin_mouse_selection(1);
     assert!(!app.bookmarks.contains(1));
 }
+
+#[test]
+fn sublime_mark_chords_select_and_restore_without_inserting_space() {
+    use crate::input::test_ctx::{TestCtx, app, press, primary};
+    use lux_platform::{Key, NamedKey};
+    let mut editor = app("abc");
+    let ctx = TestCtx::default();
+    press(
+        &mut editor,
+        &ctx,
+        Key::Character("k".into()),
+        primary(false),
+    );
+    press(
+        &mut editor,
+        &ctx,
+        Key::Named(NamedKey::Space),
+        Default::default(),
+    );
+    press(
+        &mut editor,
+        &ctx,
+        Key::Named(NamedKey::ArrowRight),
+        Default::default(),
+    );
+    press(
+        &mut editor,
+        &ctx,
+        Key::Character("k".into()),
+        primary(false),
+    );
+    press(
+        &mut editor,
+        &ctx,
+        Key::Character("a".into()),
+        Default::default(),
+    );
+    assert_eq!(editor.cursors.primary().char_range(), 0..1);
+    press(
+        &mut editor,
+        &ctx,
+        Key::Character("k".into()),
+        primary(false),
+    );
+    press(
+        &mut editor,
+        &ctx,
+        Key::Character("u".into()),
+        Default::default(),
+    );
+    assert_eq!(editor.buffer.text(), "Abc");
+    assert!(editor.undo_step());
+    assert_eq!(editor.buffer.text(), "abc");
+}

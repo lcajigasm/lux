@@ -68,6 +68,9 @@
 //! worker per watcher, in the order they were asked, so a folder closed
 //! right after it was added ends up unwatched.
 
+#[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+mod kqueue;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -76,7 +79,7 @@ use std::time::{Duration, SystemTime};
 
 use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
+    DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer_opt,
 };
 
 /// `true` if `err` is `notify` refusing to add another watch because the
@@ -198,16 +201,31 @@ impl FileWatcher {
         let waker: Arc<Mutex<Option<Wake>>> = Arc::new(Mutex::new(None));
         let slot = Arc::clone(&waker);
         let events = tx.clone();
-        let debouncer = new_debouncer(debounce, None, move |event| {
-            let _ = events.send(probe(event));
-            wake(&slot);
-        })?;
+        let known = Arc::new(Mutex::new(HashSet::new()));
+        #[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+        let handle = Arc::new(kqueue::Handle::new());
+        #[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+        let (target, index) = (handle.clone(), known.clone());
+        let debouncer: SharedDebouncer = Arc::new(Mutex::new(new_debouncer_opt(
+            debounce,
+            None,
+            move |event| {
+                #[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+                let event = kqueue::reconcile(event, &index, &target, &events);
+                let _ = events.send(probe(event));
+                wake(&slot);
+            },
+            RecommendedCache::new(),
+            notify::Config::default().with_follow_symlinks(false),
+        )?));
+        #[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+        let _ = handle.set(Arc::downgrade(&debouncer));
         Ok(FileWatcher {
-            debouncer: Arc::new(Mutex::new(debouncer)),
+            debouncer,
             events: rx,
             sender: tx,
             dirty: HashSet::new(),
-            known: Arc::new(Mutex::new(HashSet::new())),
+            known,
             waker,
             roots: None,
         })
@@ -513,6 +531,8 @@ fn scan_known(dir: &Path, known: &mut HashSet<PathBuf>) {
         };
         let path = entry.path();
         if file_type.is_dir() {
+            #[cfg(all(target_os = "macos", feature = "macos-kqueue"))]
+            known.insert(path.clone());
             scan_known(&path, known);
         } else {
             known.insert(path);

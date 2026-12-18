@@ -1,0 +1,1 @@
+{"id":"line-count","version":1,"commands":["line-count"],"wasm":"plugin.wat","capabilities":["file-read"]}

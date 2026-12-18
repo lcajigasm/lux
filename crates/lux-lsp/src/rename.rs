@@ -50,6 +50,7 @@ pub struct RenameHunk {
 /// [`Rename::apply`]).
 #[derive(Debug, Clone, Default)]
 pub struct RenamePreview {
+    versions: BTreeMap<Url, Vec<i32>>,
     pub hunks: Vec<RenameHunk>,
     pub file_operations: Vec<FileChange>,
 }
@@ -130,7 +131,7 @@ impl Rename {
         accepted: &HashSet<usize>,
     ) -> Result<(), RenameApplyError> {
         let edits_by_uri = hunks_to_edit_map(preview, accepted)?;
-        sync.apply_all(&edits_by_uri)?;
+        sync.apply_versioned(&edits_by_uri, &preview.versions)?;
         Ok(())
     }
 }
@@ -167,7 +168,10 @@ fn hunks_to_edit_map(
 /// same shape, whichever of its forms the server used) and flattens the
 /// edit-carrying files into individually addressable hunks.
 pub fn preview(edit: &WorkspaceEdit) -> RenamePreview {
-    let mut result = RenamePreview::default();
+    let mut result = RenamePreview {
+        versions: code_actions::versions(edit),
+        ..Default::default()
+    };
     let mut next_id = 0;
     for change in code_actions::preview(edit) {
         match change {

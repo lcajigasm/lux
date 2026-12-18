@@ -1,0 +1,17 @@
+0..3 keyword
+4..6 keyword
+7..13 variable
+7..13 function
+13..14 punctuation.bracket
+14..15 variable
+14..15 variable.parameter
+15..16 punctuation.delimiter
+17..20 type
+20..21 punctuation.bracket
+22..24 punctuation.delimiter
+25..28 type
+29..30 punctuation.bracket
+31..32 variable
+33..34 operator
+35..36 variable
+37..38 punctuation.bracket

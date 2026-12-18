@@ -546,3 +546,34 @@ fn an_unreadable_folder_closes_the_sidebar_when_its_read_fails() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(app.ui.sidebar.is_none());
 }
+
+#[test]
+fn failed_open_can_retry_without_showing_an_empty_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing-root");
+    let mut app = app();
+    let ctx = Context::new();
+    ctx.attach(&mut app);
+    reads::open_root(&mut app, path.clone());
+    ctx.wake(&mut app);
+    assert!(app.ui.sidebar.is_none());
+    let message = app.ui.announcement.take().unwrap();
+    assert!(message.contains("missing-root") && message.contains("reopen"));
+    assert!(
+        app.ui
+            .status_bar
+            .notice
+            .as_deref()
+            .unwrap()
+            .contains("missing-root")
+    );
+    app.handle_status_bar_click(5.0, 5.0);
+    assert!(app.ui.status_bar.notice.is_none());
+    std::fs::create_dir(&path).unwrap();
+    reads::open_root(&mut app, path);
+    ctx.wake(&mut app);
+    assert!(app.ui.sidebar.is_some());
+    assert!(crate::tab_strip::strips::all(&app).is_empty());
+    app.buffer = lux_core::buffer::Buffer::from_bytes(b"draft").unwrap();
+    assert_eq!(crate::tab_strip::strips::all(&app).len(), 1);
+}

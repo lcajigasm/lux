@@ -51,7 +51,7 @@ assert_contains() {
   local label="$1"
   local haystack="$2"
   local pattern="$3"
-  if ! printf '%s\n' "$haystack" | grep -Eq "$pattern"; then
+  if ! grep -Eq "$pattern" <<< "$haystack"; then
     echo "Error: [$label] failed assertion: expected pattern '$pattern'" >&2
     printf '%s\n' "$haystack" >&2
     exit 1
@@ -62,7 +62,7 @@ assert_not_contains() {
   local label="$1"
   local haystack="$2"
   local pattern="$3"
-  if printf '%s\n' "$haystack" | grep -Eq "$pattern"; then
+  if grep -Eq "$pattern" <<< "$haystack"; then
     echo "Error: [$label] failed assertion: forbidden pattern '$pattern'" >&2
     printf '%s\n' "$haystack" >&2
     exit 1
@@ -133,7 +133,8 @@ assert_contains "Lux.app codesign" "$app_sig" '^Notarization Ticket=stapled$'
 
 macho_count=0
 while IFS= read -r -d '' candidate; do
-  if file -b "$candidate" | grep -q 'Mach-O'; then
+  description="$(file -b "$candidate")"
+  if grep -q 'Mach-O' <<< "$description"; then
     macho_count=$((macho_count + 1))
     echo "    Checking Mach-O: ${candidate#"$mounted_app"/}"
     codesign --verify --strict --verbose=2 "$candidate"
@@ -151,7 +152,7 @@ while IFS= read -r -d '' candidate; do
     fi
 
     libs="$(otool -L "$candidate")"
-    if printf '%s\n' "$libs" | grep -Eq '(/opt/homebrew/|/usr/local/|/Users/)'; then
+    if grep -Eq '(/opt/homebrew/|/usr/local/|/Users/)' <<< "$libs"; then
       echo "Error: $candidate links against non-system libraries:" >&2
       echo "$libs" >&2
       exit 1
@@ -195,6 +196,10 @@ assert_contains "Quarantined Lux.app spctl" "$q_spctl" 'source=Notarized Develop
 syspolicy_check distribution "$standalone_app"
 
 cli_version="$("$standalone_app/Contents/SharedSupport/bin/lux" --version)"
+if [[ -n "$expected_version" && "$cli_version" != "lux $expected_version" ]]; then
+  echo "Error: bundled CLI reports $cli_version, expected lux $expected_version" >&2
+  exit 1
+fi
 case "$cli_version" in
   lux\ *) echo "    CLI verified: $cli_version" ;;
   *)

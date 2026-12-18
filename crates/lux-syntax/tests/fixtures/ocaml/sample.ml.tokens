@@ -1,0 +1,14 @@
+0..3 keyword
+4..10 variable
+4..10 function
+11..12 variable.parameter
+13..14 punctuation.delimiter
+15..16 variable
+17..18 operator
+19..20 variable
+21..24 keyword
+25..31 variable
+32..33 punctuation.delimiter
+34..40 variable
+34..40 function
+41..42 number

@@ -18,6 +18,12 @@
 141..143 punctuation.special
 156..159 punctuation.delimiter
 156..181 text.literal
+164..166 keyword
 164..177 none
+167..171 function
+171..172 punctuation.bracket
+172..173 punctuation.bracket
+174..175 punctuation.bracket
+175..176 punctuation.bracket
 177..180 punctuation.delimiter
 182..184 punctuation.special

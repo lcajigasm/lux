@@ -108,7 +108,8 @@ impl PlatformContext for Context {
     fn background_waker(&self) -> Arc<dyn Fn() + Send + Sync> {
         let sender = self.sender.clone();
         Arc::new(move || {
-            sender.send(()).unwrap();
+            // A worker can finish after the test window has closed.
+            let _ = sender.send(());
         })
     }
     fn background_dialogs(&self) -> Arc<dyn FileDialogs> {
@@ -315,6 +316,17 @@ fn open_rejects_binary_and_enforces_large_file_readonly() {
     ctx.complete(&mut app);
     assert!(app.documents.message.is_some());
     assert!(app.documents.path.is_none());
+    app.insert_at_cursor("unsaved");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(1 << 30)
+        .unwrap();
+    app.request_document(&ctx, Request::Open(Some(path.clone())));
+    ctx.complete(&mut app);
+    let error = app.documents.message.as_deref().unwrap();
+    assert!(error.contains("128 MiB"));
+    assert_eq!(app.buffer.text(), "unsaved");
+    assert!(app.document_dirty());
     std::fs::write(&path, "line\n".repeat(2_100_000)).unwrap();
     app.request_document(&ctx, Request::Open(Some(path)));
     ctx.complete(&mut app);

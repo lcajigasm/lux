@@ -185,7 +185,13 @@ fn compute_symbol_results(
             .as_ref()
             .map(|s| s.language)
             .or_else(|| app.documents.language());
-        let syms = if let Some(lang) = lang {
+        let syms = if let Some(syntax) = &app.syntax {
+            if let Some(tree) = syntax.highlighter.structure(app.buffer.rope()) {
+                tree.symbols()
+            } else {
+                lux_syntax::symbols::extract_fallback_symbols(&app.buffer.text())
+            }
+        } else if let Some(lang) = lang {
             let mut doc = lux_syntax::Document::new(lang);
             let text = app.buffer.text();
             doc.set_text(&text);

@@ -4,9 +4,11 @@ mod build;
 mod build_output;
 mod clip;
 mod conflict;
+mod diagnostics;
 mod edit_menu;
 mod git;
 mod goto;
+mod hints;
 mod html_view;
 mod icons;
 mod ime;
@@ -104,8 +106,16 @@ impl App {
         let line_height = editor_view.metrics().line_height;
         let stroke = *scale_factor;
 
-        let elapsed = Instant::now().duration_since(*start);
+        let elapsed = chrome
+            .motion
+            .caret_elapsed(Instant::now().duration_since(*start));
         let frame = editor_view.build_frame(buffer, cursors, viewport, elapsed, Some(fold_state));
+        ui.lsp.refresh_annotations(
+            ctx,
+            buffer,
+            cursors.primary().head,
+            frame.visible_line_range.clone(),
+        );
         let is_df = ui.distraction_free.is_some();
         let window_width = extent.width;
         let window_height = extent.height;
@@ -142,11 +152,12 @@ impl App {
         let mut overlay_glyphs = Vec::new();
         let mut gutter_quads = Vec::new();
         let mut gutter_glyphs = Vec::new();
-        let mut cursor_screen = None;
+        let cursor_screen;
 
         if ui.split.is_active() {
             let params = split::SplitRenderParams {
                 split: &ui.split,
+                lsp: &ui.lsp,
                 documents,
                 area: [
                     sidebar_width,
@@ -186,7 +197,7 @@ impl App {
                     search: ui.search_bar.as_ref(),
                 },
             };
-            split::render_split_layout(
+            cursor_screen = split::render_split_layout(
                 &params,
                 Some(minimap),
                 editor_view,
@@ -198,6 +209,7 @@ impl App {
             );
         } else {
             let pane = pane::SinglePane {
+                annotations: &ui.lsp.annotations,
                 frame: &frame,
                 buffer,
                 syntax: syntax.as_ref(),
@@ -231,6 +243,17 @@ impl App {
                 gutter_glyphs: &mut gutter_glyphs,
             };
             cursor_screen = pane.paint(editor_view, atlas_state, &mut out);
+            diagnostics::paint(
+                &ui.lsp.diagnostics,
+                &frame,
+                buffer,
+                text::text_bounds(viewport, editor_top, sidebar_width, text_left),
+                [viewport.scroll_x, viewport.scroll_y],
+                line_height,
+                *scale_factor,
+                &chrome.theme,
+                &mut quad_instances,
+            );
         }
 
         if tab_bar_height > 0.0 {
@@ -270,6 +293,7 @@ impl App {
         if let (Some(search_state), Some(bar)) = (&mut ui.search_bar, layout.search_bar) {
             search::render_search_bar(
                 search_state,
+                chrome.locale,
                 bar,
                 *scale_factor,
                 stroke,
@@ -320,6 +344,7 @@ impl App {
                 cursors.primary(),
                 language_id,
                 ui.macros.is_recording,
+                ui.status_bar.notice.as_deref(),
                 ui.git
                     .settings
                     .status_bar_branch
@@ -456,13 +481,10 @@ impl App {
             &mut atlas_state.scale_cx,
             font,
             sidebar_width,
-            text_left,
             viewport.width,
             viewport.height,
             editor_top,
             line_height,
-            viewport.scroll_x,
-            viewport.scroll_y,
             *scale_factor,
             cx,
             cy,

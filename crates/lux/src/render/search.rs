@@ -104,6 +104,7 @@ pub(crate) fn render_search_matches(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_search_bar(
     search: &mut SearchBarState,
+    locale: lux_ui::Locale,
     bar: [f32; 4],
     scale_factor: f32,
     stroke: f32,
@@ -177,8 +178,8 @@ pub(crate) fn render_search_bar(
         theme,
         control,
         layout.find_input_rect,
-        (&search.find_query, "Find"),
-        &counter,
+        (&search.find_query, locale.t("search.find")),
+        search.query_error.as_deref().unwrap_or(&counter),
         find_focused,
         bar_font,
         stroke,
@@ -191,7 +192,7 @@ pub(crate) fn render_search_bar(
             theme,
             control,
             layout.replace_input_rect,
-            (&search.replace_text, "Replace"),
+            (&search.replace_text, locale.t("search.replace")),
             "",
             !find_focused,
             bar_font,
@@ -201,18 +202,24 @@ pub(crate) fn render_search_bar(
     }
 
     let buttons = [
-        (layout.next_btn_rect, "Find"),
-        (layout.prev_btn_rect, "Prev"),
-        (layout.find_all_btn_rect, "Find All"),
-        (layout.replace_btn_rect, "Replace"),
-        (layout.replace_all_btn_rect, "Replace All"),
+        (layout.next_btn_rect, locale.t("search.find")),
+        (layout.prev_btn_rect, locale.t("search.prev")),
+        (layout.find_all_btn_rect, locale.t("search.find_all")),
+        (layout.replace_btn_rect, locale.t("search.replace")),
+        (layout.replace_all_btn_rect, locale.t("search.replace_all")),
     ];
     let button_ink = label_ink(theme, control);
     for (rect, label) in buttons {
         if rect[2] > 0.0 {
             push_bordered_rect(quads, rect, 4.0 * scale_factor, control, border, stroke);
             let start = ui.glyphs.len();
-            ui.draw_centered(label, bar_font, rect, button_ink);
+            let label_size = if locale == lux_ui::Locale::Es {
+                let width = ui.measure(label, bar_font).max(1.0);
+                bar_font * ((rect[2] - 4.0 * scale_factor) / width).clamp(0.75, 1.0)
+            } else {
+                bar_font
+            };
+            ui.draw_centered(label, label_size, rect, button_ink);
             clip_glyphs(ui.glyphs, start, rect);
         }
     }
@@ -256,7 +263,11 @@ fn paint_field(
     let inset = TEXT_INSET * scale;
     let mut text_right = x + w - inset;
     if !note.is_empty() {
-        let note_w = ui.measure(note, font_size * 0.92);
+        // Preserve room for the pattern on narrow windows or verbose regex errors.
+        let note_w = ui
+            .measure(note, font_size * 0.92)
+            .min((w * 0.60 - inset).max(0.0));
+        let note_start = ui.glyphs.len();
         text_right -= note_w + inset;
         ui.draw_in_band(
             note,
@@ -265,6 +276,11 @@ fn paint_field(
             y,
             h,
             hint_ink(theme, fill),
+        );
+        clip_glyphs(
+            ui.glyphs,
+            note_start,
+            [x + w - inset - note_w, y, note_w, h],
         );
     }
     let (sel_start, sel_end) = field.selection();

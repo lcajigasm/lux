@@ -63,6 +63,13 @@ impl ConfigWatcher {
             .map(|(layer, path)| (normalize(path), *layer))
             .collect();
 
+        // kqueue may report the parent or just the temporary sibling
+        // during an atomic save. Recheck only layers in that directory.
+        let kqueue = RecommendedWatcher::kind() == notify::WatcherKind::Kqueue;
+        let mut stamps: Vec<_> = by_path
+            .iter()
+            .map(|(path, _)| kqueue.then(|| stamp(path)))
+            .collect();
         let (tx, rx) = mpsc::channel();
         let watch_config = Arc::clone(&config);
         let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
@@ -70,11 +77,27 @@ impl ConfigWatcher {
             if !event.kind.is_create() && !event.kind.is_modify() && !event.kind.is_remove() {
                 return;
             }
-            for changed in &event.paths {
-                let changed = normalize(changed);
-                let Some(&(_, layer)) = by_path.iter().find(|(path, _)| *path == changed) else {
+            let changed: Vec<_> = event.paths.iter().map(|path| normalize(path)).collect();
+            for (index, (path, layer)) in by_path.iter().enumerate() {
+                let direct = changed.contains(path);
+                if kqueue {
+                    if !direct
+                        && !changed.iter().any(|entry| {
+                            path.parent() == Some(entry.as_path())
+                                || path.parent() == entry.parent()
+                        })
+                    {
+                        continue;
+                    }
+                    let current = Some(stamp(path));
+                    if !direct && stamps[index] == current {
+                        continue;
+                    }
+                    stamps[index] = current;
+                } else if !direct {
                     continue;
-                };
+                }
+                let layer = *layer;
                 let outcome = LayeredConfig::reload_layer_shared(&watch_config, layer);
                 let reload_event = match outcome {
                     Ok(()) => ReloadEvent::Reloaded(layer),
@@ -132,11 +155,28 @@ impl ConfigWatcher {
 /// Resolves symlinks so paths compare consistently between what callers
 /// pass in and what the OS backend reports (macOS's FSEvents in particular
 /// always reports paths through resolved symlinks, e.g. `/tmp` ->
-/// `/private/tmp`). Best-effort: a path that doesn't exist yet (the whole
-/// reason directories are watched instead of files, see module docs) falls
-/// back to the original, unresolved path.
+/// `/private/tmp`). If the file does not exist yet, resolve the parent
+/// and retain the original file name.
 fn normalize(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    std::fs::canonicalize(path)
+        .ok()
+        .or_else(|| {
+            Some(
+                std::fs::canonicalize(path.parent()?)
+                    .ok()?
+                    .join(path.file_name()?),
+            )
+        })
+        .unwrap_or_else(|| path.to_owned())
+}
+
+fn stamp(path: &Path) -> Option<(u64, Option<std::time::SystemTime>, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let id = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let id = 0;
+    Some((id, meta.modified().ok(), meta.len()))
 }
 
 #[cfg(test)]
@@ -320,6 +360,15 @@ mod tests {
         });
         assert_eq!(config.lock().unwrap().resolved()["a"], "user");
         assert_eq!(config.lock().unwrap().resolved()["b"], "project-updated");
+
+        for value in ["second", "third", "fourth"] {
+            atomic_replace(&project_path, &format!(r#"{{ "b": "{value}" }}"#));
+            wait_for(&watcher, |event| {
+                matches!(event, ReloadEvent::Reloaded(Layer::Project))
+                    && config.lock().unwrap().resolved()["b"] == value
+            });
+            assert_eq!(config.lock().unwrap().resolved()["a"], "user");
+        }
 
         fs::remove_dir_all(&user_dir).ok();
         fs::remove_dir_all(&project_dir).ok();

@@ -1,0 +1,11 @@
+0..3 keyword
+4..10 property
+11..12 punctuation.delimiter
+13..15 number
+15..16 punctuation.delimiter
+17..19 keyword
+20..21 punctuation.bracket
+22..29 keyword
+30..36 property
+36..37 punctuation.delimiter
+38..39 punctuation.bracket

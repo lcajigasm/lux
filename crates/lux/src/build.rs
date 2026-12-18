@@ -113,6 +113,8 @@ pub(crate) struct BuildState {
     /// The variant picked in Build With; `Cmd+B` reruns it while its
     /// selector still matches the active buffer. `None` is automatic.
     pub(crate) chosen: Option<BuildVariant>,
+    /// User preference across launches. Never persist expanded file paths or environment.
+    pub(crate) default_profile: Option<String>,
     pub(crate) systems: systems::Registry,
     /// Bumped by every `Cmd+B` / Build With; a marker probe landing for
     /// an older one is dropped.

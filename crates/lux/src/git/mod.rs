@@ -9,7 +9,9 @@ use lux_core::buffer::Buffer;
 use lux_git::diff_panel::ChangedFile;
 use lux_git::gutter::{GutterMarker, Hunk};
 use lux_git::merge_conflicts::Resolution;
-use lux_platform::PlatformContext;
+mod conflicts;
+pub(crate) use conflicts::resolve_conflict_at_line;
+use conflicts::{find_conflict_blocks, resolve_conflict};
 
 use crate::app::App;
 use crate::document::DocumentEntry;
@@ -19,13 +21,15 @@ pub(crate) mod colors;
 mod job;
 pub(crate) mod live;
 pub(crate) mod marks;
+mod review;
 pub(crate) mod snapshot;
 
 pub(crate) use branch_picker::handle_branch_picker_key;
 pub(crate) use job::new_gutter_context;
 pub(crate) use job::{
     poll, register_waker, request_blame, request_branch_list, request_diff, request_history,
-    request_stage_cursor_hunk, request_stage_file, request_status, request_unstage_cursor_hunk,
+    request_review, request_stage_cursor_hunk, request_stage_file, request_status,
+    request_unstage_cursor_hunk,
 };
 pub(crate) use live::{note_disk_changes, note_edit, note_folder};
 pub(crate) use marks::{git_marks_label, publish_git_marks};
@@ -45,8 +49,8 @@ pub(crate) struct ConflictMarkerBlock {
     pub(crate) start_line: usize,
     pub(crate) sep_line: usize,
     pub(crate) end_line: usize,
-    pub(crate) ours: String,
-    pub(crate) theirs: String,
+    ours_end: usize,
+    source: String,
     pub(crate) accept_ours_rect: [f32; 4],
     pub(crate) accept_theirs_rect: [f32; 4],
     pub(crate) accept_both_rect: [f32; 4],
@@ -142,6 +146,12 @@ pub(crate) fn open_commit_prompt(app: &mut App) {
     app.scheduler.invalidate_all();
 }
 
+pub(crate) fn open_amend_prompt(app: &mut App) {
+    crate::modal::dismiss_all_modals(app);
+    app.ui.git.branch_picker = Some(branch_picker::BranchPicker::amend_prompt());
+    app.scheduler.invalidate_all();
+}
+
 pub(crate) fn apply_switched_file(app: &mut App, bytes: &[u8]) {
     if app.document_dirty() {
         return;
@@ -168,123 +178,6 @@ pub(crate) fn refresh_git_state(app: &mut App) {
 pub(crate) fn after_save(app: &mut App) {
     refresh_git_state(app);
     live::refresh_status(app);
-}
-
-pub(crate) fn find_conflict_blocks(buffer: &Buffer) -> Vec<ConflictMarkerBlock> {
-    // A 100 MB file of short lines is tens of millions of lines. Walking
-    // each one allocates a string and holds the first frame. Conflict
-    // markers always contain `<`, so a chunk scan is enough to skip that
-    // walk. A file that does contain `<` still uses the line walk below.
-    if !buffer.rope().chunks().any(|chunk| chunk.contains('<')) {
-        return Vec::new();
-    }
-    let mut blocks = Vec::new();
-    let total_lines = buffer.len_lines();
-
-    let mut current_start = None;
-    let mut current_sep = None;
-
-    for line_idx in 0..total_lines {
-        let line = buffer.line_content(line_idx).unwrap_or_default();
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("<<<<<<<") {
-            current_start = Some(line_idx);
-            current_sep = None;
-        } else if trimmed.starts_with("=======") && current_start.is_some() {
-            current_sep = Some(line_idx);
-        } else if trimmed.starts_with(">>>>>>>") && current_start.is_some() && current_sep.is_some()
-        {
-            let start = current_start.unwrap();
-            let sep = current_sep.unwrap();
-            let end = line_idx;
-
-            let mut ours = String::new();
-            for i in (start + 1)..sep {
-                ours.push_str(&buffer.line_content(i).unwrap_or_default());
-                ours.push('\n');
-            }
-
-            let mut theirs = String::new();
-            for i in (sep + 1)..end {
-                theirs.push_str(&buffer.line_content(i).unwrap_or_default());
-                theirs.push('\n');
-            }
-
-            blocks.push(ConflictMarkerBlock {
-                start_line: start,
-                sep_line: sep,
-                end_line: end,
-                ours,
-                theirs,
-                accept_ours_rect: [0.0; 4],
-                accept_theirs_rect: [0.0; 4],
-                accept_both_rect: [0.0; 4],
-            });
-
-            current_start = None;
-            current_sep = None;
-        }
-    }
-
-    blocks
-}
-
-/// Resolves the conflict block that contains 0-based `line`.
-/// Returns false when the caret is not inside a marker block.
-pub(crate) fn resolve_conflict_at_line(app: &mut App, line: usize, resolution: Resolution) -> bool {
-    app.ui.git.conflict_blocks = find_conflict_blocks(&app.buffer);
-    let Some(index) = app
-        .ui
-        .git
-        .conflict_blocks
-        .iter()
-        .position(|block| line >= block.start_line && line <= block.end_line)
-    else {
-        app.ui.announcement = Some("No conflict on this line".into());
-        return false;
-    };
-    resolve_conflict(app, index, resolution);
-    true
-}
-
-pub(crate) fn resolve_conflict(app: &mut App, block_index: usize, resolution: Resolution) {
-    let Some(block) = app.ui.git.conflict_blocks.get(block_index).cloned() else {
-        return;
-    };
-
-    let replacement = match resolution {
-        Resolution::Ours => block.ours,
-        Resolution::Theirs => block.theirs,
-        Resolution::Both => format!("{}{}", block.ours, block.theirs),
-    };
-
-    let full_text = app.buffer.text();
-    let lines: Vec<&str> = full_text.split('\n').collect();
-    let mut result_lines = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        if i == block.start_line {
-            let rep_trimmed = replacement.trim_end_matches('\n');
-            if !rep_trimmed.is_empty() {
-                result_lines.push(rep_trimmed);
-            }
-        } else if i > block.start_line && i <= block.end_line {
-            continue;
-        } else {
-            result_lines.push(line);
-        }
-    }
-
-    let new_text = result_lines.join("\n");
-    if let Ok(new_buf) = Buffer::from_bytes(new_text.as_bytes()) {
-        app.buffer = new_buf;
-    }
-    app.sync_active_document_to_entry();
-    app.update_syntax_on_open();
-    refresh_git_state(app);
-    app.scheduler.invalidate_all();
-    if let Some(gpu) = &app.gpu_window {
-        gpu.window.request_redraw();
-    }
 }
 
 /// Schedules a gutter hunk revert on the git worker. When the worker finishes,
@@ -338,12 +231,7 @@ pub(crate) fn open_text_tab(app: &mut App, title: &str, body: &str) {
     app.switch_to_tab(tab_id);
 }
 
-pub(crate) fn handle_git_click(
-    app: &mut App,
-    _ctx: &dyn PlatformContext,
-    mouse_x: f32,
-    mouse_y: f32,
-) -> bool {
+pub(crate) fn handle_git_click(app: &mut App, mouse_x: f32, mouse_y: f32) -> bool {
     // 1. Check Gutter Popup click
     if let Some(popup) = &app.ui.git.active_popup.clone() {
         let [x, y, w, h] = popup.rect;
@@ -372,20 +260,38 @@ pub(crate) fn handle_git_click(
     }
 
     // 2. Check Merge Conflict action buttons click
-    let blocks = app.ui.git.conflict_blocks.clone();
+    let blocks = &app.ui.git.conflict_blocks;
     for (idx, b) in blocks.iter().enumerate() {
         let [ax, ay, aw, ah] = b.accept_ours_rect;
-        if mouse_x >= ax && mouse_x <= ax + aw && mouse_y >= ay && mouse_y <= ay + ah {
+        if aw > 0.0
+            && ah > 0.0
+            && mouse_x >= ax
+            && mouse_x <= ax + aw
+            && mouse_y >= ay
+            && mouse_y <= ay + ah
+        {
             resolve_conflict(app, idx, Resolution::Ours);
             return true;
         }
         let [tx, ty, tw, th] = b.accept_theirs_rect;
-        if mouse_x >= tx && mouse_x <= tx + tw && mouse_y >= ty && mouse_y <= ty + th {
+        if tw > 0.0
+            && th > 0.0
+            && mouse_x >= tx
+            && mouse_x <= tx + tw
+            && mouse_y >= ty
+            && mouse_y <= ty + th
+        {
             resolve_conflict(app, idx, Resolution::Theirs);
             return true;
         }
         let [bx, by, bw, bh] = b.accept_both_rect;
-        if mouse_x >= bx && mouse_x <= bx + bw && mouse_y >= by && mouse_y <= by + bh {
+        if bw > 0.0
+            && bh > 0.0
+            && mouse_x >= bx
+            && mouse_x <= bx + bw
+            && mouse_y >= by
+            && mouse_y <= by + bh
+        {
             resolve_conflict(app, idx, Resolution::Both);
             return true;
         }
@@ -424,8 +330,8 @@ mod tests {
         assert_eq!(blocks[0].start_line, 1);
         assert_eq!(blocks[0].sep_line, 3);
         assert_eq!(blocks[0].end_line, 5);
-        assert!(blocks[0].ours.contains("ours()"));
-        assert!(blocks[0].theirs.contains("theirs()"));
+        assert!(blocks[0].source.contains("ours()"));
+        assert!(blocks[0].source.contains("theirs()"));
     }
 
     #[test]
@@ -461,30 +367,6 @@ mod tests {
         assert!(!resolve_conflict_at_line(&mut app, 0, Resolution::Ours));
     }
 
-    struct DummyContext;
-    impl PlatformContext for DummyContext {
-        fn background_waker(&self) -> std::sync::Arc<dyn Fn() + Send + Sync> {
-            std::sync::Arc::new(|| {})
-        }
-        fn background_dialogs(&self) -> std::sync::Arc<dyn lux_platform::FileDialogs> {
-            unimplemented!()
-        }
-        fn create_window(
-            &self,
-            _: lux_platform::WindowAttributes,
-        ) -> Result<Box<dyn lux_platform::PlatformWindow>, lux_platform::PlatformError> {
-            unimplemented!()
-        }
-        fn clipboard(&self) -> &dyn lux_platform::Clipboard {
-            unimplemented!()
-        }
-        fn file_dialogs(&self) -> &dyn lux_platform::FileDialogs {
-            unimplemented!()
-        }
-        fn exit(&self) {}
-        fn request_wakeup(&self, _: std::time::Instant) {}
-    }
-
     #[test]
     fn gutter_hunk_popup_hit_testing() {
         let mut app =
@@ -504,9 +386,8 @@ mod tests {
             close_btn: [250.0, 140.0, 40.0, 25.0],
         });
 
-        let dummy_ctx = DummyContext;
         // Click on close button
-        let handled = handle_git_click(&mut app, &dummy_ctx, 260.0, 150.0);
+        let handled = handle_git_click(&mut app, 260.0, 150.0);
         assert!(handled);
         assert!(app.ui.git.active_popup.is_none());
     }

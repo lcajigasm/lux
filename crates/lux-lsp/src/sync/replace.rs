@@ -26,9 +26,8 @@ impl DocumentSync {
     /// Replace the whole text of the open document `uri` and send it as one
     /// full-content `didChange`. Does nothing if the text is unchanged.
     pub fn replace_all(&self, uri: &Url, text: String) -> Result<(), SyncError> {
-        let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
+        let mut documents = self.documents.lock().expect("documents poisoned");
         let params = {
-            let mut documents = self.documents.lock().expect("documents poisoned");
             let doc = documents
                 .get_mut(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
@@ -45,7 +44,10 @@ impl DocumentSync {
                 content_changes: vec![full_text_change(text)],
             }
         };
-        socket.did_change(params)?;
+        // Edits during a disconnect remain in the mirror for didOpen replay.
+        if let Some(mut socket) = self.session.socket() {
+            socket.did_change(params)?;
+        }
         Ok(())
     }
 }

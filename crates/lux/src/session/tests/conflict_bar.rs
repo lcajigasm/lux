@@ -131,3 +131,19 @@ fn compare_diff_uses_the_conflicting_tab() {
     assert!(diff.contains("+edited disk"), "{diff}");
     assert!(!diff.contains("unrelated"), "{diff}");
 }
+
+#[test]
+fn comparing_a_replaced_binary_file_does_not_show_an_empty_disk_diff() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = project(dir.path(), "start\n");
+    let mut app = new_app();
+    open_file(&mut app, &file);
+    type_text(&mut app, "mine ");
+    std::fs::write(&file, b"binary\0data").unwrap();
+    act(&mut app, &file, ConflictAction::CompareDiff);
+    crate::ui_io::finish_all(&mut app, &Ctx);
+    assert_eq!(app.buffer.text(), "mine start\n");
+    assert!(app.document_dirty());
+    let error = app.documents.message.as_deref().unwrap();
+    assert!(error.contains("Cannot compare"));
+}

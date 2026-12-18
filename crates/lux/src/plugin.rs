@@ -1,6 +1,7 @@
 //! Sandboxed WASM plugin host integration (Goal G18).
 //! Powered by `lux-plugin` (wasmtime Component Model, fuel limits, permission grants).
 
+pub(crate) mod jobs;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +27,7 @@ pub(crate) struct PendingGrant {
 
 /// State for installed plugins, runtime execution, and permission grants.
 pub(crate) struct PluginState {
+    busy: bool,
     pub(crate) plugins_dir: PathBuf,
     pub(crate) installed: Vec<InstalledPlugin>,
     pub(crate) pending_grant: Option<PendingGrant>,
@@ -46,6 +48,7 @@ impl Default for PluginState {
 impl PluginState {
     pub(crate) fn new(plugins_dir: PathBuf) -> Self {
         let mut state = Self {
+            busy: false,
             plugins_dir,
             installed: Vec::new(),
             pending_grant: None,
@@ -67,13 +70,22 @@ impl PluginState {
         };
         for entry in entries.flatten() {
             let manifest_path = entry.path().join("lux-plugin.json");
-            if manifest_path.exists()
+            if entry.file_type().is_ok_and(|t| t.is_dir())
+                && !entry.path().join(".disabled").try_exists().unwrap_or(true)
+                && manifest_path.symlink_metadata().is_ok_and(|m| m.is_file())
                 && let Ok(bytes) = fs::read(&manifest_path)
                 && let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&bytes)
             {
                 let id = manifest["id"].as_str().unwrap_or("").to_string();
                 let version = manifest["version"].as_u64().unwrap_or(1) as u32;
                 let wasm_name = manifest["wasm"].as_str().unwrap_or("plugin.wasm");
+                if version != 1
+                    || entry.file_name() != std::ffi::OsStr::new(&id)
+                    || !lux_plugin::valid_name(wasm_name)
+                    || !lux_plugin::valid_name(&id)
+                {
+                    continue;
+                }
                 let wasm_path = entry.path().join(wasm_name);
                 let commands = manifest["commands"]
                     .as_array()
@@ -198,7 +210,7 @@ impl PluginState {
 
 pub(crate) fn handle_plugin_key(
     app: &mut App,
-    _ctx: &dyn PlatformContext,
+    ctx: &dyn PlatformContext,
     event: &KeyEvent,
 ) -> bool {
     if event.state != ElementState::Pressed {
@@ -209,8 +221,7 @@ pub(crate) fn handle_plugin_key(
     }
     match &event.key {
         Key::Named(NamedKey::Enter) => {
-            let ws = app.workspace_root();
-            let _ = app.ui.plugin.confirm_grant(ws.as_deref());
+            jobs::schedule(app, Some(ctx), "confirm");
             app.scheduler.invalidate_all();
             if let Some(gpu) = &app.gpu_window {
                 gpu.window.request_redraw();
@@ -250,8 +261,7 @@ pub(crate) fn handle_plugin_click(app: &mut App, x: f32, y: f32) -> bool {
 
     if y >= btn_y && y < btn_y + btn_h {
         if x >= grant_x && x < grant_x + grant_w {
-            let ws = app.workspace_root();
-            let _ = app.ui.plugin.confirm_grant(ws.as_deref());
+            jobs::schedule(app, None, "confirm");
             app.scheduler.invalidate_all();
             return true;
         } else if x >= deny_x && x < deny_x + deny_w {

@@ -29,6 +29,7 @@ mod sync;
 
 pub use code_actions::{
     ApplyError, CodeActions, CodeActionsError, FileChange, preview as preview_workspace_edit,
+    versions as workspace_versions,
 };
 pub use completion::{Completion, CompletionBatch, CompletionError};
 pub use diagnostics::{Diagnostics, DiagnosticsSummary};
@@ -44,7 +45,7 @@ pub use registry::{LspError, ServerRegistry};
 pub use rename::{
     Rename, RenameApplyError, RenameError, RenameHunk, RenamePreview, preview as preview_rename,
 };
-pub use runtime::block_on;
+pub use runtime::{Deferred, block_on};
 pub use semantic_tokens::{ResolvedToken, SemanticTokensClient, SemanticTokensError};
 pub use session::{ProgressInfo, ServerSession, ServerState, ServerStatus};
 pub use signature::{Signature, SignatureError, active_parameter_label, active_signature};

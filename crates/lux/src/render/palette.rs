@@ -52,6 +52,18 @@ pub(crate) fn render_command_palette(
             ..Default::default()
         })
         .collect();
+    let items = if let Some(review) = &palette.review {
+        review
+            .rows
+            .iter()
+            .map(|label| OverlayItem {
+                title: label.as_str(),
+                ..Default::default()
+            })
+            .collect()
+    } else {
+        items
+    };
     let frame = centered_frame(
         viewport_width,
         window_height,

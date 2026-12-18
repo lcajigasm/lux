@@ -31,6 +31,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      - run: python3 scripts/check-public-docs.py
+      - run: python3 scripts/test_perf_reference.py
 
   clippy:
     name: cargo clippy
@@ -49,6 +51,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo test --workspace
+
+      - name: Install real language servers
+        run: |
+          rustup component add rust-analyzer rust-src rustfmt
+          sudo apt-get install -y clangd gopls
+      - name: Verify language features against rust-analyzer, clangd and gopls
+        timeout-minutes: 10
+        run: bash scripts/real-server-ci.sh
 
   deny:
     name: cargo deny check
@@ -95,6 +105,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace
+      - name: Check optional kqueue watcher and CLI session handling
+        run: |
+          cargo test --locked -p lux -p lux-workspace -p lux-config \
+            --features lux-workspace/macos-kqueue -- watcher:: watch:: \
+            an_external_edit a_new_untracked editing_the_user_build \
+            a_workspace_is_scanned connected_tests
       # The universal disk image is release-pr.yml, after a merged
       # "chore: release X" pull request. Building it here took 36m35s
       # of run 44280711514 (job 134720328480) on top of a 4m59s test.

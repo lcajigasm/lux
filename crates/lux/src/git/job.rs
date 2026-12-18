@@ -29,9 +29,19 @@ pub(super) enum Event {
     },
     OnBranch {
         name: String,
-        bytes: Option<Vec<u8>>,
+        bytes: Option<(PathBuf, u64, Vec<u8>)>,
     },
     RevertHunk(snapshot::RevertedHunk),
+    SplitDiff {
+        revision: u64,
+        before: String,
+        after: String,
+    },
+    BlameLine {
+        revision: u64,
+        line: usize,
+        text: String,
+    },
     Again,
     Failed(String),
 }
@@ -156,6 +166,37 @@ pub(crate) fn request_diff(app: &mut App) {
     });
 }
 
+pub(crate) fn request_review(app: &mut App, blame: bool) {
+    let Some((root, rel)) = root_and_rel(app) else {
+        app.ui.announcement = Some("Open a repository file first".into());
+        return;
+    };
+    let buffer = app.buffer.clone();
+    let revision = buffer.revision();
+    let line = app.cursors.primary().head.line;
+    spawn(move || {
+        if blame {
+            match super::review::blame_line(&root, &rel, &buffer.text(), line as u32 + 1) {
+                Ok(text) => Event::BlameLine {
+                    revision,
+                    line,
+                    text,
+                },
+                Err(error) => Event::Failed(error),
+            }
+        } else {
+            match super::review::split_diff(&root, &rel, &buffer.text()) {
+                Ok((before, after)) => Event::SplitDiff {
+                    revision,
+                    before,
+                    after,
+                },
+                Err(error) => Event::Failed(error),
+            }
+        }
+    });
+}
+
 pub(crate) fn request_blame(app: &mut App) {
     let Some((root, rel)) = root_and_rel(app) else {
         app.ui.announcement = Some("Open a repository file first".into());
@@ -222,11 +263,25 @@ pub(crate) fn request_switch_branch(app: &mut App, name: String) {
         app.ui.announcement = Some("Open a repository file first".into());
         return;
     };
+    if app.document_dirty()
+        || app
+            .documents
+            .entries
+            .iter()
+            .any(|e| Some(e.tab_id) != app.documents.active_tab && e.is_dirty())
+    {
+        app.ui.announcement = Some("Save all changes before switching branches".into());
+        app.scheduler.invalidate_all();
+        return;
+    }
     let open = app.documents.path.clone();
+    let revision = app.buffer.revision();
     spawn(move || match snapshot::switch_branch(&root, &name) {
         Ok(name) => Event::OnBranch {
             name,
-            bytes: read_open(open),
+            bytes: open.and_then(|path| {
+                read_open(Some(path.clone())).map(|bytes| (path, revision, bytes))
+            }),
         },
         Err(error) => Event::Failed(error),
     });
@@ -243,18 +298,29 @@ pub(crate) fn request_create_branch(app: &mut App, name: String) {
     });
 }
 
-pub(crate) fn request_commit(app: &mut App, message: String) {
+pub(crate) fn request_commit(app: &mut App, message: String, amend: bool) {
     let Some(root) = app.ui.git.repo_root.clone().or_else(|| start_path(app)) else {
         app.ui.announcement = Some("Open a repository file first".into());
         return;
     };
-    spawn(move || match snapshot::commit_index(&root, &message) {
-        Ok(()) => Event::Again,
-        Err(error) => Event::Failed(error),
+    spawn(move || {
+        match if amend {
+            snapshot::commit_or_amend(&root, &message, true)
+        } else {
+            snapshot::commit_index(&root, &message)
+        } {
+            Ok(()) => Event::Again,
+            Err(error) => Event::Failed(error),
+        }
     });
 }
 
 pub(crate) fn defer_stage_hunk(app: &mut App, hunk: Hunk) {
+    if app.document_dirty() {
+        app.ui.announcement = Some("Save changes before staging a hunk from disk".into());
+        app.scheduler.invalidate_all();
+        return;
+    }
     let Some((root, file)) = root_and_file(app) else {
         app.ui.announcement = Some("Open a repository file first".into());
         return;
@@ -354,6 +420,40 @@ pub(crate) fn poll(app: &mut App) {
                 app.scheduler.invalidate_all();
             }
             Event::Status { .. } => {}
+            Event::SplitDiff {
+                revision,
+                before,
+                after,
+            } => {
+                if app.buffer.revision() == revision {
+                    if app.ui.split.panes.len() < 2 {
+                        app.set_layout(crate::split::LayoutPreset::Columns2);
+                    }
+                    if app.ui.split.panes.len() < 2 {
+                        app.documents.message =
+                            Some("Cannot open a split diff without an active tab".into());
+                        continue;
+                    }
+                    let right = (app.ui.split.active_pane + 1) % app.ui.split.panes.len();
+                    super::open_text_tab(app, "Diff · HEAD", &before);
+                    app.focus_group(right);
+                    super::open_text_tab(app, "Diff · Working copy", &after);
+                    app.scheduler.invalidate_all();
+                }
+            }
+            Event::BlameLine {
+                revision,
+                line,
+                text,
+            } => {
+                if app.buffer.revision() == revision && app.cursors.primary().head.line == line {
+                    app.ui.lsp.hover_popup = Some(crate::lsp::HoverPopupState {
+                        text,
+                        rect: [0.0; 4],
+                    });
+                    app.scheduler.invalidate_all();
+                }
+            }
             Event::Text { title, body } => {
                 super::open_text_tab(app, &title, &body);
                 app.scheduler.invalidate_all();
@@ -364,7 +464,10 @@ pub(crate) fn poll(app: &mut App) {
             Event::OnBranch { name, bytes } => {
                 app.ui.git.branch_name = Some(name.clone());
                 app.ui.announcement = Some(format!("On branch {name}"));
-                if let Some(bytes) = bytes {
+                if let Some((path, revision, bytes)) = bytes
+                    && app.documents.path.as_ref() == Some(&path)
+                    && app.buffer.revision() == revision
+                {
                     super::apply_switched_file(app, &bytes);
                 }
                 super::refresh_git_state(app);
@@ -378,6 +481,7 @@ pub(crate) fn poll(app: &mut App) {
                 super::live::refresh_status(app);
             }
             Event::Failed(message) => {
+                let message = super::review::safe_error(message);
                 if let Some(panel) = app.ui.settings.panel.as_mut() {
                     panel.status = Some(message.clone());
                 }

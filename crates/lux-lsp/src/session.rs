@@ -1,15 +1,15 @@
 //! Lifecycle of a single language server process: spawn, capability
 //! handshake, crash-triggered restart, and clean shutdown.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_lsp::concurrency::ConcurrencyLayer;
-use async_lsp::lsp_types::notification::{Progress, PublishDiagnostics};
+use async_lsp::lsp_types::notification::{LogMessage, Progress, PublishDiagnostics};
 use async_lsp::lsp_types::request::{
     InlayHintRefreshRequest, RegisterCapability, SemanticTokensRefresh, WorkDoneProgressCreate,
     WorkspaceConfiguration,
@@ -25,12 +25,13 @@ use async_lsp::lsp_types::{
 use async_lsp::panic::CatchUnwindLayer;
 use async_lsp::router::Router;
 use async_lsp::{LanguageServer, MainLoop, ServerSocket};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tower::ServiceBuilder;
 
 use crate::discovery::{self, ServerSpec};
 use crate::framing;
+use crate::sync::{Documents, replay_open_documents};
 
 /// A restart is attempted this many times before a session is marked
 /// permanently [`ServerStatus::Failed`].
@@ -53,6 +54,10 @@ pub struct ServerState {
     pub pid: Option<u32>,
     /// Total number of times this session has restarted after a crash.
     pub restarts: u32,
+    /// Last protocol log lines, bounded even for verbose servers.
+    pub logs: VecDeque<String>,
+    /// Configured executable, without arguments or environment.
+    pub command: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,14 +89,27 @@ pub struct ProgressInfo {
     pub percentage: Option<u32>,
 }
 
+enum Control {
+    Stop,
+    Restart(String),
+}
+
+struct Launch {
+    spec: ServerSpec,
+    command: String,
+    root: PathBuf,
+}
+
 /// A managed language server: one process, one language, one project root.
 pub struct ServerSession {
+    pub(crate) documents: Documents,
     language_id: String,
+    default_command: &'static str,
     root: PathBuf,
     state_rx: watch::Receiver<ServerState>,
     socket_rx: watch::Receiver<Option<ServerSocket>>,
     diagnostics_rx: watch::Receiver<Arc<BTreeMap<Url, Vec<Diagnostic>>>>,
-    stop_tx: StdMutex<Option<oneshot::Sender<()>>>,
+    control: mpsc::UnboundedSender<Control>,
     supervisor: JoinHandle<()>,
 }
 
@@ -102,25 +120,36 @@ impl ServerSession {
     /// a language server outside `KNOWN_SERVERS` (or, in this crate's own
     /// tests, a scripted fake one).
     pub fn spawn(spec: ServerSpec, root: PathBuf) -> Self {
+        Self::spawn_with_command(spec, root, spec.command.to_owned())
+    }
+
+    pub(crate) fn spawn_with_command(spec: ServerSpec, root: PathBuf, command: String) -> Self {
         let (state_tx, state_rx) = watch::channel(ServerState::default());
         let (socket_tx, socket_rx) = watch::channel(None);
         let (diagnostics_tx, diagnostics_rx) = watch::channel(Arc::new(BTreeMap::new()));
-        let (stop_tx, stop_rx) = oneshot::channel();
+        let (control, commands) = mpsc::unbounded_channel();
+        let documents = Documents::default();
         let supervisor = crate::runtime::spawn(supervise(
-            spec,
-            root.clone(),
+            Launch {
+                spec,
+                root: root.clone(),
+                command,
+            },
             state_tx,
             socket_tx,
             diagnostics_tx,
-            stop_rx,
+            Arc::clone(&documents),
+            commands,
         ));
         Self {
             language_id: spec.language_id.to_string(),
+            default_command: spec.command,
             root,
+            documents,
             state_rx,
             socket_rx,
             diagnostics_rx,
-            stop_tx: StdMutex::new(Some(stop_tx)),
+            control,
             supervisor,
         }
     }
@@ -129,12 +158,6 @@ impl ServerSession {
     /// connected. Used by `sync` to send `textDocument/*` notifications.
     pub(crate) fn socket(&self) -> Option<ServerSocket> {
         self.socket_rx.borrow().clone()
-    }
-
-    /// Subscribe to connect/disconnect transitions -- event-driven, no
-    /// polling. Used by `sync` to replay `didOpen` after a crash restart.
-    pub(crate) fn watch_socket(&self) -> watch::Receiver<Option<ServerSocket>> {
-        self.socket_rx.clone()
     }
 
     /// The current `publishDiagnostics` state, one full replacement list
@@ -171,13 +194,24 @@ impl ServerSession {
         self.state_rx.clone()
     }
 
+    /// Restart in place. All open documents are replayed before Running.
+    pub fn restart(&self, override_path: Option<&Path>) -> bool {
+        if self.status() != ServerStatus::Running {
+            return false;
+        }
+        let command = match override_path {
+            Some(path) if path.is_absolute() => path.to_string_lossy().into_owned(),
+            Some(_) => return false,
+            None => self.default_command.to_owned(),
+        };
+        self.control.send(Control::Restart(command)).is_ok()
+    }
+
     /// Request a clean shutdown (`shutdown` + `exit`) and wait for it to
     /// finish. Idempotent: safe to call more than once, or on a session
     /// that already stopped or failed on its own.
     pub async fn stop(&self) {
-        if let Some(tx) = self.stop_tx.lock().expect("stop_tx poisoned").take() {
-            let _ = tx.send(());
-        }
+        let _ = self.control.send(Control::Stop);
         let mut rx = self.watch();
         while !rx.borrow().status.is_terminal() {
             if rx.changed().await.is_err() {
@@ -197,21 +231,41 @@ impl Drop for ServerSession {
 }
 
 async fn supervise(
-    spec: ServerSpec,
-    root: PathBuf,
+    launch: Launch,
     state_tx: watch::Sender<ServerState>,
     socket_tx: watch::Sender<Option<ServerSocket>>,
     diagnostics_tx: watch::Sender<Arc<BTreeMap<Url, Vec<Diagnostic>>>>,
-    mut stop_rx: oneshot::Receiver<()>,
+    documents: Documents,
+    mut commands: mpsc::UnboundedReceiver<Control>,
 ) {
+    let Launch {
+        spec,
+        root,
+        mut command,
+    } = launch;
     let mut restarts: u32 = 0;
+    let mut crashes = 0;
     loop {
-        state_tx.send_modify(|s| s.status = ServerStatus::Starting);
+        state_tx.send_modify(|s| {
+            s.command.clone_from(&command);
+            s.status = ServerStatus::Starting;
+            s.progress.clear();
+            s.capabilities = None;
+        });
 
-        let Some(binary) = discovery::discover_command(spec.command) else {
+        let Ok(root_uri) = Url::from_file_path(&root) else {
             state_tx.send_modify(|s| {
                 s.status = ServerStatus::Failed {
-                    reason: format!("`{}` not found on PATH", spec.command),
+                    reason: "Workspace root must be an absolute path convertible to a file URI"
+                        .into(),
+                };
+            });
+            return;
+        };
+        let Some(binary) = discovery::discover_command(&command) else {
+            state_tx.send_modify(|s| {
+                s.status = ServerStatus::Failed {
+                    reason: format!("Cannot locate executable `{command}`"),
                 };
             });
             return;
@@ -249,14 +303,30 @@ async fn supervise(
             let mut router = Router::new(RouterState {
                 state_tx: state_tx.clone(),
                 diagnostics_tx: diagnostics_tx.clone(),
+                documents: Arc::clone(&documents),
             });
             router
+                .notification::<LogMessage>(|st, params| {
+                    st.state_tx.send_modify(|state| {
+                        if state.logs.len() >= 100 {
+                            state.logs.pop_front();
+                        }
+                        let line: String = params
+                            .message
+                            .chars()
+                            .filter(|ch| !ch.is_control())
+                            .take(512)
+                            .collect();
+                        state.logs.push_back(format!("{:?} {line}", params.typ));
+                    });
+                    ControlFlow::Continue(())
+                })
                 .notification::<Progress>(|st, params| {
                     record_progress(&st.state_tx, params);
                     ControlFlow::Continue(())
                 })
                 .notification::<PublishDiagnostics>(|st, params| {
-                    record_diagnostics(&st.diagnostics_tx, params);
+                    record_diagnostics(&st.diagnostics_tx, &st.documents, params);
                     ControlFlow::Continue(())
                 })
                 .unhandled_notification(|_, _| ControlFlow::Continue(()))
@@ -282,7 +352,6 @@ async fn supervise(
             s.pid = Some(pid);
         });
 
-        let root_uri = Url::from_file_path(&root).expect("root must be an absolute path");
         // `root_uri` is spec-deprecated in favor of `workspace_folders`, but
         // still sent alongside it: typescript-language-server 5.3.0 (one of
         // Phase 7's five required servers) only resolves its `typescript`
@@ -303,6 +372,15 @@ async fn supervise(
                         ..Default::default()
                     }),
                     text_document: Some(TextDocumentClientCapabilities {
+                        signature_help: Some(Default::default()),
+                        inlay_hint: Some(Default::default()),
+                        semantic_tokens: Some(crate::semantic_tokens::client_capabilities()),
+                        publish_diagnostics: Some(
+                            async_lsp::lsp_types::PublishDiagnosticsClientCapabilities {
+                                version_support: Some(true),
+                                ..Default::default()
+                            },
+                        ),
                         completion: Some(CompletionClientCapabilities {
                             completion_item: Some(CompletionItemCapability {
                                 snippet_support: Some(true),
@@ -358,7 +436,8 @@ async fn supervise(
                 let _ = child.kill();
                 let _ = mainloop_task.await;
                 restarts += 1;
-                if restarts > MAX_RESTARTS {
+                crashes += 1;
+                if crashes > MAX_RESTARTS {
                     state_tx.send_modify(|s| {
                         s.status = ServerStatus::Failed {
                             reason: format!("initialize failed: {err}"),
@@ -376,21 +455,26 @@ async fn supervise(
             }
         };
         let _ = server.initialized(InitializedParams {});
-        state_tx.send_modify(|s| {
-            s.status = ServerStatus::Running;
-            s.capabilities = Some(capabilities.clone());
-        });
-        let _ = socket_tx.send(Some(server.clone()));
+        state_tx.send_modify(|s| s.capabilities = Some(capabilities));
+        {
+            // Synchronize replay with local edits and publish Running last.
+            // A subscriber may immediately open a file or issue a request.
+            let documents = documents.lock().expect("documents poisoned");
+            replay_open_documents(&documents, &mut server);
+            let _ = socket_tx.send(Some(server.clone()));
+        }
+        state_tx.send_modify(|s| s.status = ServerStatus::Running);
 
         tokio::select! {
             _ = &mut mainloop_task => {
                 let _ = socket_tx.send(None);
                 let _ = diagnostics_tx.send(Arc::new(BTreeMap::new()));
                 restarts += 1;
-                if restarts > MAX_RESTARTS {
+                crashes += 1;
+                if crashes > MAX_RESTARTS {
                     state_tx.send_modify(|s| {
                         s.status = ServerStatus::Failed {
-                            reason: format!("server exited unexpectedly {restarts} time(s)"),
+                            reason: format!("server exited unexpectedly {crashes} time(s)"),
                         };
                         s.pid = None;
                     });
@@ -402,7 +486,7 @@ async fn supervise(
                     s.pid = None;
                 });
             }
-            _ = &mut stop_rx => {
+            request = commands.recv() => {
                 let _ = socket_tx.send(None);
                 let _ = diagnostics_tx.send(Arc::new(BTreeMap::new()));
                 state_tx.send_modify(|s| {
@@ -413,6 +497,15 @@ async fn supervise(
                 if tokio::time::timeout(SHUTDOWN_WAIT_TIMEOUT, &mut mainloop_task).await.is_err() {
                     let _ = child.kill();
                     let _ = mainloop_task.await;
+                }
+                if let Some(Control::Restart(next)) = request {
+                    command = next;
+                    restarts += 1;
+                    state_tx.send_modify(|s| {
+                        s.restarts = restarts;
+                        s.pid = None;
+                    });
+                    continue;
                 }
                 state_tx.send_modify(|s| {
                     s.status = ServerStatus::Stopped;
@@ -425,6 +518,7 @@ async fn supervise(
 }
 
 struct RouterState {
+    documents: Documents,
     state_tx: watch::Sender<ServerState>,
     diagnostics_tx: watch::Sender<Arc<BTreeMap<Url, Vec<Diagnostic>>>>,
 }
@@ -435,8 +529,18 @@ struct RouterState {
 /// rather than kept around as a stale empty entry.
 fn record_diagnostics(
     diagnostics_tx: &watch::Sender<Arc<BTreeMap<Url, Vec<Diagnostic>>>>,
+    documents: &Documents,
     params: PublishDiagnosticsParams,
 ) {
+    // Unversioned workspace diagnostics are legitimate. An obsolete
+    // version must neither overwrite newer errors nor clear them.
+    let open = documents.lock().expect("documents poisoned");
+    if let Some(version) = params.version
+        && let Some(doc) = open.get(&params.uri)
+        && doc.version != version
+    {
+        return;
+    }
     diagnostics_tx.send_modify(|current| {
         let map = Arc::make_mut(current);
         if params.diagnostics.is_empty() {
@@ -482,32 +586,4 @@ fn record_progress(state_tx: &watch::Sender<ServerState>, params: ProgressParams
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::ServerSession;
-    use crate::discovery::ServerSpec;
-    use crate::sync::DocumentSync;
-
-    #[test]
-    fn opening_a_session_from_a_plain_thread_does_not_panic() {
-        let spec = ServerSpec {
-            language_id: "missing",
-            command: "lux-lsp-not-installed",
-            args: &[],
-        };
-        std::thread::spawn(move || {
-            let session = Arc::new(ServerSession::spawn(spec, std::env::temp_dir()));
-            let sync = DocumentSync::new(session.clone());
-            drop(sync);
-            crate::runtime::block_on(async move {
-                let mut rx = session.watch();
-                while !rx.borrow().status.is_terminal() {
-                    rx.changed().await.expect("state channel closed");
-                }
-            });
-        })
-        .join()
-        .expect("lsp thread panicked");
-    }
-}
+mod tests;

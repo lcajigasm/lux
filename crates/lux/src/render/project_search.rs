@@ -37,7 +37,21 @@ pub(crate) fn render_project_search(
     let header_h = 12.0 * scale_factor + fields as f32 * (input_h + gap) + 4.0 * scale_factor;
     let max_visible_rows = 10;
     let list_h = (state.matches.len().min(max_visible_rows) as f32) * row_h;
-    let modal_h = header_h + list_h + 10.0 * scale_factor;
+    let hint = if state.drafts.is_some() {
+        Some("↑ ↓ switch lines · Enter to review edits · Esc to discard")
+    } else if state.excerpts_enabled
+        && !state.is_replace
+        && state.stream.is_none()
+        && !state.matches.is_empty()
+    {
+        Some("F2 to edit matching lines")
+    } else if state.is_replace && state.preview.is_some() {
+        Some("Review changes · Enter to apply · Esc to cancel")
+    } else {
+        state.status_message.as_deref()
+    };
+    let modal_h =
+        header_h + list_h + 10.0 * scale_factor + if hint.is_some() { row_h } else { 0.0 };
 
     push_elevated_menu(
         quad_instances,
@@ -94,11 +108,42 @@ pub(crate) fn render_project_search(
             };
             let ink = if value.is_empty() { muted } else { fg };
             let text_w = (input_x + input_w - text_x - 8.0 * scale_factor).max(0.0);
+            let mut offset = 0.0;
+            let mut caret = None;
+            if focused && state.drafts.is_some() {
+                let field = &state.replace_query;
+                let mut measure = |n| {
+                    let prefix = value.chars().take(n).collect::<String>();
+                    ui.measure(&format!("{label}: {prefix}"), input_font)
+                };
+                let head = measure(field.caret());
+                offset = (head + stroke * 3.0 - text_w).max(0.0);
+                caret = Some(head - offset);
+                let (lo, hi) = field.selection();
+                if lo != hi {
+                    let left = (measure(lo) - offset).max(0.0);
+                    let right = (measure(hi) - offset).min(text_w);
+                    if right > left {
+                        let mut highlight = accent;
+                        highlight[3] = 0.32;
+                        quad_instances.push(QuadInstance::solid(
+                            [
+                                text_x + left,
+                                y + 4.0 * scale_factor,
+                                right - left,
+                                input_h - 8.0 * scale_factor,
+                            ],
+                            highlight,
+                        ));
+                    }
+                }
+            }
             let start = ui.glyphs.len();
-            let w = ui.draw_in_band(&text, input_font, text_x, y, input_h, ink);
+            let w = ui.draw_in_band(&text, input_font, text_x - offset, y, input_h, ink);
             super::clip::clip_glyphs(ui.glyphs, start, [text_x, y, text_w, input_h]);
             if focused {
-                let caret_x = (text_x + w + stroke).min(input_x + input_w - 6.0 * scale_factor);
+                let caret_x = (text_x + caret.unwrap_or(w) + stroke)
+                    .min(input_x + input_w - 6.0 * scale_factor);
                 quad_instances.push(QuadInstance::solid(
                     [
                         caret_x,
@@ -134,9 +179,17 @@ pub(crate) fn render_project_search(
         paint_input(
             y2,
             Icon::Replace,
-            "Replace",
+            if state.drafts.is_some() {
+                "Line"
+            } else {
+                "Replace"
+            },
             &state.replace_query,
-            "Press Enter to replace",
+            if state.drafts.is_some() {
+                "Empty line"
+            } else {
+                "Enter to preview, then Enter to apply"
+            },
             state.focused_field == SearchField::Replace,
         );
     }
@@ -159,6 +212,18 @@ pub(crate) fn render_project_search(
     let list_fg = super::panel::label_ink(theme, card_bg);
     let list_muted = super::panel::hint_ink(theme, card_bg);
 
+    if let Some(label) = hint {
+        let start = ui.glyphs.len();
+        ui.draw_in_band(
+            label.lines().next().unwrap_or_default(),
+            item_font,
+            input_x,
+            list_y + list_h,
+            row_h,
+            list_fg,
+        );
+        super::clip::clip_glyphs(ui.glyphs, start, [input_x, list_y + list_h, input_w, row_h]);
+    }
     let start_idx = state
         .selected_index
         .saturating_sub(max_visible_rows.saturating_sub(1));
@@ -196,12 +261,38 @@ pub(crate) fn render_project_search(
             ic_color,
         );
 
-        let row_label = format!(
-            "{}:{}: {}",
-            file_name,
-            matched.line_number,
-            matched.line.trim()
-        );
+        let row_label = match state
+            .preview
+            .as_ref()
+            .and_then(|p| p.hunks().get(match_idx))
+        {
+            Some(h) => format!(
+                "{}:{}: {} → {}",
+                file_name,
+                matched.line_number,
+                h.before.trim_end_matches(['\r', '\n']),
+                h.after.trim_end_matches(['\r', '\n'])
+            ),
+            None if state
+                .drafts
+                .as_ref()
+                .is_some_and(|d| d.contains_key(&match_idx)) =>
+            {
+                format!(
+                    "{}:{}: {} → {}",
+                    file_name,
+                    matched.line_number,
+                    matched.line.trim_end(),
+                    state.drafts.as_ref().unwrap()[&match_idx]
+                )
+            }
+            None => format!(
+                "{}:{}: {}",
+                file_name,
+                matched.line_number,
+                matched.line.trim()
+            ),
+        };
         let ink = if is_selected {
             super::panel::label_ink(theme, sel_fill)
         } else {

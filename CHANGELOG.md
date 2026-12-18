@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.10.0 — Unreleased
+
+### Reliability
+
+- Register the CLI waiter before opening a file so an immediate close
+  cannot leave the calling process blocked.
+- Support an opt-in macOS kqueue build for small workspaces where FSEvents
+  is unavailable. Reconcile siblings created in the same event burst.
+
+### Editing and navigation
+
+- Undo a completed format in one step. Lux drops late formatter replies
+  when the document changes and keeps the original line endings.
+- Filter definition and reference results by path. Return to the previous
+  location with Option+F12 on macOS.
+- Restore panel focus and split proportions after distraction-free mode.
+  Cancelling incremental search restores the original selection.
+
+### File safety
+
+- Open files from 10 MiB through 128 MiB read-only. Lux rejects larger
+  files, detected binaries and decoded lines over 1 MiB.
+- Preview project replacements before writing. If a write fails, Lux
+  attempts to restore earlier files and reports conflicting external edits.
+- Preserve selected text when a clipboard write fails during Cut.
+
+### Experimental features
+
+- Review text-only renames and quick fixes with `experimental.workspaceEdits`.
+  Lux checks the files again on acceptance and leaves changes in unsaved
+  tabs. Keep all participating tabs open for linked undo.
+- Draft single-line project search results with `experimental.editableExcerpts`.
+  These workflows currently require one pane and clean target files.
+
+See [verification notes](docs/VERIFICATION.md) for platform coverage.
+
 ## 1.9.0 — 2026-12-14
 
 ### Added

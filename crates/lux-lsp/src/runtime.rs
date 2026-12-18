@@ -43,6 +43,28 @@ fn shared() -> &'static Runtime {
     })
 }
 
+/// One cancellable, debounced request. Replacing the handle drops the
+/// obsolete future before it can consume more executor time.
+pub struct Deferred(JoinHandle<()>);
+
+impl Deferred {
+    pub fn schedule(
+        delay: std::time::Duration,
+        future: impl Future<Output = ()> + Send + 'static,
+    ) -> Self {
+        Self(spawn(async move {
+            tokio::time::sleep(delay).await;
+            future.await;
+        }))
+    }
+}
+
+impl Drop for Deferred {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{block_on, spawn};

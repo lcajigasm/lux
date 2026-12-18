@@ -81,7 +81,10 @@ impl EditorView {
         let content = buffer.line_content(line)?;
         let style = Self::line_style(&self.family, self.metrics.font_size, false);
         let layout = self.text_layout.layout_line(&style, &content, &[]);
-        let clusters = layout.clusters();
+        let mut clusters = layout.clusters();
+        if layout.has_rtl() {
+            clusters.sort_by_key(|c| c.byte_range.start);
+        }
         let byte_in_line = clusters
             .get(position.character_index)
             .map_or(content.len(), |cluster| cluster.byte_range.start);
@@ -99,11 +102,25 @@ fn byte_for_x(layout: &LineLayout, x: f32) -> usize {
     let clusters = layout.clusters();
     for cluster in &clusters {
         if x < cluster.x + cluster.advance / 2.0 {
-            return cluster.byte_range.start;
+            return if cluster.rtl {
+                cluster.byte_range.end
+            } else {
+                cluster.byte_range.start
+            };
         }
         if x < cluster.x + cluster.advance {
-            return cluster.byte_range.end;
+            return if cluster.rtl {
+                cluster.byte_range.start
+            } else {
+                cluster.byte_range.end
+            };
         }
     }
-    clusters.last().map_or(0, |cluster| cluster.byte_range.end)
+    clusters.last().map_or(0, |cluster| {
+        if cluster.rtl {
+            cluster.byte_range.start
+        } else {
+            cluster.byte_range.end
+        }
+    })
 }

@@ -23,10 +23,20 @@ fn holding() -> &'static Mutex<Holding> {
 }
 
 #[cfg(unix)]
-pub(crate) fn hold(token: u64, stream: UnixStream) {
-    if let Ok(mut holding) = holding().lock() {
-        holding.streams.insert(token, stream);
+pub(super) fn acknowledge_and_hold(token: u64, mut stream: UnixStream) -> bool {
+    use std::io::Write;
+    let Ok(mut holding) = holding().lock() else {
+        return false;
+    };
+    if holding.streams.contains_key(&token) {
+        let _ = stream.write_all(b"duplicate wait token\n");
+        return false;
     }
+    if stream.write_all(b"ok\n").is_err() {
+        return false;
+    }
+    holding.streams.insert(token, stream);
+    true
 }
 
 pub(crate) fn finish(token: u64) {

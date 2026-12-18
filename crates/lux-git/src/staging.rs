@@ -19,6 +19,10 @@ use crate::gutter::{Hunk, diff_hunks};
 #[derive(Debug)]
 pub enum StagingError {
     BareRepository,
+    Unmerged,
+    Binary,
+    StaleHunk,
+    UnsafePath,
     NonUtf8Path,
     OpenIndex(Box<dyn std::error::Error + Send + Sync>),
     ReadFile(std::io::Error),
@@ -33,6 +37,18 @@ pub enum StagingError {
 impl fmt::Display for StagingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            StagingError::Unmerged => write!(
+                f,
+                "Resolve all conflicts in Git before modifying the index in Lux"
+            ),
+            StagingError::Binary => {
+                write!(f, "Binary or non-UTF-8 file. Stage the whole file instead")
+            }
+            StagingError::StaleHunk => write!(
+                f,
+                "The selected hunk no longer matches the index. Refresh the diff"
+            ),
+            StagingError::UnsafePath => write!(f, "Expected a repository-relative file path"),
             StagingError::BareRepository => write!(f, "repository has no working directory"),
             StagingError::NonUtf8Path => write!(f, "path is not valid UTF-8"),
             StagingError::OpenIndex(e) => write!(f, "failed to open index: {e}"),
@@ -69,6 +85,12 @@ pub(crate) fn open_or_create_index(
 }
 
 fn path_to_bstr(path: &Path) -> Result<&BStr, StagingError> {
+    if path
+        .components()
+        .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(StagingError::UnsafePath);
+    }
     path.to_str()
         .map(Into::into)
         .ok_or(StagingError::NonUtf8Path)
@@ -91,6 +113,8 @@ fn write_staged_entry(
     absolute: &Path,
     content: &[u8],
 ) -> Result<(), StagingError> {
+    let mut index = open_or_create_index(repo)?;
+    crate::safety::resolved(&index)?;
     let blob_id = repo
         .write_blob(content)
         .map_err(|e| StagingError::WriteBlob(Box::new(e)))?;
@@ -108,7 +132,6 @@ fn write_staged_entry(
         entry::Stat::default()
     };
 
-    let mut index = open_or_create_index(repo)?;
     index.remove_entries(|_, entry_path, _| entry_path == rel);
     index.dangerously_push_entry(stat, blob_id.detach(), entry::Flags::empty(), mode, rel);
     index.sort_entries();
@@ -127,13 +150,34 @@ pub fn stage(repo: &gix::Repository, path: &Path) -> Result<(), StagingError> {
     write_staged_entry(repo, rel, &absolute, &content)
 }
 
-/// Unstages `path`: removes its index entry entirely. The file itself is
-/// left untouched on disk (matches `git restore --staged`, not `git
-/// checkout`). Not an error if `path` wasn't staged.
+/// Restore HEAD's entry in the index, or remove a newly added path.
 pub fn unstage(repo: &gix::Repository, path: &Path) -> Result<(), StagingError> {
     let rel = path_to_bstr(path)?;
     let mut index = open_or_create_index(repo)?;
+    crate::safety::resolved(&index)?;
     index.remove_entries(|_, entry_path, _| entry_path == rel);
+    let tree = repo
+        .head_tree_id_or_empty()
+        .map_err(|error| StagingError::ReadTree(Box::new(error)))?;
+    let tree = repo
+        .find_tree(tree)
+        .map_err(|error| StagingError::ReadTree(Box::new(error)))?;
+    if let Some(item) = tree
+        .lookup_entry_by_path(path)
+        .map_err(|error| StagingError::ReadTree(Box::new(error)))?
+    {
+        if item.mode().is_tree() {
+            return Err(StagingError::UnsafePath);
+        }
+        index.dangerously_push_entry(
+            entry::Stat::default(),
+            item.object_id(),
+            entry::Flags::empty(),
+            item.mode().into(),
+            rel,
+        );
+        index.sort_entries();
+    }
     write_index(&mut index)
 }
 
@@ -170,7 +214,7 @@ fn staged_or_head_content(
         let blob = repo
             .find_blob(entry.id)
             .map_err(|e| StagingError::ReadBlob(Box::new(e)))?;
-        return Ok(String::from_utf8_lossy(&blob.data).into_owned());
+        return crate::safety::text(&blob.data);
     }
 
     let tree_id = repo
@@ -187,7 +231,7 @@ fn staged_or_head_content(
             let blob = repo
                 .find_blob(entry.object_id())
                 .map_err(|e| StagingError::ReadBlob(Box::new(e)))?;
-            Ok(String::from_utf8_lossy(&blob.data).into_owned())
+            crate::safety::text(&blob.data)
         }
         None => Ok(String::new()),
     }
@@ -217,7 +261,7 @@ pub fn stage_hunk(repo: &gix::Repository, path: &Path, hunk: &Hunk) -> Result<()
 
     let base = staged_or_head_content(repo, path, rel)?;
     let working = std::fs::read_to_string(&absolute).map_err(StagingError::ReadFile)?;
-    let new_content = apply_hunk(&base, &working, hunk);
+    let new_content = splice_hunk(&base, &working, hunk, false)?;
 
     write_staged_entry(repo, rel, &absolute, new_content.as_bytes())
 }
@@ -242,7 +286,7 @@ pub fn unstage_hunk(repo: &gix::Repository, path: &Path, hunk: &Hunk) -> Result<
         return Ok(());
     };
     let head = head_content(repo, path)?;
-    let new_content = revert_hunk(&staged, &head, hunk);
+    let new_content = splice_hunk(&head, &staged, hunk, true)?;
     if head.is_empty() && new_content.is_empty() {
         return unstage(repo, path);
     }
@@ -258,7 +302,7 @@ fn index_content(repo: &gix::Repository, rel: &BStr) -> Result<Option<String>, S
     let blob = repo
         .find_blob(entry.id)
         .map_err(|e| StagingError::ReadBlob(Box::new(e)))?;
-    Ok(Some(String::from_utf8_lossy(&blob.data).into_owned()))
+    crate::safety::text(&blob.data).map(Some)
 }
 
 fn head_content(repo: &gix::Repository, path: &Path) -> Result<String, StagingError> {
@@ -276,57 +320,39 @@ fn head_content(repo: &gix::Repository, path: &Path) -> Result<String, StagingEr
             let blob = repo
                 .find_blob(entry.object_id())
                 .map_err(|e| StagingError::ReadBlob(Box::new(e)))?;
-            Ok(String::from_utf8_lossy(&blob.data).into_owned())
+            crate::safety::text(&blob.data)
         }
         None => Ok(String::new()),
     }
 }
 
-/// Puts `hunk`'s `HEAD` lines back into `staged`. `hunk.before_*` addresses
-/// `head` and `hunk.after_*` addresses `staged`.
-fn revert_hunk(staged: &str, head: &str, hunk: &Hunk) -> String {
-    let staged_lines: Vec<&str> = staged.lines().collect();
-    let head_lines: Vec<&str> = head.lines().collect();
-    let after_start = (hunk.after_start - 1) as usize;
-    let after_end = after_start + hunk.after_len as usize;
-    let before_start = (hunk.before_start - 1) as usize;
-    let before_end = before_start + hunk.before_len as usize;
-    let mut result_lines = Vec::with_capacity(staged_lines.len());
-    result_lines.extend_from_slice(&staged_lines[..after_start.min(staged_lines.len())]);
-    if before_end <= head_lines.len() && before_start <= before_end {
-        result_lines.extend_from_slice(&head_lines[before_start..before_end]);
+/// Preserve every untouched byte, including mixed EOLs and missing final
+/// newlines. Refuse stale offsets instead of splicing a different change.
+pub fn splice_hunk(
+    before: &str,
+    after: &str,
+    hunk: &Hunk,
+    revert: bool,
+) -> Result<String, StagingError> {
+    if before.contains('\0') || after.contains('\0') {
+        return Err(StagingError::Binary);
     }
-    if after_end <= staged_lines.len() {
-        result_lines.extend_from_slice(&staged_lines[after_end..]);
+    if !diff_hunks(before, after).contains(hunk) {
+        return Err(StagingError::StaleHunk);
     }
-    let mut result = result_lines.join("\n");
-    if !result.is_empty() {
-        result.push('\n');
-    }
-    result
-}
-
-/// Replaces `hunk`'s `before` range in `base` with its `after` range from
-/// `working`, leaving everything outside the hunk untouched.
-fn apply_hunk(base: &str, working: &str, hunk: &Hunk) -> String {
-    let base_lines: Vec<&str> = base.lines().collect();
-    let working_lines: Vec<&str> = working.lines().collect();
-
-    let before_start = (hunk.before_start - 1) as usize;
-    let before_end = before_start + hunk.before_len as usize;
-    let after_start = (hunk.after_start - 1) as usize;
-    let after_end = after_start + hunk.after_len as usize;
-
-    let mut result_lines = Vec::with_capacity(base_lines.len());
-    result_lines.extend_from_slice(&base_lines[..before_start]);
-    result_lines.extend_from_slice(&working_lines[after_start..after_end]);
-    result_lines.extend_from_slice(&base_lines[before_end..]);
-
-    let mut result = result_lines.join("\n");
-    if !result.is_empty() {
-        result.push('\n');
-    }
-    result
+    let old: Vec<_> = before.split_inclusive('\n').collect();
+    let new: Vec<_> = after.split_inclusive('\n').collect();
+    let left = (hunk.before_start - 1) as usize;
+    let right = (hunk.after_start - 1) as usize;
+    let old_range = left..left + hunk.before_len as usize;
+    let new_range = right..right + hunk.after_len as usize;
+    let (mut output, range, replacement) = if revert {
+        (new, new_range, &old[old_range])
+    } else {
+        (old, old_range, &new[new_range])
+    };
+    output.splice(range, replacement.iter().copied());
+    Ok(output.concat())
 }
 
 #[cfg(test)]

@@ -62,6 +62,8 @@ pub(crate) fn assert_off_ui_thread(op: &str) {
 
 /// A finished job, applied on the UI thread.
 pub(crate) enum Done {
+    Plugin(Box<crate::plugin::jobs::Finished>),
+    ProjectReplaced(Result<usize, String>),
     /// Open Folder picked a directory.
     Folder(PathBuf),
     /// Open Project picked and parsed a project file.
@@ -96,6 +98,7 @@ pub(crate) enum Done {
     /// An import from another editor finished; the report to show. Any
     /// imported values are already written and reloaded.
     Imported(String),
+    SnippetsImported(Result<Vec<crate::snippets::parser::RawSnippet>, String>),
     MacroSaved {
         path: PathBuf,
         saved: crate::macros::Macro,
@@ -216,7 +219,6 @@ impl Jobs {
     }
 
     /// Jobs started and not yet applied by `poll`.
-    #[cfg(test)]
     pub(crate) fn in_flight(&self) -> usize {
         self.in_flight
     }
@@ -420,6 +422,17 @@ pub(crate) fn poll(app: &mut App, ctx: &dyn PlatformContext) {
 
 fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
     match done {
+        Done::Plugin(out) => crate::plugin::jobs::apply(app, *out),
+        Done::ProjectReplaced(result) => {
+            let message = match result {
+                Ok(1) => "Replaced text in 1 file".to_owned(),
+                Ok(n) => format!("Replaced text in {n} files"),
+                Err(error) => format!("Project replacement failed: {error}"),
+            };
+            app.ui.announcement = Some(message.clone());
+            app.documents.message = Some(message);
+            app.scheduler.invalidate_all();
+        }
         Done::Folder(path) => app.open_workspace(path),
         Done::ProjectOpened {
             path,
@@ -448,6 +461,7 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
                 panel.status = Some(format!("Settings not saved: {error}"));
             }
         }
+        Done::SnippetsImported(result) => crate::snippets::import::finish(app, result),
         Done::Imported(report) => {
             app.apply_user_settings();
             app.ui.settings.refresh_open_panel();
@@ -487,7 +501,7 @@ fn apply(app: &mut App, ctx: &dyn PlatformContext, done: Done) {
             }
             app.ui.announcement = Some(message);
         }
-        Done::Preview(loaded) => crate::goto::preview::apply(app, *loaded),
+        Done::Preview(loaded) => crate::goto::preview::apply(app, *loaded, ctx),
         Done::GotoCandidates(loaded) => crate::goto::worker::apply_candidates(app, *loaded),
         Done::GotoSearch(loaded) => crate::goto::worker::apply_search(app, *loaded),
     }

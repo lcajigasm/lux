@@ -4,9 +4,9 @@
 //! validate against — see that module's own doc comment for why it landed
 //! in a later loop than the rest of this module).
 //!
-//! Five layers, lowest precedence first: [`Layer::Default`] (built into the
+//! Six layers, lowest precedence first: [`Layer::Default`] (built into the
 //! binary, no file), [`Layer::User`], [`Layer::Project`], [`Layer::Folder`],
-//! [`Layer::Language`]. Each file-backed layer is optional — a layer with
+//! [`Layer::Language`], [`Layer::EditorConfig`]. Each file-backed layer is optional — a layer with
 //! no file contributes nothing. Resolution is a recursive JSON object
 //! merge: later layers override earlier ones key by key, recursing into
 //! nested objects; a non-object value (scalar or array) in a higher layer
@@ -46,7 +46,7 @@ pub use watch::{ConfigWatcher, ReloadEvent};
 
 /// Precedence order is declaration order — `derive(Ord)` on a
 /// variant-only enum orders by position, so `Layer::Default < Layer::User <
-/// ... < Layer::Language`, and merging in [`Layer::ALL`] order gives later
+/// ... < Layer::EditorConfig`, and merging in [`Layer::ALL`] order gives later
 /// layers priority over earlier ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Layer {
@@ -55,18 +55,20 @@ pub enum Layer {
     Project,
     Folder,
     Language,
+    EditorConfig,
 }
 
 impl Layer {
     /// Every layer, lowest precedence first. `Default` is included for
     /// completeness even though it's never file-backed and never appears
     /// as a key in `LayeredConfig`'s internal map.
-    pub const ALL: [Layer; 5] = [
+    pub const ALL: [Layer; 6] = [
         Layer::Default,
         Layer::User,
         Layer::Project,
         Layer::Folder,
         Layer::Language,
+        Layer::EditorConfig,
     ];
 }
 
@@ -97,7 +99,7 @@ impl std::fmt::Display for LayerError {
 
 impl std::error::Error for LayerError {}
 
-/// Settings resolved across all five layers, kept up to date as
+/// Settings resolved across all layers, kept up to date as
 /// file-backed layers reload. Not thread-safe on its own —
 /// [`watch::ConfigWatcher`] wraps one in a mutex for its background reload
 /// thread.
@@ -213,6 +215,64 @@ impl LayeredConfig {
             self.recompute();
         }
         Ok(())
+    }
+
+    /// Replace document-local overrides in one merge. The user file stays
+    /// independent and can be hot-reloaded without losing these layers.
+    pub fn set_document_layers(&mut self, values: [Value; 4]) -> bool {
+        let keys = [
+            Layer::Project,
+            Layer::Folder,
+            Layer::Language,
+            Layer::EditorConfig,
+        ];
+        let mut changed = false;
+        for (layer, value) in keys.into_iter().zip(values) {
+            let value = value.as_object().filter(|o| !o.is_empty()).map(|_| &value);
+            if self
+                .layers
+                .get(&layer)
+                .and_then(|state| state.value.as_ref())
+                == value
+            {
+                continue;
+            }
+            changed = true;
+            if let Some(value) = value {
+                self.layers.insert(
+                    layer,
+                    LayerState {
+                        path: None,
+                        value: Some(value.clone()),
+                    },
+                );
+            } else {
+                self.layers.remove(&layer);
+            }
+        }
+        if changed {
+            self.recompute();
+        }
+        changed
+    }
+
+    /// Winning layer for a top-level setting and its built-in baseline.
+    pub fn source(&self, key: &str) -> Option<Layer> {
+        self.layers
+            .iter()
+            .rev()
+            .find_map(|(&layer, state)| state.value.as_ref()?.get(key).map(|_| layer))
+            .or_else(|| self.default.get(key).map(|_| Layer::Default))
+    }
+
+    pub fn default_value(&self, key: &str) -> Option<&Value> {
+        self.default.get(key)
+    }
+
+    /// Only settings explicitly saved by the user. Executable preferences
+    /// must never inherit values supplied by the open workspace.
+    pub fn user_settings(&self) -> Option<&Value> {
+        self.layers.get(&Layer::User)?.value.as_ref()
     }
 
     /// The merged view: `Default` overridden by every set layer, in

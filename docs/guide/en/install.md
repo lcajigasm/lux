@@ -1,6 +1,6 @@
 # Install Lux
 
-Version covered: **1.8.4**. macOS is the only fully tested platform; see
+Version covered: **1.10.0**. macOS is the only fully tested platform; see
 [STATUS.md](../../STATUS.md). Website: [https://lcajigasm.github.io/lux/](https://lcajigasm.github.io/lux/).
 
 ## macOS (recommended)
@@ -12,6 +12,12 @@ Tracks the latest signed and notarized universal release:
 ```bash
 brew install --cask lcajigasm/tap/lux
 ```
+
+After a release, the [tap workflow](https://github.com/lcajigasm/homebrew-tap/actions/workflows/update.yml)
+checks the signed DMG before updating the cask. Run `brew update`, then
+compare the version in `brew info --cask lcajigasm/tap/lux` with
+`brew list --cask --versions lux` and the latest stable GitHub release.
+If the cask still lists an earlier version, check the workflow before upgrading.
 
 ### DMG
 
@@ -25,6 +31,18 @@ Download `lux-macos-universal.dmg` from
 - CLI at `Contents/SharedSupport/bin/lux`; run **Install 'lux' Command** from
   the Command Palette or Tools menu to put `lux` on `PATH` (`lux .` opens the
   current folder). See [macos-parity.md](../../macos-parity.md).
+
+## Upgrade or roll back on macOS
+
+Save your work, quit Lux and copy `~/.config/lux/` to a separate backup.
+For a Homebrew installation run `brew upgrade --cask lcajigasm/tap/lux`.
+For a manual installation download the signed DMG for the desired version
+from [Releases](https://github.com/lcajigasm/lux/releases) and verify its
+SHA-256 against that release. Keep a copy of the old app before replacing it.
+To roll back a manual installation, quit Lux and restore the old app. Test
+with a copy of your project before restoring any incompatible settings.
+Open Settings with **⌘,** to choose a keymap. Reinstall the CLI from the
+command palette if the application path changed.
 
 ## Linux
 

@@ -102,10 +102,22 @@ pub(super) fn click_goto_anything(
     if let Some(idx) = geom.row_index_at(my)
         && let Some(item) = goto.items.get(idx)
     {
+        if matches!(goto.mode, crate::goto::GotoMode::Locations(_)) {
+            if idx != goto.selected_index {
+                if let Some(goto) = app.ui.goto_anything.as_mut() {
+                    goto.selected_index = idx;
+                }
+                crate::goto::update_live_preview(app);
+            }
+            return crate::lsp::navigation::accept(app, ctx);
+        }
         let (target, line, col) = (item.path.clone(), item.line, item.col);
         if let Some(mut g) = app.ui.goto_anything.take()
             && !target.is_empty()
         {
+            if let Some(origin) = g.snapshot.take() {
+                crate::goto::history::record(app, origin);
+            }
             g.record_open(&target);
             crate::goto::execute_goto(app, ctx, &target, line, col);
         }

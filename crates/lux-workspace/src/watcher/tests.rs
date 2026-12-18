@@ -8,7 +8,7 @@ const RECV_TIMEOUT: Duration = Duration::from_secs(5);
 // coming — see `drain_until_quiet`/`settle`.
 const SETTLE_TIMEOUT: Duration = Duration::from_millis(2000);
 
-fn temp_dir() -> PathBuf {
+pub(super) fn temp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "lux-workspace-watcher-test-{:?}-{}",
         thread::current().id(),

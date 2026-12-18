@@ -206,3 +206,45 @@ fn only_the_latest_build_keeps_a_terminal() {
     assert_eq!(app.ui.term.task_ids.len(), 1);
     assert_eq!(output(&app)[0], "run2");
 }
+
+#[test]
+fn terminal_paste_reaches_the_visible_task_and_never_the_document() {
+    use crate::input::test_ctx::primary;
+    use lux_platform::{Clipboard, Key, NamedKey};
+    let (mut app, wakes) = app_with_wake();
+    let ctx = TestCtx::default();
+    start(&mut app, "read -r value; printf 'pasted=%s\\n' \"$value\"");
+    ctx.write_text("café λ").unwrap();
+    press(
+        &mut app,
+        &ctx,
+        chr("v"),
+        primary(!cfg!(target_os = "macos")),
+    );
+    press(
+        &mut app,
+        &ctx,
+        Key::Named(NamedKey::Enter),
+        Modifiers::default(),
+    );
+    run_to_exit(&mut app, &wakes);
+    assert!(output(&app).iter().any(|s| s == "pasted=café λ"));
+    assert_eq!(app.buffer.text(), "");
+}
+
+#[test]
+fn cancelling_the_build_via_terminal_preserves_output_and_allows_rerun() {
+    let (mut app, wakes) = app_with_wake();
+    let ctx = TestCtx::default();
+    start(&mut app, "trap '' HUP; sleep 30 & echo ready; wait");
+    while !output(&app).iter().any(|line| line == "ready") {
+        next_wake(&mut app, &wakes);
+    }
+    crate::palette::execute_command(&mut app, &ctx, "terminal.cancel_task");
+    assert!(app.ui.build.cancelling);
+    run_to_exit(&mut app, &wakes);
+    assert_eq!(output(&app), ["ready", "[Cancelled]"]);
+    start(&mut app, "echo again");
+    run_to_exit(&mut app, &wakes);
+    assert_eq!(output(&app)[0], "again");
+}

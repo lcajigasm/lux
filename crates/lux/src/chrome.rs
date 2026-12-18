@@ -160,7 +160,7 @@ pub(crate) fn handle_mouse_click_on_chrome(
         return true;
     }
 
-    if button == MouseButton::Left && crate::git::handle_git_click(app, ctx, mouse_x, mouse_y) {
+    if button == MouseButton::Left && crate::git::handle_git_click(app, mouse_x, mouse_y) {
         return true;
     }
 
@@ -299,6 +299,10 @@ pub(crate) fn handle_mouse_click_on_chrome(
 }
 
 pub(crate) fn handle_status_bar_click(app: &mut App, mouse_x: f32, mouse_y: f32) {
+    if app.ui.status_bar.notice.take().is_some() {
+        app.scheduler.invalidate_all();
+        return;
+    }
     let layout = app.ui.status_bar.layout.clone();
     if layout.eol_rect.contains(mouse_x, mouse_y) {
         crate::status_bar::toggle_eol(&mut app.buffer);

@@ -1,12 +1,18 @@
 # Atajos de teclado
 
-Referencia rápida del keymap por defecto de Lux **1.8.4**. Abre **Ajustes**
+Referencia rápida del keymap por defecto de Lux **1.10.0**. Abre **Ajustes**
 (`Cmd+,` / `Ctrl+,`) para cambiar el preset (Sublime / VS Code / JetBrains).
 Cobertura verificada en macOS; ver [STATUS.md](../../STATUS.md).
 
 | Acción | macOS | Windows / Linux |
 |---|---|---|
 | Goto Anything | `Cmd+P` | `Ctrl+P` |
+| Ir a la definición | `F12` | `F12` |
+| Buscar referencias | `Shift+F12` | `Shift+F12` |
+| Volver / avanzar | `Option+F12` / `Cmd+K, Derecha` | `Alt+F12` / `Ctrl+K, Derecha` |
+| Poner marca / ir a la marca | `Cmd+K, Espacio` / `Cmd+K, G` | `Ctrl+K, Espacio` / `Ctrl+K, G` |
+| Seleccionar hasta la marca / intercambiar | `Cmd+K, A` / `Cmd+K, X` | `Ctrl+K, A` / `Ctrl+K, X` |
+| Mayúsculas / minúsculas | `Cmd+K, U` / `Cmd+K, L` | `Ctrl+K, U` / `Ctrl+K, L` |
 | Paleta de comandos | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Ajustes | `Cmd+,` | `Ctrl+,` |
 | Ir a símbolo en el proyecto | `Cmd+Shift+R` | `Ctrl+Shift+R` |
@@ -38,6 +44,11 @@ Cobertura verificada en macOS; ver [STATUS.md](../../STATUS.md).
 
 En Windows / Linux, dos columnas también se enlazan con `Alt+Shift+2` y dos
 filas con `Alt+Shift+8`. `Ctrl+Alt+2` es un acorde extra de split a la derecha.
+
+Con un servidor de lenguaje conectado, si solo hay una definición, se abre
+directamente. Si hay varias definiciones o buscas referencias, escribe parte
+de la ruta para filtrar, usa las flechas para previsualizar y pulsa Intro
+para aceptar o Esc para recuperar la pestaña y las selecciones originales.
 
 ## Relacionado
 

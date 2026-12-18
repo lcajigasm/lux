@@ -24,6 +24,7 @@ pub enum HostError {
 
 struct Ctx {
     limits: StoreLimits,
+    lines: Option<u32>,
 }
 
 pub struct PluginHost {
@@ -31,6 +32,7 @@ pub struct PluginHost {
     grants: PermissionSet,
     fuel: u64,
     max_memory: usize,
+    lines: Option<u32>,
 }
 
 impl PluginHost {
@@ -41,6 +43,7 @@ impl PluginHost {
         Ok(Self {
             engine: Engine::new(&config)?,
             grants,
+            lines: None,
             fuel: 1_000_000,
             max_memory: 4 * 1024 * 1024,
         })
@@ -90,14 +93,48 @@ impl PluginHost {
         Err(HostError::Unimplemented)
     }
 
-    /// Instantiate `wasm` and call the exported `run: func() -> string`.
+    /// Only a declared, granted import gets a snapshot. Guests never receive
+    /// a host file handle or a path into the workspace.
+    pub fn with_line_count(mut self, count: u32) -> Result<Self, HostError> {
+        self.require(Capability::FileRead)?;
+        self.lines = Some(count);
+        Ok(self)
+    }
+
+    /// Instantiate a bounded command and call its run() -> u32 export.
     pub fn run_component(&self, wasm: &[u8]) -> Result<String, HostError> {
+        if wasm.len() > 8 * 1024 * 1024 {
+            return Err(HostError::Io(std::io::Error::other(
+                "component exceeds 8 MiB",
+            )));
+        }
         let component = Component::from_binary(&self.engine, wasm)?;
-        let linker = Linker::new(&self.engine);
+        let mut linker = Linker::<Ctx>::new(&self.engine);
+        if self.lines.is_some() {
+            linker.instance("lux:editor/document@1.0.0")?.func_wrap(
+                "line-count",
+                |ctx, (): ()| {
+                    Ok((ctx
+                        .data()
+                        .lines
+                        .ok_or_else(|| wasmtime::Error::msg("no document snapshot"))?,))
+                },
+            )?;
+        }
         let limits = StoreLimitsBuilder::new()
             .memory_size(self.max_memory)
+            .memories(1)
+            .instances(16)
+            .tables(4)
+            .table_elements(16_384)
             .build();
-        let mut store = Store::new(&self.engine, Ctx { limits });
+        let mut store = Store::new(
+            &self.engine,
+            Ctx {
+                limits,
+                lines: self.lines,
+            },
+        );
         store.limiter(|ctx| &mut ctx.limits);
         store.set_fuel(self.fuel)?;
         let instance = linker.instantiate(&mut store, &component)?;
@@ -110,7 +147,21 @@ impl PluginHost {
 
     /// Read and execute either a compiled `.wasm` Component or a text `.wat` Component from disk.
     pub fn run_file(&self, path: &Path) -> Result<String, HostError> {
-        let bytes = std::fs::read(path)?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        if !path.symlink_metadata()?.is_file() {
+            return Err(HostError::Io(std::io::Error::other(
+                "expected regular component file",
+            )));
+        }
+        std::fs::File::open(path)?
+            .take(8 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err(HostError::Io(std::io::Error::other(
+                "component exceeds 8 MiB",
+            )));
+        }
         let wasm = if path.extension().and_then(|e| e.to_str()) == Some("wat") {
             wat::parse_bytes(&bytes)
                 .map_err(|e| HostError::Wasm(wasmtime::Error::msg(e.to_string())))?
@@ -124,6 +175,23 @@ impl PluginHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_count_needs_declaration_grant_and_snapshot() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/line-count/plugin.wat");
+        assert!(matches!(
+            PluginHost::new(PermissionSet::default())
+                .unwrap()
+                .with_line_count(9),
+            Err(HostError::Denied(Capability::FileRead))
+        ));
+        let host = PluginHost::new(PermissionSet::new([Capability::FileRead])).unwrap();
+        assert!(host.run_file(&path).is_err());
+        assert_eq!(
+            host.with_line_count(91).unwrap().run_file(&path).unwrap(),
+            "91"
+        );
+    }
 
     fn component_run_hello() -> Vec<u8> {
         wat::parse_str(

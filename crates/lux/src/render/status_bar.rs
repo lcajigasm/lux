@@ -29,6 +29,7 @@ pub(crate) fn render_status_bar(
     cursor: lux_core::selection::Selection,
     language_id: Option<lux_syntax::LanguageId>,
     is_recording_macro: bool,
+    notice: Option<&str>,
     branch: Option<&str>,
     quad_instances: &mut Vec<QuadInstance>,
     glyph_instances: &mut Vec<GlyphInstance>,
@@ -83,6 +84,22 @@ pub(crate) fn render_status_bar(
 
     let spacing = STATUS_BAR_ITEM_SPACING * scale_factor;
     let mut left_x = STATUS_BAR_PADDING * scale_factor;
+
+    if let Some(message) = notice {
+        let start = ui.glyphs.len();
+        ui.draw_in_band(message, status_font, left_x, bar_y, bar_height, foreground);
+        super::clip::clip_glyphs(
+            ui.glyphs,
+            start,
+            [
+                left_x,
+                bar_y,
+                (window_width - 2.0 * left_x).max(0.0),
+                bar_height,
+            ],
+        );
+        return layout;
+    }
 
     // 2. Left items: Cursor Position, Git Branch (with icon), Macro indicator.
     let cursor_w = ui.draw_in_band(

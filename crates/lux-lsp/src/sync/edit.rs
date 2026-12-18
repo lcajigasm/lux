@@ -26,10 +26,9 @@ impl DocumentSync {
     /// A server that negotiated [`TextDocumentSyncKind::FULL`] gets the
     /// whole text: that is what it asked for.
     pub fn edit(&self, uri: &Url, edits: &[CharEdit<'_>]) -> Result<usize, SyncError> {
-        let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
-        let incremental = self.negotiated_change_kind() != TextDocumentSyncKind::FULL;
+        let mut documents = self.documents.lock().expect("documents poisoned");
+        let incremental = self.negotiated_change_kind() == TextDocumentSyncKind::INCREMENTAL;
         let (params, len) = {
-            let mut documents = self.documents.lock().expect("documents poisoned");
             let doc = documents
                 .get_mut(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
@@ -47,7 +46,10 @@ impl DocumentSync {
             };
             (params, doc.text.len_chars())
         };
-        socket.did_change(params)?;
+        // Edits during a disconnect remain in the mirror for didOpen replay.
+        if let Some(mut socket) = self.session.socket() {
+            socket.did_change(params)?;
+        }
         Ok(len)
     }
 }

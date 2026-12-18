@@ -7,7 +7,9 @@ use lux_platform::{Key, NamedKey, PlatformContext};
 use lux_ui::command_palette::{CommandRegistry, Context, PaletteEntry};
 
 pub(crate) struct CommandPaletteState {
+    pub(crate) review: Option<Box<crate::lsp::workspace::Review>>,
     pub(crate) query: crate::field::QueryField,
+    locale: lux_ui::Locale,
     pub(crate) selected_index: usize,
     pub(crate) registry: CommandRegistry,
     pub(crate) shortcuts: HashMap<String, String>,
@@ -26,14 +28,19 @@ impl Default for CommandPaletteState {
 
 impl CommandPaletteState {
     pub(crate) fn new() -> Self {
+        Self::for_locale(lux_ui::Locale::En)
+    }
+    pub(crate) fn for_locale(locale: lux_ui::Locale) -> Self {
         let mut registry = CommandRegistry::new();
-        populate_registry(&mut registry);
+        registry::populate_registry(&mut registry, locale);
         Self {
+            locale,
             query: crate::field::QueryField::new(),
             selected_index: 0,
             registry,
             shortcuts: HashMap::new(),
             motion: crate::overlay_motion::OverlayMotion::open(),
+            review: None,
             prompt: None,
             experimental: Vec::new(),
         }
@@ -56,9 +63,14 @@ impl CommandPaletteState {
 
     /// The hint shown in the empty query field.
     pub(crate) fn placeholder(&self) -> &'static str {
-        self.prompt
-            .as_ref()
-            .map_or("Execute a command…", PalettePrompt::placeholder)
+        self.prompt.as_ref().map_or(
+            if self.locale == lux_ui::Locale::Es {
+                "Ejecutar un comando…"
+            } else {
+                "Execute a command…"
+            },
+            PalettePrompt::placeholder,
+        )
     }
 
     #[cfg(test)]
@@ -83,10 +95,10 @@ mod shortcuts;
 
 pub(crate) use prompt::PalettePrompt;
 
-pub(crate) use shortcuts::shortcut_labels;
+pub(crate) use shortcuts::{host_platform, shortcut_labels};
 
 fn populate_registry(registry: &mut CommandRegistry) {
-    registry::populate_registry(registry);
+    registry::populate_registry(registry, lux_ui::Locale::En);
 }
 
 pub(crate) fn command_exists(id: &str) -> bool {
@@ -118,7 +130,10 @@ pub(crate) fn handle_palette_key(
         let mut context = Context::new();
         context.set("editorFocus", true);
         context.set("hasSelection", has_selection);
-        palette.results(&context).len()
+        palette
+            .review
+            .as_ref()
+            .map_or_else(|| palette.results(&context).len(), |r| r.rows.len())
     };
     let metrics = crate::modal::ModalMetrics::from_app(app);
     let visible = crate::overlay_list::visible_rows(
@@ -143,6 +158,14 @@ pub(crate) fn handle_palette_key(
             app.scheduler.invalidate_all();
             true
         }
+        Key::Named(NamedKey::Enter) if palette.review.is_some() => {
+            crate::lsp::workspace::accept(app, ctx);
+            app.ui.command_palette = None;
+            crate::focus::focus_editor(app);
+            app.scheduler.invalidate_all();
+            true
+        }
+        _ if palette.review.is_some() => true,
         Key::Named(NamedKey::Backspace) => {
             palette.query.pop();
             palette.selected_index = 0;
@@ -154,7 +177,12 @@ pub(crate) fn handle_palette_key(
                 return true;
             };
             let text = palette.query.as_str().to_string();
-            if prompt.submit(app, &text) {
+            let submitted = if prompt == PalettePrompt::Rename {
+                crate::lsp::workspace::request(app, ctx, Some(&text))
+            } else {
+                prompt.submit(app, &text)
+            };
+            if submitted {
                 app.ui.command_palette = None;
                 crate::focus::focus_editor(app);
             }
@@ -215,6 +243,18 @@ mod tests {
         assert!(!results.is_empty());
         assert!(results.iter().any(|e| e.command.id == "file.save"));
         assert!(results.iter().any(|e| e.command.id == "edit.undo"));
+    }
+
+    #[test]
+    fn translated_commands_keep_stable_ids() {
+        let mut palette = CommandPaletteState::for_locale(lux_ui::Locale::Es);
+        palette.query = crate::field::QueryField::from_text("Guardar");
+        assert!(
+            palette
+                .results(&Context::new())
+                .iter()
+                .any(|e| e.command.id == "file.save")
+        );
     }
 
     #[test]

@@ -91,9 +91,12 @@ fn edit_query(app: &mut App, insert: Option<String>) {
         }
     }
     panel.scroll = 0.0;
+    panel.status = None;
     panel.menu = None;
     if let Some(first) = panel.visible_indices().first().copied() {
         panel.selected_index = first;
+    } else {
+        panel.status = Some("No matching settings".into());
     }
     app.scheduler.invalidate_all();
 }
@@ -171,6 +174,9 @@ fn nudge_selected(app: &mut App, forward: bool) {
         return;
     };
     let index = panel.selected_index;
+    if !panel.visible_indices().contains(&index) {
+        return;
+    }
     panel.menu = None;
     let kind = match panel.items.get(index) {
         Some(SettingItem {
@@ -195,6 +201,9 @@ fn activate_selected(app: &mut App, ctx: &dyn PlatformContext) {
         return;
     }
     let index = panel.selected_index;
+    if !panel.visible_indices().contains(&index) {
+        return;
+    }
     match panel.items.get(index).map(|item| &item.kind) {
         Some(SettingKind::Boolean { value }) => {
             let next = !*value;
@@ -230,6 +239,7 @@ fn run_action(app: &mut App, ctx: &dyn PlatformContext, index: usize) {
     }
     app.ui.announcement = None;
     match command {
+        "preferences.undo_import" => super::migration::undo(app, ctx),
         "cli.install" => {
             crate::ui_io::spawn(app, Some(ctx), move || {
                 Some(crate::ui_io::Done::InstallCommand(

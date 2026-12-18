@@ -103,7 +103,7 @@ impl CodeActions {
     /// would be less than what the edit actually asked for.
     pub fn apply(&self, sync: &DocumentSync, edit: &WorkspaceEdit) -> Result<(), ApplyError> {
         let edits_by_uri = text_edits_only(preview(edit))?;
-        sync.apply_all(&edits_by_uri)?;
+        sync.apply_versioned(&edits_by_uri, &versions(edit))?;
         Ok(())
     }
 
@@ -113,6 +113,32 @@ impl CodeActions {
             Some(CodeActionProviderCapability::Options(options)) if options.resolve_provider == Some(true)
         )
     }
+}
+
+/// Keep version checks across preview and acceptance, including repeated
+/// entries for a URI. Check under the same lock as the actual edits.
+pub fn versions(edit: &WorkspaceEdit) -> BTreeMap<Url, Vec<i32>> {
+    let mut result = BTreeMap::<Url, Vec<i32>>::new();
+    let mut record = |change: &TextDocumentEdit| {
+        if let Some(version) = change.text_document.version {
+            result
+                .entry(change.text_document.uri.clone())
+                .or_default()
+                .push(version);
+        }
+    };
+    match &edit.document_changes {
+        Some(DocumentChanges::Edits(changes)) => changes.iter().for_each(record),
+        Some(DocumentChanges::Operations(ops)) => {
+            for op in ops {
+                if let DocumentChangeOperation::Edit(change) = op {
+                    record(change);
+                }
+            }
+        }
+        None => {}
+    }
+    result
 }
 
 /// Normalize a `WorkspaceEdit` into a previewable, ordered list of

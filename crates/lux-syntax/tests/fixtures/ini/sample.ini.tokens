@@ -1,0 +1,7 @@
+0..1 punctuation.bracket
+1..7 type
+7..8 punctuation.bracket
+9..13 property
+14..15 operator
+21..31 comment
+21..31 spell

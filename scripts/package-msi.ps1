@@ -20,6 +20,7 @@ if ($outDir -and -not (Test-Path $outDir)) {
 }
 
 & $wix build "$PSScriptRoot/../packaging/windows/lux.wxs" `
+    -arch x64 `
     -d "Version=$version" `
     -d "LuxExe=$exe" `
     -o $out

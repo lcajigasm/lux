@@ -24,5 +24,6 @@ disallowed-methods = [
   { path = "std::path::Path::canonicalize", reason = "blocking I/O: run it on a worker (rule 6)" },
   { path = "std::path::Path::read_dir", reason = "blocking I/O: run it on a worker (rule 6)" },
   { path = "lux_core::buffer::Buffer::open", reason = "blocking I/O: run it on a worker (rule 6)" },
+  { path = "lux_core::buffer::Buffer::read_small_text", reason = "blocking I/O: run it on a worker (rule 6)" },
   { path = "lux_core::buffer::Buffer::save", reason = "blocking I/O: run it on a worker (rule 6)" },
 ]

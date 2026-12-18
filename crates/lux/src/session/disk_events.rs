@@ -42,7 +42,7 @@ impl Loaded {
     #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
     pub(crate) fn read(path: PathBuf, old: &Buffer) -> std::io::Result<Self> {
         let buffer = Buffer::open(&path)?;
-        let edits = if old.is_huge_file_mode() {
+        let edits = if old.is_huge_file_mode() || buffer.is_huge_file_mode() {
             Vec::new()
         } else {
             replace_edits(old, &buffer)
@@ -118,6 +118,12 @@ pub(crate) fn apply_changes(app: &mut App, changes: Vec<FileChange>) -> bool {
     crate::goto::symbols::note_changes(app, &changes);
     crate::git::note_disk_changes(app, changes.iter().map(|change| &change.path));
     crate::build::systems::note_disk_changes(app, &changes);
+    if changes
+        .iter()
+        .any(|change| crate::settings::scope::is_override(&change.path))
+    {
+        crate::settings::scope::start(app);
+    }
     let mut repaint_needed = false;
     for change in changes {
         match change.kind {
@@ -275,7 +281,10 @@ fn record_reload(
     let new = &loaded.buffer;
     let before = cursors.cursors().to_vec();
     let after: Vec<Selection> = match loaded.edits.as_slice() {
-        _ if buffer.revision() != loaded.base || buffer.is_huge_file_mode() => {
+        _ if buffer.revision() != loaded.base
+            || buffer.is_huge_file_mode()
+            || new.is_huge_file_mode() =>
+        {
             *history = History::new();
             clamp_all(&before, new)
         }

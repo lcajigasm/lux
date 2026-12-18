@@ -17,11 +17,8 @@ pub enum Platform {
 }
 
 /// One binding as authored in a preset's `.jsonc` file: a command, its
-/// default chord sequence, optional per-platform overrides, and an opaque
-/// `when` context expression (stored, not evaluated — a real condition
-/// language is out of this deliverable's scope; carrying the string through
-/// is enough for [`super::conflicts`] to tell two bindings on the same
-/// chord apart when they're scoped to different contexts).
+/// default chord sequence, optional per-platform overrides and a context
+/// expression evaluated by the desktop dispatcher at keypress time.
 #[derive(Debug, Clone, Deserialize)]
 pub struct KeyBinding {
     pub command: String,

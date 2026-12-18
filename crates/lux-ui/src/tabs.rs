@@ -148,12 +148,21 @@ impl TabBar {
     /// reopening twice gives B back first, then A), appended at the end of
     /// the strip and activated. `None` if nothing has been closed.
     pub fn reopen_last_closed(&mut self) -> Option<TabId> {
-        let tab = self.closed_stack.pop()?;
-        let id = tab.id;
+        let id = self.closed_stack.last()?.id;
+        self.reopen_closed(id).then_some(id)
+    }
+
+    /// Reopen a named navigation target without changing the order of the
+    /// remaining recently closed tabs.
+    pub fn reopen_closed(&mut self, id: TabId) -> bool {
+        let Some(index) = self.closed_stack.iter().rposition(|tab| tab.id == id) else {
+            return false;
+        };
+        let tab = self.closed_stack.remove(index);
         self.tabs.push(tab);
         self.reindex();
         self.active = Some(id);
-        Some(id)
+        true
     }
 
     /// Pins `id`, moving it to the end of the already-pinned group (so

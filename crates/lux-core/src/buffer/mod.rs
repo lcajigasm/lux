@@ -9,19 +9,15 @@ mod encoding;
 mod eol;
 mod indent;
 mod lines;
+mod open;
 mod save;
 
 pub use encoding::{DecodeError, Encoding};
 pub use eol::Eol;
 pub use indent::{Indent, IndentStyle};
 
-use crate::binary_detect;
-use crate::huge_file::{self, HugeFilePolicy};
 use ropey::Rope;
-use std::fs;
-use std::io;
 use std::ops::Range;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone)]
@@ -55,24 +51,6 @@ impl Buffer {
         Ok(Self::from_decoded(text, encoding))
     }
 
-    pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
-        let bytes = fs::read(path)?;
-        Self::from_owned_bytes(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-    }
-
-    /// Same decode/detect logic as [`Self::from_bytes`], but takes
-    /// ownership of `bytes` so [`encoding::decode_owned`] can skip a copy
-    /// on the common plain-UTF-8 path — see that function's doc comment.
-    /// `from_bytes` keeps its borrowing `&[u8]` signature, used by the
-    /// hundreds of existing call sites across this crate that construct a
-    /// `Buffer` from a byte-string literal; only `open`, the path the "open
-    /// a 100 MB file" RSS budget actually measures, needs the owned
-    /// fast path.
-    fn from_owned_bytes(bytes: Vec<u8>) -> Result<Self, DecodeError> {
-        let (text, encoding) = encoding::decode_owned(bytes)?;
-        Ok(Self::from_decoded(text, encoding))
-    }
-
     fn from_decoded(text: String, encoding: Encoding) -> Self {
         let indent_from_content = Indent::has_sample(&text);
         Buffer {
@@ -87,45 +65,7 @@ impl Buffer {
         }
     }
 
-    /// Opens `path` the same way `open` does, but first checks — without
-    /// reading the file's full content — whether it should be refused as
-    /// binary or opened in huge-file mode (Phase 4 deliverable 8):
-    ///
-    /// 1. [`crate::binary_detect::looks_binary_path`] reads only a small
-    ///    prefix; a binary file is rejected right there, the same
-    ///    `DecodeError::Binary`/`InvalidData` error `open` would
-    ///    eventually produce, but without first reading the rest of a
-    ///    possibly huge binary file just to find out.
-    /// 2. [`crate::huge_file::classify_path`] reads only the file's
-    ///    metadata. A file at or above `policy.threshold_bytes` is still
-    ///    opened (there's no partial/virtualized load in this rope-backed
-    ///    `Buffer`), but [`Buffer::is_huge_file_mode`] comes back `true` —
-    ///    the real, queryable signal a caller uses to open it read-only
-    ///    and skip syntax highlighting. Enforcing "read-only" against
-    ///    `insert`/`delete` themselves is deliberately not done here: both
-    ///    are `Edit`/`Transaction`/`History`'s invertibility primitives,
-    ///    and a silent no-op would desync a captured `Edit::Delete`'s text
-    ///    from what actually happened to the rope — a real correctness
-    ///    hazard in code this deliverable has no reason to touch. The flag
-    ///    is real and correctly tracked; refusing edit commands against it
-    ///    is the future editor-session layer's job, once one exists.
-    pub fn open_with_policy(path: impl AsRef<Path>, policy: HugeFilePolicy) -> io::Result<Self> {
-        let path = path.as_ref();
-        if binary_detect::looks_binary_path(path)? {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                DecodeError::Binary,
-            ));
-        }
-        let huge = huge_file::classify_path(path, policy)?.is_huge();
-        let mut buffer = Self::open(path)?;
-        buffer.huge_file_mode = huge;
-        Ok(buffer)
-    }
-
-    /// `true` if this buffer was opened via `open_with_policy` against a
-    /// file at or above the policy's threshold. See `open_with_policy`'s
-    /// doc comment for exactly what this does and doesn't enforce today.
+    /// The file is read-only and expensive editing services should stay off.
     pub fn is_huge_file_mode(&self) -> bool {
         self.huge_file_mode
     }
@@ -259,8 +199,9 @@ impl Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use crate::huge_file::HugeFilePolicy;
     use std::path::PathBuf;
+    use std::{fs, io};
 
     fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

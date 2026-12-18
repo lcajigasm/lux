@@ -1,6 +1,6 @@
 # Instalar Lux
 
-Versión cubierta: **1.8.4**. macOS es la única plataforma plenamente
+Versión cubierta: **1.10.0**. macOS es la única plataforma plenamente
 probada; ver [STATUS.md](../../STATUS.md). Sitio web:
 [https://lcajigasm.github.io/lux/es/](https://lcajigasm.github.io/lux/es/).
 
@@ -13,6 +13,12 @@ Sigue la última release universal firmada y notarizada:
 ```bash
 brew install --cask lcajigasm/tap/lux
 ```
+
+Tras cada publicación, el [flujo del tap](https://github.com/lcajigasm/homebrew-tap/actions/workflows/update.yml)
+comprueba el DMG firmado antes de actualizar el cask. Ejecuta `brew update`
+y compara la versión de `brew info --cask lcajigasm/tap/lux` con la instalada
+según `brew list --cask --versions lux` y la última versión estable de GitHub.
+Si el cask sigue mostrando una versión anterior, revisa el flujo antes de actualizar.
 
 ### DMG
 
@@ -27,6 +33,18 @@ Descarga `lux-macos-universal.dmg` desde
   desde la paleta de comandos o el menú Tools para poner `lux` en el `PATH`
   (`lux .` abre la carpeta actual). Ver
   [macos-parity.md](../../macos-parity.md).
+
+## Actualizar o volver a una versión anterior en macOS
+
+Guarda el trabajo, cierra Lux y haz una copia de `~/.config/lux/`.
+Si usas Homebrew ejecuta `brew upgrade --cask lcajigasm/tap/lux`.
+Para una instalación manual descarga el DMG firmado de la versión elegida en
+[Releases](https://github.com/lcajigasm/lux/releases) y comprueba su SHA-256.
+Conserva una copia de la aplicación anterior antes de sustituirla. Para volver
+a esa versión, cierra Lux y restaura la copia. Prueba con un duplicado del
+proyecto antes de recuperar los ajustes incompatibles. Usa **⌘,** para elegir
+los atajos. Si cambió la ruta de la aplicación, vuelve a instalar el comando
+`lux` desde la paleta.
 
 ## Linux
 

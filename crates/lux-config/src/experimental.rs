@@ -16,11 +16,47 @@ pub struct ExperimentalFlag {
 pub const PLUGINS: ExperimentalFlag = ExperimentalFlag {
     key: "experimental.plugins",
     command_prefix: "plugin.",
-    description: "WASM plugin commands. The host exposes no editor API yet, \
-                  so a plugin can only return a number.",
+    description: "Local WASM plugins with a permission-gated document line count.",
 };
 
-pub const FLAGS: &[ExperimentalFlag] = &[PLUGINS];
+pub const FLAGS: &[ExperimentalFlag] = &[
+    PLUGINS,
+    ExperimentalFlag {
+        key: "experimental.editableExcerpts",
+        command_prefix: "search.excerpts.",
+        description: "Edit matching lines in Find in Files with F2.",
+    },
+    ExperimentalFlag {
+        key: "experimental.workspaceEdits",
+        command_prefix: "workspaceEdit.",
+        description: "Review and apply language server edits to unsaved tabs.",
+    },
+    ExperimentalFlag {
+        key: "experimental.bidirectional",
+        command_prefix: "locale.bidirectional.",
+        description: "Enable mixed-direction editor selections and hit testing.",
+    },
+    ExperimentalFlag {
+        key: "experimental.spanishUI",
+        command_prefix: "locale.spanishUI.",
+        description: "Use Spanish labels where translations are available.",
+    },
+    ExperimentalFlag {
+        key: "experimental.signatureHelp",
+        command_prefix: "lsp.signature.",
+        description: "Show the active signature and argument at the caret.",
+    },
+    ExperimentalFlag {
+        key: "experimental.inlayHints",
+        command_prefix: "lsp.hints.",
+        description: "Show language server hints beside visible source lines.",
+    },
+    ExperimentalFlag {
+        key: "experimental.semanticTokens",
+        command_prefix: "lsp.semantic.",
+        description: "Apply language server token colors over syntax highlighting.",
+    },
+];
 
 /// The flags set to `true` in resolved settings.
 pub fn enabled(resolved: &Value) -> Vec<&'static str> {

@@ -96,8 +96,12 @@ pub(crate) fn status_of(start: &Path) -> Result<StatusShot, String> {
 #[expect(clippy::disallowed_methods, reason = "runs on a worker thread")]
 pub(crate) fn diff_text(root: &Path, file: &Path) -> Result<String, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
-    let head_text = head_blob(&repo, file).unwrap_or_default();
-    let working_text = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    let head_text = head_blob(&repo, file)?;
+    let working_text = match std::fs::read(root.join(file)) {
+        Ok(bytes) => diffable(bytes)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("Cannot read working file: {error}")),
+    };
     let mut content = format!("--- a/{}\n+++ b/{}\n", file.display(), file.display());
     for line in inline_diff(&head_text, &working_text) {
         match line.kind {
@@ -138,6 +142,10 @@ pub(crate) fn history_text(root: &Path, file: &Path) -> Result<String, String> {
 }
 
 pub(crate) fn commit_index(root: &Path, message: &str) -> Result<(), String> {
+    commit_or_amend(root, message, false)
+}
+
+pub(crate) fn commit_or_amend(root: &Path, message: &str, amend: bool) -> Result<(), String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let message = message.trim();
     if message.is_empty() {
@@ -145,9 +153,13 @@ pub(crate) fn commit_index(root: &Path, message: &str) -> Result<(), String> {
     }
     let (name, email) = lux_git::commit::configured_identity(&repo)
         .ok_or_else(|| "Set user.name and user.email in git config to commit".to_string())?;
-    lux_git::commit::commit(&repo, message, &name, &email)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    if amend {
+        lux_git::commit::amend(&repo, Some(message), &name, &email)
+    } else {
+        lux_git::commit::commit(&repo, message, &name, &email)
+    }
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 /// Who a branch move is logged as. Git falls back to a placeholder rather
@@ -177,7 +189,9 @@ pub(crate) fn branch_names(root: &Path) -> Result<Vec<String>, String> {
 pub(crate) fn switch_branch(root: &Path, name: &str) -> Result<String, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let status = lux_git::status::status(&repo).map_err(|error| error.to_string())?;
-    if !status.is_clean() {
+    if !status.is_clean()
+        || lux_git::commit::has_staged_changes(&repo).map_err(|e| e.to_string())?
+    {
         return Err("Commit or discard changes before switching branches".into());
     }
     let (who, email) = reflog_identity(&repo);
@@ -227,12 +241,23 @@ fn path_in_repo(root: &Path, file: &Path) -> PathBuf {
     file.strip_prefix(root).unwrap_or(&file).to_path_buf()
 }
 
-fn head_blob(repo: &lux_git::gix::Repository, file: &Path) -> Option<String> {
-    let tree_id = repo.head_tree_id_or_empty().ok()?;
-    let tree = repo.find_tree(tree_id).ok()?;
-    let entry = tree.lookup_entry_by_path(file).ok()??;
-    let object = entry.object().ok()?;
-    String::from_utf8(object.data.clone()).ok()
+fn diffable(bytes: Vec<u8>) -> Result<String, String> {
+    if bytes.contains(&0) {
+        return Err("Cannot display a binary file as a text diff".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "Cannot display a non-UTF-8 file as a text diff".into())
+}
+
+pub(super) fn head_blob(repo: &lux_git::gix::Repository, file: &Path) -> Result<String, String> {
+    let tree_id = repo.head_tree_id_or_empty().map_err(|e| e.to_string())?;
+    let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+    let Some(entry) = tree.lookup_entry_by_path(file).map_err(|e| e.to_string())? else {
+        return Ok(String::new());
+    };
+    let blob = repo
+        .find_blob(entry.object_id())
+        .map_err(|e| e.to_string())?;
+    diffable(blob.data.clone())
 }
 
 #[derive(Debug, Clone)]
@@ -253,43 +278,12 @@ pub(crate) fn revert_hunk(
 ) -> Result<RevertedHunk, String> {
     let repo = discover_repo(root).ok_or_else(|| "not a git repository".to_string())?;
     let rel = path_in_repo(root, file);
-    let head_text = head_blob(&repo, &rel).unwrap_or_default();
-
-    let head_lines: Vec<&str> = head_text.lines().collect();
-    let before_content = if hunk.before_len > 0 {
-        let start = (hunk.before_start.saturating_sub(1)) as usize;
-        let end = (start + hunk.before_len as usize).min(head_lines.len());
-        let mut text = head_lines[start..end].join("\n");
-        text.push('\n');
-        text
-    } else {
-        String::new()
-    };
-
-    let full_text = old.text();
-    let lines: Vec<&str> = full_text.split('\n').collect();
-    let mut result_lines = Vec::new();
-    let start_line = hunk.after_start.saturating_sub(1) as usize;
-    let end_line = start_line + hunk.after_len as usize;
-
-    for (i, line) in lines.iter().enumerate() {
-        if i == start_line {
-            let rep_trimmed = before_content.trim_end_matches('\n');
-            if !rep_trimmed.is_empty() {
-                result_lines.push(rep_trimmed);
-            }
-            if hunk.after_len == 0 {
-                result_lines.push(line);
-            }
-        } else if i > start_line && i < end_line {
-            continue;
-        } else {
-            result_lines.push(line);
-        }
-    }
-
-    let new_text = result_lines.join("\n");
-    let buffer = Buffer::from_bytes(new_text.as_bytes()).map_err(|error| error.to_string())?;
+    let head_text = head_blob(&repo, &rel)?;
+    let new_text = lux_git::staging::splice_hunk(&head_text, &old.text(), hunk, true)
+        .map_err(|error| error.to_string())?;
+    let mut buffer = Buffer::from_bytes(new_text.as_bytes()).map_err(|error| error.to_string())?;
+    buffer.set_encoding(old.encoding());
+    buffer.set_eol(old.eol());
     let edits = replace_edits(old, &buffer);
     Ok(RevertedHunk {
         path: file.to_path_buf(),

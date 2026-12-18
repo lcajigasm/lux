@@ -92,6 +92,15 @@ pub struct SelectionRect {
     pub y: f32,
 }
 
+/// A visible space or tab in shaped document coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WhitespaceMark {
+    pub x: f32,
+    pub y: f32,
+    pub advance: f32,
+    pub is_tab: bool,
+}
+
 /// Everything a render pass needs to draw one frame of the editor view.
 pub struct EditorViewFrame {
     pub visible_line_range: Range<usize>,
@@ -100,6 +109,7 @@ pub struct EditorViewFrame {
     pub cursors: Vec<CursorGlyph>,
     pub selections: Vec<SelectionRect>,
     pub column_ruler_x: Vec<f32>,
+    pub whitespace: Vec<WhitespaceMark>,
     pub matching_brackets: Vec<SelectionRect>,
 }
 
@@ -110,6 +120,7 @@ pub struct EditorView {
     text_layout: TextLayoutContext,
     family: String,
     metrics: EditorViewMetrics,
+    show_whitespace: bool,
 }
 
 impl EditorView {
@@ -119,6 +130,11 @@ impl EditorView {
         assert!(line_height.is_finite() && line_height > 0.0);
         self.metrics.font_size = font_size;
         self.metrics.line_height = line_height;
+    }
+
+    /// Draw space and tab markers without changing layout or document text.
+    pub fn set_show_whitespace(&mut self, visible: bool) {
+        self.show_whitespace = visible;
     }
 
     /// Read the active view metrics.
@@ -143,6 +159,7 @@ impl EditorView {
             text_layout,
             family,
             metrics,
+            show_whitespace: false,
         })
     }
 
@@ -217,6 +234,7 @@ impl EditorView {
             Some(((viewport.scroll_x.max(0.0) + text_width) / char_w).ceil() as usize + 8)
         };
 
+        let mut whitespace = Vec::new();
         let mut lines = Vec::with_capacity(placed.len());
         let mut guide_lines = Vec::with_capacity(placed.len());
         for (visual_idx, top) in placed {
@@ -243,6 +261,29 @@ impl EditorView {
             let layout = self
                 .text_layout
                 .layout_line_wrapped(&style, shaped, max_w, &[]);
+            if self.show_whitespace {
+                for cluster in layout.clusters() {
+                    let Some(&byte @ (b' ' | b'\t')) =
+                        shaped.as_bytes().get(cluster.byte_range.start)
+                    else {
+                        continue;
+                    };
+                    let y = top + cluster.row as f32 * line_height;
+                    if y + line_height <= viewport.scroll_y
+                        || y >= viewport.scroll_y + viewport.height
+                        || cluster.x + cluster.advance <= viewport.scroll_x
+                        || cluster.x >= viewport.scroll_x + viewport.width
+                    {
+                        continue;
+                    }
+                    whitespace.push(WhitespaceMark {
+                        x: cluster.x,
+                        y,
+                        advance: cluster.advance,
+                        is_tab: byte == b'\t',
+                    });
+                }
+            }
             let indent_guides = guides::indent_guide_x(&layout, shaped, indent);
             guide_lines.push(GuideLine {
                 levels: indent_guides.len(),
@@ -349,6 +390,7 @@ impl EditorView {
             cursors: cursor_glyphs,
             selections: selection_rects,
             column_ruler_x,
+            whitespace,
             matching_brackets,
         }
     }
@@ -362,24 +404,16 @@ impl EditorView {
     }
 
     fn column_ruler_x(&mut self) -> Vec<f32> {
-        let Some(&max_col) = self.metrics.column_rulers.iter().max() else {
+        if self.metrics.column_rulers.is_empty() {
             return Vec::new();
-        };
-        let reference = "0".repeat(max_col);
-        let style = Self::line_style(&self.family, self.metrics.font_size, false);
-        let layout = self.text_layout.layout_line(&style, &reference, &[]);
-        let clusters = layout.clusters();
+        }
+        // Width is in monospace cells. Never allocate a string whose length
+        // is controlled by an arbitrary column in a project settings file.
+        let cell = self.reference_width("0");
         self.metrics
             .column_rulers
             .iter()
-            .map(|&col| match col {
-                0 => 0.0,
-                col if col <= clusters.len() => {
-                    let c = &clusters[col - 1];
-                    c.x + c.advance
-                }
-                _ => layout.width(),
-            })
+            .map(|&col| col as f32 * cell)
             .collect()
     }
 }

@@ -85,6 +85,7 @@ pub(crate) fn render_text_lines(
     frame: &EditorViewFrame,
     buffer: &Buffer,
     syntax: Option<&SyntaxState>,
+    annotations: &crate::lsp::annotations::State,
     find_decor: Option<&find_decor::FindDecor>,
     viewport: &Viewport,
     editor_top: f32,
@@ -134,6 +135,18 @@ pub(crate) fn render_text_lines(
             text_bounds,
         );
     }
+
+    draw_whitespace(
+        frame,
+        text_bounds,
+        [
+            text_left - viewport.scroll_x,
+            editor_top - viewport.scroll_y,
+        ],
+        line_height,
+        theme,
+        quad_instances,
+    );
 
     let bracket_accent = {
         let a = color(theme.accent);
@@ -230,6 +243,10 @@ pub(crate) fn render_text_lines(
             let glyph_color = if let Some(ink) = decor_ink {
                 ink
             } else if let Some(syntax) = syntax
+                && let Some(scope) = annotations.scope(abs_byte)
+            {
+                syntax_color(syntax.theme.color_for_scope(scope))
+            } else if let Some(syntax) = syntax
                 && let Some(token) = line_tokens
                     .iter()
                     .find(|t| t.start_byte <= abs_byte && abs_byte < t.end_byte)
@@ -288,6 +305,31 @@ pub(crate) fn render_carets(
         }
     }
     primary
+}
+
+/// A dot for spaces and a short horizontal stroke for tabs. Both renderers
+/// consume the same shaped positions, including any continuation rows.
+pub(super) fn draw_whitespace(
+    frame: &EditorViewFrame,
+    bounds: [f32; 4],
+    origin: [f32; 2],
+    line_height: f32,
+    theme: &Theme,
+    out: &mut Vec<QuadInstance>,
+) {
+    let mut ink = color(theme.foreground);
+    ink[3] *= 0.48;
+    let size = (line_height * 0.1).round().max(1.0);
+    for mark in &frame.whitespace {
+        let width = if mark.is_tab {
+            (mark.advance * 0.65).max(size)
+        } else {
+            size
+        };
+        let x = origin[0] + mark.x + (mark.advance - width) * 0.5;
+        let y = origin[1] + mark.y + (line_height - size) * 0.5;
+        push_quad(out, [x.round(), y.round(), width, size], ink, bounds);
+    }
 }
 
 pub(super) fn push_quad(

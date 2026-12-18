@@ -87,7 +87,7 @@ pub(crate) fn render_settings_panel(
         label_on_page,
         glyph_instances,
     );
-    if let Some(status) = panel.status.as_deref()
+    if let Some(status) = panel.status.as_deref().or_else(|| panel.selected_source())
         && !status.is_empty()
     {
         let status_clip = [

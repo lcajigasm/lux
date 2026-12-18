@@ -17,6 +17,8 @@ pub(crate) struct BranchPicker {
     pub(crate) selected_index: usize,
     creating: bool,
     committing: bool,
+    amend: bool,
+    confirm_message: Option<String>,
 }
 
 enum Row {
@@ -33,6 +35,8 @@ impl BranchPicker {
             selected_index: 0,
             creating,
             committing: false,
+            amend: false,
+            confirm_message: None,
         }
     }
 
@@ -44,8 +48,17 @@ impl BranchPicker {
         }
     }
 
+    pub(crate) fn amend_prompt() -> Self {
+        Self {
+            amend: true,
+            ..Self::commit_prompt()
+        }
+    }
+
     pub(crate) fn placeholder(&self) -> &'static str {
-        if self.committing {
+        if self.amend {
+            "Replace HEAD with staged changes and a new message…"
+        } else if self.committing {
             "Commit message for the staged changes…"
         } else {
             "Select or create a branch…"
@@ -102,6 +115,10 @@ impl BranchPicker {
         let message = self.query.text().trim();
         if message.is_empty() {
             "Type a commit message".into()
+        } else if self.amend && self.confirm_message.as_deref() == Some(message) {
+            format!("Confirm rewriting HEAD: {message} (Esc cancels)")
+        } else if self.amend {
+            format!("Review amendment: {message}")
         } else {
             format!("Commit staged changes: {message}")
         }
@@ -307,12 +324,22 @@ fn confirm(app: &mut crate::app::App) {
         app.scheduler.invalidate_all();
         return;
     }
+    let amend = app.ui.git.branch_picker.as_ref().is_some_and(|p| p.amend);
+    if amend
+        && let Some(Choice::Commit(message)) = &choice
+        && let Some(picker) = app.ui.git.branch_picker.as_mut()
+        && picker.confirm_message.as_ref() != Some(message)
+    {
+        picker.confirm_message = Some(message.clone());
+        app.scheduler.invalidate_all();
+        return;
+    }
     app.ui.git.branch_picker = None;
     crate::focus::focus_editor(app);
     match choice {
         Some(Choice::Create(name)) => super::job::request_create_branch(app, name),
         Some(Choice::Switch(name)) => super::job::request_switch_branch(app, name),
-        Some(Choice::Commit(message)) => super::job::request_commit(app, message),
+        Some(Choice::Commit(message)) => super::job::request_commit(app, message, amend),
         None => {
             app.ui.announcement = Some("Type a branch name".into());
             app.scheduler.invalidate_all();

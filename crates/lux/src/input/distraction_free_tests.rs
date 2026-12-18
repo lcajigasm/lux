@@ -270,3 +270,30 @@ fn the_tab_row_keeps_the_traffic_lights_off_the_text_until_fullscreen() {
     crate::title_bar::fullscreen_changed(&mut app, false);
     assert!(!app.is_distraction_free());
 }
+
+#[test]
+fn distraction_free_restores_split_geometry_and_panel_focus() {
+    use crate::split::LayoutPreset::*;
+    use lux_ui::focus::FocusTarget;
+    let mut app = App::new(test_font());
+    app.viewport.width = 1600.0;
+    app.viewport.height = 900.0;
+    for preset in [Single, Columns2, Columns3, Columns4, Rows2, Rows3, Grid2x2] {
+        app.set_layout(preset);
+        app.ui.split.ratio = 0.39;
+        app.ui.split.ratio_y = 0.61;
+        app.ui.lsp.problems.visible = true;
+        app.chrome.focus.set_focus(FocusTarget::Problems);
+        crate::focus::sync_surface_focus(&mut app, FocusTarget::Problems);
+        app.enter_distraction_free();
+        assert_eq!(app.chrome.focus.current(), FocusTarget::Editor);
+        assert!(!app.ui.lsp.problems.visible);
+        app.ui.split.ratio = 0.5;
+        app.ui.split.ratio_y = 0.5;
+        app.exit_distraction_free();
+        assert_eq!(app.ui.split.preset, preset);
+        assert_eq!((app.ui.split.ratio, app.ui.split.ratio_y), (0.39, 0.61));
+        assert!(app.ui.lsp.problems.visible && app.ui.lsp.problems.focused);
+        assert_eq!(app.chrome.focus.current(), FocusTarget::Problems);
+    }
+}

@@ -18,6 +18,12 @@ impl Buffer {
     /// Concurrent external writers are not locked by this primitive; callers
     /// must handle external-change conflicts before initiating a save.
     pub fn save(&self, path: impl AsRef<Path>) -> io::Result<()> {
+        if self.is_huge_file_mode() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "large file is read-only",
+            ));
+        }
         let path = path.as_ref();
         let resolved;
         let path = match fs::symlink_metadata(path) {

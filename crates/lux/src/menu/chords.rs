@@ -124,6 +124,17 @@ pub(crate) fn key(action: MenuAction) -> &'static str {
         .unwrap_or("")
 }
 
+pub(crate) fn native_equivalent(chord: &lux_config::Chord) -> bool {
+    cfg!(target_os = "macos")
+        && chord.cmd
+        && !chord.ctrl
+        && !chord.alt
+        && ROWS.iter().any(|row| {
+            row.key.eq_ignore_ascii_case(&chord.key)
+                && row.key.starts_with(char::is_uppercase) == chord.shift
+        })
+}
+
 pub(crate) fn action_for_command(cmd: &str) -> Option<MenuAction> {
     Some(match cmd {
         "save" => MenuAction::Save,

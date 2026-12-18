@@ -17,19 +17,9 @@ mkdir -p "$out"
 
 before_sha="32aa8c5931a398e5aa7136052f30def5cf1d0075"
 
-bash "$root/scripts/stage-lux-app.sh" --release
-cp -R "$root/target/Lux.app" /tmp/Lux-after.app
-
-git fetch --depth 1 origin "$before_sha"
-git worktree add --detach /tmp/lux-before "$before_sha"
-(
-  cd /tmp/lux-before
-  CARGO_TARGET_DIR="$root/target" cargo build -p lux --release --locked
-)
-mkdir -p /tmp/lux-before/target/release
-cp "$root/target/release/lux" /tmp/lux-before/target/release/lux
-(cd /tmp/lux-before && bash scripts/stage-lux-app.sh --release --no-build)
-cp -R /tmp/lux-before/target/Lux.app /tmp/Lux-before.app
+# shellcheck source=scripts/perf-baseline.sh
+source "$root/scripts/perf-baseline.sh"
+perf_baseline "$before_sha"
 
 drive_snap() {
   local path="$1"
@@ -86,9 +76,9 @@ measure() {
   done
 }
 
-drive_init /tmp/Lux-before.app
+drive_init "$baseline_dir/source/target/Lux.app"
 measure before
-drive_init /tmp/Lux-after.app
+drive_init "$root/target/Lux.app"
 measure after
 
 median_of() {

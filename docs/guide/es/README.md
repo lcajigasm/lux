@@ -1,6 +1,6 @@
 # Guías de usuario
 
-Documentación de producto bilingüe para Lux **1.8.4**. Los artefactos de
+Documentación de producto bilingüe para Lux **1.10.0**. Los artefactos de
 desarrollo y del repositorio permanecen en inglés; estas guías son la
 excepción permitida EN+ES para los locales del producto.
 

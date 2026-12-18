@@ -23,6 +23,8 @@
 pub enum PropertyKind {
     String,
     Integer,
+    PositiveIntegerList,
+    Keybindings,
     /// Distinct from `Integer` for documentation purposes (`editor.fontSize`/
     /// `editor.lineHeight` are routinely fractional) even though the two
     /// behave identically in `completion` today — both are open-ended, no
@@ -41,6 +43,66 @@ pub struct PropertySchema {
 
 pub const PROPERTIES: &[PropertySchema] = &[
     PropertySchema {
+        key: "lsp.rust.command",
+        kind: PropertyKind::String,
+        description: "Absolute language server executable path, using the default server arguments. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.rust.root",
+        kind: PropertyKind::String,
+        description: "Absolute workspace root containing the source file. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.typescript.command",
+        kind: PropertyKind::String,
+        description: "Absolute language server executable path, using the default server arguments. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.typescript.root",
+        kind: PropertyKind::String,
+        description: "Absolute workspace root containing the source file. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.python.command",
+        kind: PropertyKind::String,
+        description: "Absolute language server executable path, using the default server arguments. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.python.root",
+        kind: PropertyKind::String,
+        description: "Absolute workspace root containing the source file. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.go.command",
+        kind: PropertyKind::String,
+        description: "Absolute language server executable path, using the default server arguments. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.go.root",
+        kind: PropertyKind::String,
+        description: "Absolute workspace root containing the source file. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.c.command",
+        kind: PropertyKind::String,
+        description: "Absolute language server executable path, using the default server arguments. User settings only.",
+    },
+    PropertySchema {
+        key: "lsp.c.root",
+        kind: PropertyKind::String,
+        description: "Absolute workspace root containing the source file. User settings only.",
+    },
+    PropertySchema {
+        key: "terminal.shell",
+        kind: PropertyKind::String,
+        description: "Absolute shell executable for new terminals. Empty uses the system shell. User settings only.",
+    },
+    PropertySchema {
+        key: "tasks.defaultProfile",
+        kind: PropertyKind::String,
+        description: "Exact Build With profile name to run by default. Empty uses automatic selection. User settings only.",
+    },
+    PropertySchema {
         key: "editor.fontFamily",
         kind: PropertyKind::String,
         description: "Typeface used for editing: \"system\" or a bundled family \
@@ -57,6 +119,11 @@ pub const PROPERTIES: &[PropertySchema] = &[
         key: "editor.lineHeight",
         kind: PropertyKind::Number,
         description: "Line height as a multiplier of the font size.",
+    },
+    PropertySchema {
+        key: "workbench.reduceMotion",
+        kind: PropertyKind::Boolean,
+        description: "Keep carets visible and move directly to the selected overlay row.",
     },
     PropertySchema {
         key: "editor.fontLigatures",
@@ -94,6 +161,16 @@ pub const PROPERTIES: &[PropertySchema] = &[
         description: "Ensure the file ends with a single newline on save.",
     },
     PropertySchema {
+        key: "editor.columnRulers",
+        kind: PropertyKind::PositiveIntegerList,
+        description: "Draw vertical guides at the specified character columns.",
+    },
+    PropertySchema {
+        key: "editor.showWhitespace",
+        kind: PropertyKind::Boolean,
+        description: "Mark spaces and tabs in the editor.",
+    },
+    PropertySchema {
         key: "editor.wordWrap",
         kind: PropertyKind::Boolean,
         description: "Wrap lines that exceed the viewport width.",
@@ -117,6 +194,11 @@ pub const PROPERTIES: &[PropertySchema] = &[
         key: "workbench.colorTheme",
         kind: PropertyKind::String,
         description: "Visual color theme name, or \"system\" to follow the OS appearance.",
+    },
+    PropertySchema {
+        key: "workbench.keybindings",
+        kind: PropertyKind::Keybindings,
+        description: "User shortcuts in priority order, last match wins. Each has key, command and optional when, mac, win or linux.",
     },
     PropertySchema {
         key: "workbench.keymap",
@@ -144,10 +226,45 @@ pub const PROPERTIES: &[PropertySchema] = &[
         description: "Show the active Git branch indicator in the status bar.",
     },
     PropertySchema {
+        key: "experimental.bidirectional",
+        kind: PropertyKind::Boolean,
+        description: "Enable mixed-direction editor selections and hit testing.",
+    },
+    PropertySchema {
+        key: "experimental.spanishUI",
+        kind: PropertyKind::Boolean,
+        description: "Use Spanish labels where translations are available.",
+    },
+    PropertySchema {
+        key: "experimental.signatureHelp",
+        kind: PropertyKind::Boolean,
+        description: "Show active signature and parameter in the active editor pane.",
+    },
+    PropertySchema {
+        key: "experimental.inlayHints",
+        kind: PropertyKind::Boolean,
+        description: "Display type and argument hints at the ends of visible lines.",
+    },
+    PropertySchema {
+        key: "experimental.semanticTokens",
+        kind: PropertyKind::Boolean,
+        description: "Color symbols from server semantic tokens in the active editor pane.",
+    },
+    PropertySchema {
+        key: "experimental.editableExcerpts",
+        kind: PropertyKind::Boolean,
+        description: "Edit matching lines in Find in Files with F2.",
+    },
+    PropertySchema {
+        key: "experimental.workspaceEdits",
+        kind: PropertyKind::Boolean,
+        description: "Preview rename and text-only quick fixes in one pane.",
+    },
+    PropertySchema {
         key: "experimental.plugins",
         kind: PropertyKind::Boolean,
         description: "Experimental: show the WASM plugin commands. The plugin host \
-                      exposes no editor API yet. Off by default.",
+                      supports a gated document line count. Off by default.",
     },
 ];
 
@@ -175,6 +292,27 @@ pub fn to_json_schema() -> serde_json::Value {
         match property.kind {
             PropertyKind::String => {
                 entry.insert("type".to_string(), serde_json::json!("string"));
+            }
+            PropertyKind::Keybindings => {
+                entry.insert("type".to_string(), serde_json::json!("array"));
+                entry.insert(
+                    "items".to_string(),
+                    serde_json::json!({
+                        "type":"object", "required":["key","command"],
+                        "properties":{
+                            "key":{"type":"string"}, "command":{"type":"string"},
+                            "when":{"type":"string"}, "mac":{"type":"string"},
+                            "win":{"type":"string"}, "linux":{"type":"string"}
+                        }
+                    }),
+                );
+            }
+            PropertyKind::PositiveIntegerList => {
+                entry.insert("type".to_string(), serde_json::json!("array"));
+                entry.insert(
+                    "items".to_string(),
+                    serde_json::json!({"type": "integer", "minimum": 1}),
+                );
             }
             PropertyKind::Integer => {
                 entry.insert("type".to_string(), serde_json::json!("integer"));

@@ -153,6 +153,12 @@ pub(crate) fn automatic(app: &App, markers: &Markers) -> Option<BuildVariant> {
     {
         return Some(candidates.swap_remove(index));
     }
+    if let Some(name) = &app.ui.build.default_profile {
+        let mut matches = candidates.into_iter().filter(|v| &v.name == name);
+        let selected = matches.next()?;
+        // Never silently run another command when names collide.
+        return matches.next().is_none().then_some(selected);
+    }
     candidates.into_iter().next()
 }
 

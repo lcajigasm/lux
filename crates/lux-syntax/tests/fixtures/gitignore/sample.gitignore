@@ -1,0 +1,4 @@
+# Ignore builds
+/target/
+*.o
+!keep.o

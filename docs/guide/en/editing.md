@@ -1,6 +1,6 @@
 # Editing
 
-High-level editing guide for Lux **1.8.4**. Capabilities below are verified on
+High-level editing guide for Lux **1.10.0**. Capabilities below are verified on
 **macOS** unless noted. [STATUS.md](../../STATUS.md) is authoritative; do not
 assume Linux / Windows parity. UI strings are not localized yet (i18n catalog
 exists only).
@@ -37,26 +37,42 @@ across splits are supported.
 
 ## Git
 
-In-process Git (`gix`): gutter markers, status, side-by-side diff, stage /
-unstage / commit / amend, history, blame, branches, stash, and content merge
-conflict resolution.
+Open the command palette with **Cmd+Shift+P** on macOS.
 
-**Limit:** rename and delete/modify conflicts are detected only — not resolved
-through editor commands.
+- **Git: Compare Buffer with HEAD Side by Side** opens two aligned snapshots.
+  The right side includes unsaved edits. Run it again to refresh the comparison.
+- **Git: Blame Current Line** shows the author, short SHA and subject at the
+  caret. A changed line is labeled as uncommitted.
+- Save the file before staging a hunk. Unstaging changes only the index.
+- **Git: Amend Last Commit** replaces the tip with the staged tree and a new
+  message. Review the message, then confirm again or press Escape to cancel.
+
+Use Git outside Lux for active commit hooks, custom hooks directories and
+remote operations. Resolving a text block changes the buffer and can be
+undone. While the index contains unresolved paths, finish conflict resolution
+in Git, including rename, delete/modify and binary conflicts.
 
 ## LSP
 
 Language server client with lifecycle management and a Problems dock.
 Verified against rust-analyzer, clangd, and gopls.
 
-Honest limits (see STATUS):
+### Development build
 
-- Document sync is full-text (`~`); range sync pending
-- Autocomplete is basic; prefix replace incomplete
-- Navigation returns the first result only in several paths
-- Hover works in-app; signature help and inlay hints are largely headless
-- Code actions, cross-file rename: headless crate only (not in UI)
-- Formatting can replace the buffer outside the undo stack
+- **F12** opens a definition. Filter multiple results by path. **Shift+F12**
+  lists references and **Option+F12** returns to the previous location.
+- Completion filters suggestions as you type. Buffer words are available offline.
+- Document changes use negotiated ranges with a full-text fallback.
+- Formatting is a single undo step. An edit during formatting invalidates the reply.
+- Set `experimental.workspaceEdits` to true for **LSP: Rename Symbol…** or
+  **LSP: Preview First Text Quick Fix**. Save the affected files and use one
+  pane. Review with the arrow keys. Escape cancels. Enter edits tabs without
+  saving them. Keep all tabs open for linked undo. File operations, server
+  commands and targets outside the project are rejected.
+- Use **Snippets: Import File…** for VS Code JSONC or Sublime snippets.
+  Invalid or unsupported constructs cancel the import.
+- In project replace, review the before and after text before pressing Enter.
+  Escape cancels. Save dirty targets before replacing.
 
 ## Terminal and build
 
@@ -66,10 +82,8 @@ detection, and a cancellable task panel. Build with `Cmd+B` /
 
 ## Plugins
 
-WASM plugins use a sandboxed wasmtime host. Every `plugin.*` command sits
-behind `experimental.plugins` (off by default). The Component `Linker` is still
-empty for rich exports; guests effectively export `run() -> u32` only. Do not
-rely on plugins for production workflows yet.
+Enable `experimental.plugins` to install local samples and try the permission-gated
+line-count command. See the [interface and lifecycle guide](../../EXPERIMENTAL-PLUGINS.md).
 
 ## Related
 

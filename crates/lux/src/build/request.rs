@@ -64,7 +64,14 @@ fn run_automatic(app: &mut App, ctx: &dyn PlatformContext, markers: &Markers) {
         Some(variant) => {
             app.execute_build_variant(variant, Some(ctx));
         }
-        None => app.ui.announcement = Some("No build system found for this project".into()),
+        None => {
+            app.ui.announcement = Some(match &app.ui.build.default_profile {
+                Some(name) => {
+                    format!("Task profile '{name}' is missing or ambiguous. Choose Build With.")
+                }
+                None => "No build system found for this project".into(),
+            });
+        }
     }
 }
 

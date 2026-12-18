@@ -33,7 +33,14 @@ impl WakerCtx {
     }
 
     fn drain_preview(&self, app: &mut App) {
-        while preview::is_pending(app) || crate::document::open_queue::busy(app) {
+        while preview::is_pending(app)
+            || app
+                .ui
+                .goto_anything
+                .as_ref()
+                .is_some_and(|g| g.preview.is_some())
+            || crate::document::open_queue::busy(app)
+        {
             self.wakes
                 .recv_timeout(Duration::from_secs(5))
                 .expect("preview/open worker must wake");
@@ -190,32 +197,38 @@ fn sidebar_double_click_promotes_transient_tab_to_permanent() {
 
 #[test]
 fn editing_sidebar_preview_promotes_it_and_escape_keeps_it() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
-    std::fs::write(dir.path().join("b.txt"), "beta\n").unwrap();
+    use crate::split::LayoutPreset::*;
+    for preset in [Single, Columns2, Columns3, Columns4, Rows2, Rows3, Grid2x2] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "beta\n").unwrap();
 
-    let ctx = WakerCtx::new();
-    let mut app = app_with_folder(dir.path(), &ctx);
-    let before = tab_count(&app);
+        let ctx = WakerCtx::new();
+        let mut app = app_with_folder(dir.path(), &ctx);
+        app.set_layout(preset);
+        app.enter_distraction_free();
+        app.exit_distraction_free();
+        let before = tab_count(&app);
 
-    click_sidebar_row(&mut app, &ctx, 0);
-    ctx.drain_preview(&mut app);
-    let tab_a = app.documents.active_tab.unwrap();
-    assert!(preview::is_transient(&app.documents, tab_a));
+        click_sidebar_row(&mut app, &ctx, 0);
+        ctx.drain_preview(&mut app);
+        let tab_a = app.documents.active_tab.unwrap();
+        assert!(preview::is_transient(&app.documents, tab_a));
 
-    // Edit the previewed buffer -> promotes it on settle / Escape.
-    app.insert_at_cursor("!");
-    press_escape(&mut app, &ctx);
-    assert_eq!(app.documents.active_tab, Some(tab_a));
-    assert!(!preview::is_transient(&app.documents, tab_a));
+        // Edit the previewed buffer -> promotes it on settle / Escape.
+        app.insert_at_cursor("!");
+        press_escape(&mut app, &ctx);
+        assert_eq!(app.documents.active_tab, Some(tab_a));
+        assert!(!preview::is_transient(&app.documents, tab_a));
 
-    // Next sidebar click opens a fresh transient tab without replacing tab_a.
-    click_sidebar_row(&mut app, &ctx, 1);
-    ctx.drain_preview(&mut app);
-    assert_eq!(tab_count(&app), before + 2);
-    let tab_b = app.documents.active_tab.unwrap();
-    assert_ne!(tab_b, tab_a);
-    assert!(preview::is_transient(&app.documents, tab_b));
+        // Next sidebar click opens a fresh transient tab without replacing tab_a.
+        click_sidebar_row(&mut app, &ctx, 1);
+        ctx.drain_preview(&mut app);
+        assert_eq!(tab_count(&app), before + 2);
+        let tab_b = app.documents.active_tab.unwrap();
+        assert_ne!(tab_b, tab_a);
+        assert!(preview::is_transient(&app.documents, tab_b));
+    }
 }
 
 #[test]
@@ -345,9 +358,13 @@ fn lsp_references_preview_in_transient_tab_and_escape_restores_origin() {
     app.ui
         .lsp
         .sender
-        .send(crate::lsp::LspEvent::ReferencesReady {
-            locations: vec![loc],
-        })
+        .send(crate::lsp::LspEvent::NavigationReady(
+            crate::lsp::navigation::Reply::new(
+                &app,
+                crate::lsp::navigation::Kind::References,
+                Ok(vec![loc]),
+            ),
+        ))
         .unwrap();
     crate::lsp::poll_lsp_events(&mut app, &ctx);
     ctx.drain_preview(&mut app);
@@ -369,4 +386,145 @@ fn lsp_references_preview_in_transient_tab_and_escape_restores_origin() {
 
     // Ensure PathBuf import stays used in all test configurations.
     let _: PathBuf = target;
+}
+
+mod locations {
+    use super::*;
+    use crate::lsp::navigation::{Kind, Reply};
+    use lux_lsp::async_lsp::lsp_types::{Location, Position as LspPos, Range, Url};
+
+    fn hit(path: &std::path::Path, column: u32) -> Location {
+        Location {
+            uri: Url::from_file_path(path).unwrap(),
+            range: Range::new(LspPos::new(0, column), LspPos::new(0, column + 1)),
+        }
+    }
+
+    fn deliver(app: &mut App, ctx: &WakerCtx, reply: Reply) {
+        app.ui
+            .lsp
+            .sender
+            .send(crate::lsp::LspEvent::NavigationReady(reply))
+            .unwrap();
+        crate::lsp::poll_lsp_events(app, ctx);
+    }
+
+    #[test]
+    fn definitions_disambiguate_roots_filter_and_return_after_enter() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let first = dir.path().join("same.txt");
+        let second = other.path().join("same.txt");
+        std::fs::write(&first, "abc").unwrap();
+        std::fs::write(&second, "🦀 café").unwrap();
+        let ctx = WakerCtx::new();
+        let mut app = app_with_folder(dir.path(), &ctx);
+        let origin = app.documents.active_tab;
+        let caret = Position::from_char(&app.buffer, 36);
+        app.cursors = lux_core::multicursor::MultiCursor::new(Selection::cursor(caret));
+        app.viewport.scroll_y = 33.0;
+        let reply = Reply::new(
+            &app,
+            Kind::Definitions,
+            Ok(vec![
+                hit(&first, 0),
+                hit(&first, 0),
+                hit(&first, 1),
+                hit(&second, 3),
+            ]),
+        );
+        deliver(&mut app, &ctx, reply);
+        let panel = app.ui.goto_anything.as_ref().unwrap();
+        assert_eq!(panel.items.len(), 3);
+        assert_ne!(panel.items[0].subtitle, panel.items[2].subtitle);
+        press_key(&mut app, NamedKey::ArrowDown);
+        ctx.drain_preview(&mut app);
+        assert_eq!(app.documents.path.as_ref(), Some(&first));
+        assert_eq!(app.cursors.primary().head.char, 1);
+        type_str(
+            &mut app,
+            other.path().file_name().unwrap().to_str().unwrap(),
+        );
+        assert_eq!(app.ui.goto_anything.as_ref().unwrap().items.len(), 1);
+        press_key(&mut app, NamedKey::Enter);
+        ctx.drain_preview(&mut app);
+        assert!(app.ui.goto_anything.is_none());
+        assert_eq!(app.documents.path.as_ref(), Some(&second));
+        assert_eq!(app.cursors.primary().head.char, 2);
+        assert!(preview::transient(&app.documents).is_none());
+        app.modifiers.alt = true;
+        assert!(crate::lsp::handle_lsp_key(
+            &mut app,
+            &ctx,
+            &KeyEvent {
+                key: Key::Named(NamedKey::F(12)),
+                text: None,
+                state: ElementState::Pressed,
+                repeat: false,
+                physical: None,
+            }
+        ));
+        assert_eq!(app.documents.active_tab, origin);
+        assert_eq!(app.cursors.primary().head, caret);
+        assert_eq!(app.viewport.scroll_y, 33.0);
+    }
+
+    #[test]
+    fn references_cancel_pending_accept_when_selection_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("a.txt");
+        let second = dir.path().join("b.txt");
+        std::fs::write(&first, "abc").unwrap();
+        std::fs::write(&second, "def").unwrap();
+        let ctx = WakerCtx::new();
+        let mut app = app_with_folder(dir.path(), &ctx);
+        let origin = app.documents.active_tab;
+        let reply = Reply::new(
+            &app,
+            Kind::References,
+            Ok(vec![hit(&first, 1), hit(&second, 2)]),
+        );
+        deliver(&mut app, &ctx, reply);
+        press_key(&mut app, NamedKey::Enter);
+        press_key(&mut app, NamedKey::ArrowDown);
+        ctx.drain_preview(&mut app);
+        assert_eq!(app.documents.path.as_ref(), Some(&second));
+        assert_eq!(app.cursors.primary().head.char, 2);
+        assert!(app.ui.goto_anything.is_some());
+        press_key(&mut app, NamedKey::Escape);
+        assert_eq!(app.documents.active_tab, origin);
+        assert!(preview::transient(&app.documents).is_none());
+    }
+
+    #[test]
+    fn single_definition_opens_directly_and_stale_or_failed_replies_do_not_jump() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("a.txt");
+        std::fs::write(&first, "abc").unwrap();
+        let ctx = WakerCtx::new();
+        let mut app = app_with_folder(dir.path(), &ctx);
+        let reply = Reply::new(&app, Kind::Definitions, Ok(vec![hit(&first, 1)]));
+        app.buffer.insert(0, "x");
+        deliver(&mut app, &ctx, reply);
+        assert!(app.ui.goto_anything.is_none());
+        for (result, message) in [
+            (Ok(vec![]), "No references found"),
+            (
+                Err("offline".to_owned()),
+                "Language navigation failed: offline",
+            ),
+        ] {
+            let reply = Reply::new(&app, Kind::References, result);
+            deliver(&mut app, &ctx, reply);
+            assert_eq!(app.documents.message.as_deref(), Some(message));
+            assert!(app.ui.goto_anything.is_none());
+        }
+        let reply = Reply::new(&app, Kind::Definitions, Ok(vec![hit(&first, 1)]));
+        deliver(&mut app, &ctx, reply);
+        ctx.drain_preview(&mut app);
+        assert!(app.ui.goto_anything.is_none());
+        assert_eq!(app.documents.path.as_ref(), Some(&first));
+        assert_eq!(app.cursors.primary().head.char, 1);
+        assert!(preview::transient(&app.documents).is_none());
+    }
 }

@@ -49,6 +49,8 @@ pub struct LineStyle<'a> {
 /// its line, in the same coordinate space as [`LineLayout::width`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClusterGeometry {
+    /// Logical text runs right to left within this visual cluster.
+    pub rtl: bool,
     pub byte_range: Range<usize>,
     pub x: f32,
     /// Which soft-wrapped row of this layout the cluster sits on. A line
@@ -76,10 +78,15 @@ pub struct ClusterGeometry {
 /// line is never wrapped mid-line; `lux-ui`'s virtualized view decides
 /// what's visible, not `parley`).
 pub struct LineLayout {
+    has_rtl: bool,
     layout: Layout<NoBrush>,
 }
 
 impl LineLayout {
+    pub fn has_rtl(&self) -> bool {
+        self.has_rtl
+    }
+
     /// Baseline offset in the same physical units as the shaped geometry.
     pub fn baseline(&self) -> f32 {
         self.layout
@@ -135,6 +142,8 @@ impl LineLayout {
                 };
                 let font_id = glyph_run.run().font().data.id();
                 let mut x = glyph_run.offset();
+                let run_start = line_clusters.len();
+                let rtl = self.has_rtl && glyph_run.run().is_rtl();
                 for cluster in glyph_run.run().clusters() {
                     let advance = cluster.advance();
                     let mut glyphs = cluster.glyphs();
@@ -149,6 +158,7 @@ impl LineLayout {
                         .collect();
                     line_clusters.push((
                         ClusterGeometry {
+                            rtl,
                             byte_range: cluster.text_range(),
                             x,
                             row: line_index as u32,
@@ -165,6 +175,12 @@ impl LineLayout {
                     ));
                     x += advance;
                 }
+                if rtl && run_start < line_clusters.len() {
+                    // Parley enumerates runs visually and clusters logically.
+                    // Tab expansion below assigns their final visual x positions.
+                    line_clusters[run_start..].reverse();
+                    line_clusters[run_start].0.x = glyph_run.offset();
+                }
             }
             crate::tab_stops::apply(&mut line_clusters);
             out.extend(line_clusters.into_iter().map(|(cluster, _)| cluster));
@@ -177,6 +193,7 @@ impl LineLayout {
 /// meant to be long-lived, reused across every layout call (per `parley`'s
 /// own docs), not recreated per line.
 pub struct TextLayoutContext {
+    bidirectional: bool,
     pub(crate) font_context: FontContext,
     layout_context: LayoutContext<NoBrush>,
     pub(crate) fallback: crate::faces::DynamicFallback,
@@ -185,10 +202,19 @@ pub struct TextLayoutContext {
 impl TextLayoutContext {
     pub fn new() -> Self {
         Self {
+            bidirectional: false,
             font_context: FontContext::new(),
             layout_context: LayoutContext::new(),
             fallback: Default::default(),
         }
+    }
+
+    pub fn set_bidirectional(&mut self, enabled: bool) {
+        self.bidirectional = enabled;
+    }
+
+    pub fn bidirectional(&self) -> bool {
+        self.bidirectional
     }
 
     /// Registers a font directly from its bytes (no system lookup — see the
@@ -248,7 +274,13 @@ impl TextLayoutContext {
         layout.break_all_lines(max_width);
         self.fallback.scan(&layout, text);
         layout.align(Alignment::Start, AlignmentOptions::default());
-        LineLayout { layout }
+        let has_rtl = self.bidirectional
+            && (0..layout.len()).any(|i| {
+                layout
+                    .get(i)
+                    .is_some_and(|line| line.runs().any(|run| run.is_rtl()))
+            });
+        LineLayout { layout, has_rtl }
     }
 }
 

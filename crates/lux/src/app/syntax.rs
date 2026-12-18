@@ -146,10 +146,12 @@ impl App {
                 entry.language = None;
             }
             self.clear_syntax();
+            crate::settings::scope::start(self);
             return;
         }
         if self.buffer.is_huge_file_mode() {
             self.clear_syntax();
+            crate::settings::scope::start(self);
             return;
         }
         let language = self.documents.language().or_else(|| {
@@ -164,12 +166,14 @@ impl App {
         } else {
             self.clear_syntax();
         }
+        crate::settings::scope::start(self);
         self.refresh_foldable_ranges();
     }
 
     /// Sets the language mode explicitly (e.g. from the status bar or command palette).
     pub(crate) fn set_language_mode(&mut self, language: Option<lux_syntax::LanguageId>) {
         self.documents.set_language(language);
+        crate::settings::scope::start(self);
         if self.buffer.is_huge_file_mode() {
             self.clear_syntax();
             return;
@@ -225,14 +229,23 @@ impl App {
     /// Undoes one step and sends its edits to the highlighter and the
     /// language server. Returns whether there was a step to undo.
     pub(crate) fn undo_step(&mut self) -> bool {
+        crate::lsp::workspace::step(self, false).unwrap_or_else(|| self.undo_local_step())
+    }
+
+    pub(crate) fn undo_local_step(&mut self) -> bool {
         if self.buffer.is_huge_file_mode() {
             return false;
         }
+        let formatting = self.history.next_undo_is_formatting();
         let Some(selections) = self.history.undo(&mut self.buffer) else {
             return false;
         };
         self.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-        self.reset_goal_columns();
+        if formatting {
+            self.update_goal_columns();
+        } else {
+            self.reset_goal_columns();
+        }
         let edits = self.history.undone_edits();
         self.sync_syntax_incremental(&edits);
         true
@@ -240,14 +253,23 @@ impl App {
 
     /// Redoes one step; see [`Self::undo_step`].
     pub(crate) fn redo_step(&mut self) -> bool {
+        crate::lsp::workspace::step(self, true).unwrap_or_else(|| self.redo_local_step())
+    }
+
+    pub(crate) fn redo_local_step(&mut self) -> bool {
         if self.buffer.is_huge_file_mode() {
             return false;
         }
+        let formatting = self.history.next_redo_is_formatting();
         let Some(selections) = self.history.redo(&mut self.buffer) else {
             return false;
         };
         self.cursors = lux_core::multicursor::MultiCursor::from_cursors(selections);
-        self.reset_goal_columns();
+        if formatting {
+            self.update_goal_columns();
+        } else {
+            self.reset_goal_columns();
+        }
         let edits = self.history.redone_edits();
         self.sync_syntax_incremental(&edits);
         true

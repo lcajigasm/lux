@@ -106,6 +106,18 @@ pub(crate) fn build_accessibility_tree(app: &mut App) -> TreeUpdate {
     let focused_target = app.chrome.focus.current();
 
     let ctx = AccessibilityContext {
+        locale: app.chrome.locale,
+        palette_query: app.ui.command_palette.as_ref().map(|p| p.query.to_string()),
+        problem: app.ui.lsp.problems.visible.then(|| {
+            app.ui
+                .lsp
+                .all_diagnostics
+                .iter()
+                .flat_map(|(_, d)| d.iter())
+                .nth(app.ui.lsp.problems.selected_index)
+                .map(|d| d.message.clone())
+                .unwrap_or_default()
+        }),
         window_title: &window_title,
         tabs,
         status_telemetry,

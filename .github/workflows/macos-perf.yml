@@ -15,6 +15,10 @@ on:
       - "crates/lux/src/cli/**"
       - "crates/lux/src/main.rs"
       - "crates/lux/src/font.rs"
+      - "crates/lux/src/probe.rs"
+      - "crates/lux/src/probe/timing.rs"
+      - "scripts/perf-*.sh"
+      - "scripts/*perf_reference.py"
       - "scripts/h1-*.sh"
       - "scripts/h2-*.sh"
       - "scripts/h3-*.sh"
@@ -36,6 +40,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
+      - name: Validate performance evidence parser
+        run: python3 -B -m unittest discover -s scripts -p test_perf_reference.py
       - name: Toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@v2
@@ -44,7 +50,14 @@ jobs:
           chmod +x scripts/stage-lux-app.sh
           ./scripts/stage-lux-app.sh --release
           test -x target/release/lux
+      - name: Capture current release before historical comparisons
+        id: reference
+        env:
+          LUX_PREBUILT: "1"
+          LUX_PERF_RUNS: "3"
+        run: bash scripts/perf-reference.sh
       - name: H1-H6 and release timings
+        if: success() || failure() && steps.reference.outcome == 'failure'
         env:
           LUX_PREBUILT: "1"
         run: |
@@ -56,6 +69,7 @@ jobs:
         with:
           name: macos-perf
           path: |
+            target/perf-reference-*/**
             docs/evidence/h1/**
             docs/evidence/h1-overlap/**
             docs/evidence/h2/**

@@ -1,6 +1,6 @@
 # Edición
 
-Guía de edición de alto nivel para Lux **1.8.4**. Las capacidades siguientes
+Guía de edición de alto nivel para Lux **1.10.0**. Las capacidades siguientes
 están verificadas en **macOS** salvo indicación. [STATUS.md](../../STATUS.md)
 manda; no asumas paridad en Linux / Windows. Las cadenas de la UI aún no están
 localizadas (el catálogo i18n solo existe).
@@ -40,26 +40,42 @@ Hay vistas clonadas entre splits.
 
 ## Git
 
-Git en proceso (`gix`): marcas en el gutter, estado, diff lado a lado, stage /
-unstage / commit / amend, historial, blame, ramas, stash y resolución de
-conflictos de merge por contenido.
+Abre la paleta de comandos con **Cmd+Shift+P** en macOS.
 
-**Límite:** los conflictos de rename y delete/modify solo se detectan; no se
-resuelven con comandos del editor.
+- **Git: Compare Buffer with HEAD Side by Side** abre dos vistas alineadas.
+  La derecha incluye cambios sin guardar. Repite el comando para actualizar.
+- **Git: Blame Current Line** muestra el autor, el SHA corto y el asunto
+  junto al cursor. Si la línea ha cambiado, la identifica como pendiente.
+- Guarda el archivo antes de preparar un bloque. Retirarlo de la preparación
+  solo modifica el índice.
+- **Git: Amend Last Commit** sustituye el último commit con los cambios
+  preparados y el nuevo mensaje. Revisa y confirma de nuevo o pulsa Esc.
+
+Usa Git fuera de Lux para ejecutar hooks, trabajar con directorios de hooks
+personalizados y operar con remotos. Puedes deshacer la resolución de un
+bloque de texto. Si el índice mantiene rutas en conflicto, termina la
+resolución en Git, incluidos renombrados, eliminaciones y archivos binarios.
 
 ## LSP
 
 Cliente de language server con gestión de ciclo de vida y panel de Problems.
 Verificado con rust-analyzer, clangd y gopls.
 
-Límites honestos (ver STATUS):
+### Versión de desarrollo
 
-- La sync de documentos es texto completo (`~`); sync por rangos pendiente
-- El autocompletado es básico; el reemplazo de prefijo está incompleto
-- La navegación a menudo solo usa el primer resultado
-- Hover funciona en la app; firma e inlay hints están en gran parte headless
-- Code actions y rename entre archivos: solo en el crate headless (no en UI)
-- El formateo puede reemplazar el búfer fuera de la pila de undo
+- **F12** abre una definición. Filtra por ruta cuando haya varios resultados.
+  **Mayús+F12** muestra las referencias y **Opción+F12** vuelve al punto anterior.
+- El autocompletado filtra las sugerencias al escribir y usa palabras del archivo sin conexión.
+- Lux sincroniza solo los cambios si el servidor lo admite y, si no, envía el texto completo.
+- El formato se deshace en un paso. Escribir antes de recibir la respuesta la invalida.
+- Activa `experimental.workspaceEdits` para renombrar símbolos o revisar la
+  primera corrección de texto. Guarda los archivos y usa un solo panel.
+  Revisa con las flechas. Escape cancela e Intro modifica las pestañas sin
+  guardarlas. Mantén todas abiertas para deshacer la operación completa.
+- Usa **Snippets: Import File…** para importar fragmentos de VS Code o Sublime.
+  Las construcciones incompatibles cancelan la importación.
+- En el reemplazo de proyecto, revisa los cambios antes de pulsar Intro.
+  Escape cancela. Guarda los archivos afectados antes de sustituir texto.
 
 ## Terminal y build
 
@@ -69,11 +85,8 @@ enlaces de error de build y panel de tareas cancelable. Build con `Cmd+B` /
 
 ## Plugins
 
-Los plugins WASM usan un host wasmtime aislado. Todos los comandos `plugin.*`
-quedan tras `experimental.plugins` (desactivado por defecto). El `Linker` de
-Componentes aún está vacío para exportaciones ricas; los guests exportan de
-hecho solo `run() -> u32`. No dependas de plugins en flujos de producción
-todavía.
+Activa `experimental.plugins` para instalar ejemplos locales y probar el recuento
+de líneas con permiso explícito. Consulta la [guía de plugins](../../EXPERIMENTAL-PLUGINS.md).
 
 ## Relacionado
 

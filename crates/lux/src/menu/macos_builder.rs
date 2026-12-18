@@ -326,6 +326,37 @@ pub(crate) fn build_all_menus(mtm: MainThreadMarker, main_menu: &NSMenu) {
             ("Unfold All", "", MenuAction::UnfoldAll),
         ],
     );
+    add_submenu(
+        mtm,
+        &edit_menu,
+        "Text Operations",
+        &[
+            ("Upper Case", "", 0, MenuAction::UpperCase),
+            ("Lower Case", "", 0, MenuAction::LowerCase),
+            ("Toggle Case", "", 0, MenuAction::ToggleCase),
+            ("Sort Lines Ascending", "", 0, MenuAction::SortLines),
+            (
+                "Sort Lines Descending",
+                "",
+                0,
+                MenuAction::SortLinesDescending,
+            ),
+            (
+                "Toggle Block Comment",
+                "",
+                0,
+                MenuAction::ToggleBlockComment,
+            ),
+            ("Transpose", "", 0, MenuAction::Transpose),
+            ("Insert Line Before", "", 0, MenuAction::InsertLineBefore),
+            ("Insert Line After", "", 0, MenuAction::InsertLineAfter),
+            ("Indent Lines", "", 0, MenuAction::IndentLines),
+            ("Outdent Lines", "", 0, MenuAction::DedentLines),
+            ("Reindent Lines", "", 0, MenuAction::ReindentLines),
+            ("Trim Trailing Whitespace", "", 0, MenuAction::TrimTrailing),
+            ("Ensure Final Newline", "", 0, MenuAction::FinalNewline),
+        ],
+    );
     main_menu.addItem(&edit_menu_item);
     main_menu.setSubmenu_forItem(Some(&edit_menu), &edit_menu_item);
 

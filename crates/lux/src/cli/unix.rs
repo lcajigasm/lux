@@ -46,14 +46,16 @@ impl Hub {
     }
 
     pub(super) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+        // Install before checking the queue so a concurrent push cannot
+        // land between the check and registration without a wake.
+        if let Ok(mut slot) = self.waker.lock() {
+            *slot = Some(waker);
+        }
         let pending = self
             .queue
             .lock()
             .map(|queue| !queue.is_empty())
             .unwrap_or(false);
-        if let Ok(mut slot) = self.waker.lock() {
-            *slot = Some(waker);
-        }
         if pending {
             self.wake();
         }
@@ -244,23 +246,27 @@ fn socket_is_live(path: &Path) -> bool {
 }
 
 fn accept_loop(listener: UnixListener, hub: &'static Hub) {
-    while let Ok((mut stream, _)) = listener.accept() {
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-        let reply = match read_session(&mut stream) {
-            Ok(session) => {
-                let token = session.wait_token;
-                hub.push(session);
-                let _ = stream.write_all(b"ok\n");
-                if token != 0 {
-                    let _ = stream.set_read_timeout(None);
-                    let _ = stream.set_write_timeout(None);
-                    wait::hold(token, stream);
-                }
-                continue;
-            }
-            Err(_) => "err\n",
-        };
-        let _ = stream.write_all(reply.as_bytes());
+    while let Ok((stream, _)) = listener.accept() {
+        receive(stream, hub);
+    }
+}
+
+fn receive(mut stream: UnixStream, hub: &Hub) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let Ok(session) = read_session(&mut stream) else {
+        let _ = stream.write_all(b"err\n");
+        return;
+    };
+    let token = session.wait_token;
+    if token == 0 {
+        hub.push(session);
+        let _ = stream.write_all(b"ok\n");
+        return;
+    }
+    // A synchronous wake may close the document immediately. Install the
+    // waiter before publishing the session and serialize its two replies.
+    if wait::acknowledge_and_hold(token, stream) {
+        hub.push(session);
     }
 }
 
@@ -270,7 +276,11 @@ fn read_session(stream: &mut UnixStream) -> Result<Session, ()> {
 }
 
 pub(super) fn deliver(path: &Path, session: &Session) -> Result<(), String> {
-    let mut stream = UnixStream::connect(path).map_err(|error| error.to_string())?;
+    let stream = UnixStream::connect(path).map_err(|error| error.to_string())?;
+    send_session(stream, session)
+}
+
+fn send_session(mut stream: UnixStream, session: &Session) -> Result<(), String> {
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|error| error.to_string())?;
@@ -337,4 +347,47 @@ fn spawn_bundle_editor(socket: Option<&Path>, forward_args: bool) -> Result<(), 
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod connected_tests {
+    use super::*;
+
+    #[test]
+    fn immediate_close_cannot_outrun_wait_registration() {
+        let hub = Hub::new();
+        let token = 987654;
+        hub.set_waker(Arc::new(move || {
+            assert!(wait::is_holding(token));
+            wait::finish(token);
+        }));
+        let (client, server) = UnixStream::pair().unwrap();
+        let session = Session {
+            wait_token: token,
+            paths: vec!["note.txt".into()],
+            ..Default::default()
+        };
+        let request = session.clone();
+        let sender = std::thread::spawn(move || send_session(client, &request));
+        receive(server, &hub);
+        assert!(!wait::is_holding(token));
+        sender.join().unwrap().unwrap();
+        assert_eq!(hub.take(), vec![session]);
+    }
+
+    #[test]
+    fn connected_command_publishes_before_acknowledgement() {
+        let hub = Arc::new(Hub::new());
+        let target = hub.clone();
+        let (client, server) = UnixStream::pair().unwrap();
+        let reader = std::thread::spawn(move || receive(server, &target));
+        let session = Session {
+            palette: true,
+            paths: vec!["src/λ.rs".into()],
+            ..Default::default()
+        };
+        send_session(client, &session).unwrap();
+        assert_eq!(hub.take(), vec![session]);
+        reader.join().unwrap();
+    }
 }

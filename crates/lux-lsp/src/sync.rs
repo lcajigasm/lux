@@ -4,7 +4,7 @@
 //! incremental sync, with a correct full-document fallback otherwise.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use async_lsp::LanguageServer;
 use async_lsp::lsp_types::{
@@ -40,6 +40,10 @@ impl From<async_lsp::lsp_types::TextEdit> for TextEdit {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
+    #[error("workspace edit targets an obsolete version of {0}")]
+    StaleVersion(Url),
+    #[error("workspace edit contains invalid or overlapping ranges in {0}")]
+    InvalidRange(Url),
     #[error("language server is not connected")]
     NotConnected,
     #[error("document {0} is not open")]
@@ -48,9 +52,11 @@ pub enum SyncError {
     Notify(#[from] async_lsp::Error),
 }
 
-struct OpenDocument {
+pub(crate) type Documents = Arc<StdMutex<HashMap<Url, OpenDocument>>>;
+
+pub(crate) struct OpenDocument {
     language_id: String,
-    version: i32,
+    pub(crate) version: i32,
     text: Rope,
 }
 
@@ -61,17 +67,15 @@ struct OpenDocument {
 /// the old one's state).
 pub struct DocumentSync {
     session: Arc<ServerSession>,
-    documents: StdMutex<HashMap<Url, OpenDocument>>,
+    documents: Documents,
 }
 
 impl DocumentSync {
     pub fn new(session: Arc<ServerSession>) -> Arc<Self> {
-        let this = Arc::new(Self {
+        Arc::new(Self {
+            documents: Arc::clone(&session.documents),
             session,
-            documents: StdMutex::new(HashMap::new()),
-        });
-        crate::runtime::spawn(replay_on_reconnect(Arc::downgrade(&this)));
-        this
+        })
     }
 
     /// Send `didOpen` and start tracking `uri` for subsequent `didChange`.
@@ -82,6 +86,7 @@ impl DocumentSync {
         text: String,
     ) -> Result<(), SyncError> {
         let language_id = language_id.into();
+        let mut documents = self.documents.lock().expect("documents poisoned");
         let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
         socket.did_open(DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
@@ -91,7 +96,7 @@ impl DocumentSync {
                 text: text.clone(),
             },
         })?;
-        self.documents.lock().expect("documents poisoned").insert(
+        documents.insert(
             uri,
             OpenDocument {
                 language_id,
@@ -110,12 +115,11 @@ impl DocumentSync {
         if edits.is_empty() {
             return Ok(());
         }
+        sort_edits_for_application(&mut edits);
+        let mut documents = self.documents.lock().expect("documents poisoned");
         let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
         let sync_kind = self.negotiated_change_kind();
-        sort_edits_for_application(&mut edits);
-
         let params = {
-            let mut documents = self.documents.lock().expect("documents poisoned");
             let doc = documents
                 .get_mut(uri)
                 .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
@@ -142,18 +146,29 @@ impl DocumentSync {
     /// confirmed open. Used by `code_actions` to apply a `WorkspaceEdit`
     /// transactionally, including edits spanning several files.
     pub fn apply_all(&self, edits_by_uri: &BTreeMap<Url, Vec<TextEdit>>) -> Result<(), SyncError> {
-        if edits_by_uri.is_empty() {
+        self.apply_versioned(edits_by_uri, &BTreeMap::new())
+    }
+
+    pub(crate) fn apply_versioned(
+        &self,
+        edits_by_uri: &BTreeMap<Url, Vec<TextEdit>>,
+        versions: &BTreeMap<Url, Vec<i32>>,
+    ) -> Result<(), SyncError> {
+        if edits_by_uri.values().all(Vec::is_empty) {
             return Ok(());
         }
+        let mut documents = self.documents.lock().expect("documents poisoned");
         let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
         let sync_kind = self.negotiated_change_kind();
-        let mut documents = self.documents.lock().expect("documents poisoned");
 
         // Sorted once up front so both the local fold below and the
         // `content_changes` sent to the server use the exact same,
         // position-safe order (see `sort_edits_for_application`).
         let mut sorted_edits: BTreeMap<&Url, Vec<TextEdit>> = BTreeMap::new();
         for (uri, edits) in edits_by_uri {
+            if edits.is_empty() {
+                continue;
+            }
             let mut edits = edits.clone();
             sort_edits_for_application(&mut edits);
             sorted_edits.insert(uri, edits);
@@ -164,10 +179,19 @@ impl DocumentSync {
         // whole call before anything changes.
         let mut computed = Vec::with_capacity(sorted_edits.len());
         for (&uri, edits) in &sorted_edits {
-            let current = &documents
+            let doc = documents
                 .get(uri)
-                .ok_or_else(|| SyncError::NotOpen(uri.clone()))?
-                .text;
+                .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
+            if versions
+                .get(uri)
+                .is_some_and(|expected| expected.iter().any(|&v| v != doc.version))
+            {
+                return Err(SyncError::StaleVersion(uri.clone()));
+            }
+            let current = &doc.text;
+            if !validation::valid_ranges(current, edits) {
+                return Err(SyncError::InvalidRange(uri.clone()));
+            }
             let mut new_text = current.clone();
             for edit in edits {
                 apply_text_edit(&mut new_text, edit);
@@ -191,6 +215,15 @@ impl DocumentSync {
             let _ = socket.did_change(params);
         }
         Ok(())
+    }
+
+    /// Current server-side version of a synchronized open document.
+    pub fn version(&self, uri: &Url) -> Option<i32> {
+        self.documents
+            .lock()
+            .expect("documents poisoned")
+            .get(uri)
+            .map(|d| d.version)
     }
 
     /// The current known text of an open document, if any -- e.g. to
@@ -224,12 +257,14 @@ impl DocumentSync {
 
     /// Send `didClose` and stop tracking `uri`.
     pub fn close(&self, uri: &Url) -> Result<(), SyncError> {
-        let mut socket = self.session.socket().ok_or(SyncError::NotConnected)?;
-        self.documents
-            .lock()
-            .expect("documents poisoned")
+        // Closing during a restart must prevent a later replay.
+        let mut documents = self.documents.lock().expect("documents poisoned");
+        documents
             .remove(uri)
             .ok_or_else(|| SyncError::NotOpen(uri.clone()))?;
+        let Some(mut socket) = self.session.socket() else {
+            return Ok(());
+        };
         socket.did_close(DidCloseTextDocumentParams {
             text_document: TextDocumentIdentifier { uri: uri.clone() },
         })?;
@@ -254,49 +289,23 @@ impl DocumentSync {
     fn capabilities(&self) -> Option<ServerCapabilities> {
         self.session.watch().borrow().capabilities.clone()
     }
-
-    fn replay_open_documents(&self) {
-        let Some(mut socket) = self.session.socket() else {
-            return;
-        };
-        let mut documents = self.documents.lock().expect("documents poisoned");
-        for (uri, doc) in documents.iter_mut() {
-            doc.version = 0;
-            let _ = socket.did_open(DidOpenTextDocumentParams {
-                text_document: TextDocumentItem {
-                    uri: uri.clone(),
-                    language_id: doc.language_id.clone(),
-                    version: 0,
-                    text: doc.text.to_string(),
-                },
-            });
-        }
-    }
 }
 
-async fn replay_on_reconnect(sync: Weak<DocumentSync>) {
-    let mut socket_rx = match sync.upgrade() {
-        Some(strong) => strong.session.watch_socket(),
-        None => return,
-    };
-    // A freshly cloned receiver's "last seen" baseline is inherited from
-    // `ServerSession`'s own never-consulted `socket_rx`, which is stuck at
-    // the channel's construction-time value -- without this, the very
-    // first `changed()` below would spuriously fire for whatever the
-    // *current* value already is (e.g. the first successful connect,
-    // wrongly read as a "reconnect"). Marking it seen now makes `changed()`
-    // only fire on a genuine transition from here on.
-    socket_rx.borrow_and_update();
-    loop {
-        if socket_rx.changed().await.is_err() {
-            return;
-        }
-        let Some(strong) = sync.upgrade() else {
-            return;
-        };
-        if socket_rx.borrow().is_some() {
-            strong.replay_open_documents();
-        }
+/// Queue the latest document states before exposing the new connection.
+/// Keep versions monotonic across restarts to reject obsolete replies.
+pub(crate) fn replay_open_documents(
+    documents: &HashMap<Url, OpenDocument>,
+    socket: &mut async_lsp::ServerSocket,
+) {
+    for (uri, doc) in documents {
+        let _ = socket.did_open(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.clone(),
+                language_id: doc.language_id.clone(),
+                version: doc.version,
+                text: doc.text.to_string(),
+            },
+        });
     }
 }
 
@@ -338,7 +347,9 @@ fn save_wants_text_for(capabilities: Option<&ServerCapabilities>) -> bool {
 /// coordinates valid: at the moment it's applied, nothing at or before
 /// its own range has been touched yet.
 fn sort_edits_for_application(edits: &mut [TextEdit]) {
-    edits.sort_by_key(|edit| std::cmp::Reverse(edit.range.start));
+    // LSP inserts at the same offset must appear in array order.
+    edits.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    edits.reverse();
 }
 
 /// Build the `didChange` content-change list for `edits`: one range per
@@ -350,7 +361,7 @@ fn content_changes_for(
     edits: &[TextEdit],
     full_text_after: &Rope,
 ) -> Vec<TextDocumentContentChangeEvent> {
-    if sync_kind == TextDocumentSyncKind::FULL {
+    if sync_kind != TextDocumentSyncKind::INCREMENTAL {
         vec![replace::full_text_change(full_text_after.to_string())]
     } else {
         edits
@@ -501,6 +512,7 @@ mod tests {
 mod edit;
 mod replace;
 mod text;
+mod validation;
 
 /// End-to-end tests against a real `rust-analyzer` -- see `sync/real_server.rs`.
 #[cfg(test)]

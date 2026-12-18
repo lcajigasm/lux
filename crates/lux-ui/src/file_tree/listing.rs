@@ -48,16 +48,12 @@ pub struct RootRead {
 impl RootRead {
     pub fn read(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let kind = if path.is_dir() {
-            NodeKind::Directory
-        } else {
-            NodeKind::File
+        let (kind, listing) = match fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => (NodeKind::Directory, Listing::read(&path)),
+            Ok(_) => (NodeKind::File, Ok(Listing::default())),
+            Err(error) => (NodeKind::Directory, Err(error)),
         };
         let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let listing = match kind {
-            NodeKind::Directory => Listing::read(&path),
-            NodeKind::File => Ok(Listing::default()),
-        };
         Self {
             path,
             kind,

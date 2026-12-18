@@ -96,6 +96,13 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
         ),
         boolean(
             "Editor",
+            "editor.showWhitespace",
+            "Show Whitespace",
+            "Mark spaces with dots and tabs with horizontal strokes",
+            resolved["editor.showWhitespace"].as_bool().unwrap_or(false),
+        ),
+        boolean(
+            "Editor",
             "editor.wordWrap",
             "Word Wrap",
             "Wrap lines exceeding the viewport",
@@ -131,6 +138,15 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
             "Show Minimap",
             "Display the code overview rail on the right edge of the editor",
             minimap,
+        ),
+        boolean(
+            "Appearance",
+            "workbench.reduceMotion",
+            "Reduce Motion",
+            "Keep carets steady and skip overlay transitions",
+            resolved["workbench.reduceMotion"]
+                .as_bool()
+                .unwrap_or(false),
         ),
         action(
             "Appearance",
@@ -199,6 +215,14 @@ pub(crate) fn page_items(resolved: &Value) -> Vec<SettingItem> {
             "Copy compatible font, indentation, and save settings from Sublime Text",
             "Import",
             "preferences.import_sublime",
+            false,
+        ),
+        action(
+            "Files",
+            "Undo Last Settings Import",
+            "Restore the previous JSONC file if no later edits were made in this session",
+            "Undo Import",
+            "preferences.undo_import",
             false,
         ),
         boolean(

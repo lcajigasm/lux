@@ -19,6 +19,7 @@ scenarios=(
   build-f4-e2e.sh
   close-folder.sh
   close-root.sh
+  data-safety-e2e.sh
   compare-captures.sh
   conflict-shot.sh
   evidence-macos.sh

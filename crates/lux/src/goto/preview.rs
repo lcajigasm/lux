@@ -37,7 +37,7 @@ pub(crate) struct Transient {
 }
 
 /// State before a non-Goto transient preview started (sidebar single-click,
-/// Find Results, or LSP references), restored on Escape.
+/// or Find Results), restored on Escape.
 #[derive(Debug, Clone)]
 pub(crate) struct PreviewOrigin {
     pub(crate) active_tab: Option<TabId>,
@@ -146,8 +146,7 @@ pub(crate) fn promote_if_path(app: &mut App, path: &Path) -> bool {
 
 /// Opens `path` in the window's single transient preview tab (or switches to
 /// it if already open), recording the previous tab, carets, and scroll so
-/// Escape can restore them. Used by sidebar single-click, Find Results, and
-/// LSP references.
+/// Escape can restore them. Used by sidebar single-click, and Find Results.
 pub(crate) fn preview_file(app: &mut App, path: PathBuf, line: Option<u32>, col: Option<u32>) {
     settle(app);
     if app.documents.strip.preview.origin.is_none() {
@@ -250,6 +249,7 @@ pub(crate) fn cancel(app: &mut App) {
     crate::ui_io::cancel_latest(app);
     if let Some(goto) = app.ui.goto_anything.as_mut() {
         goto.preview = None;
+        goto.accept_on_load = false;
         if matches!(goto.notice, Some(TOO_LARGE_NOTICE | UNREADABLE_NOTICE)) {
             goto.notice = None;
         }
@@ -281,7 +281,7 @@ fn read(ticket: Ticket, path: PathBuf, line: Option<u32>, col: Option<u32>) -> L
 }
 
 /// Shows a finished read, unless the requester moved on or closed.
-pub(crate) fn apply(app: &mut App, loaded: Loaded) {
+pub(crate) fn apply(app: &mut App, loaded: Loaded, ctx: &dyn lux_platform::PlatformContext) {
     if let Some(goto) = app.ui.goto_anything.as_mut()
         && goto.preview == Some(loaded.ticket)
     {
@@ -290,10 +290,24 @@ pub(crate) fn apply(app: &mut App, loaded: Loaded) {
             Ok(buffer) => {
                 show(app, loaded.path, buffer);
                 if let Some(line) = loaded.line {
-                    super::jump_to_line_and_col(app, line, loaded.col);
+                    super::jump_to_preview(app, line, loaded.col);
+                }
+                if app
+                    .ui
+                    .goto_anything
+                    .as_ref()
+                    .is_some_and(|g| g.accept_on_load)
+                {
+                    crate::lsp::navigation::accept(app, ctx);
                 }
             }
-            Err(Refusal::TooLarge) => goto.notice = Some(TOO_LARGE_NOTICE),
+            Err(Refusal::TooLarge) => {
+                goto.notice = Some(if matches!(goto.mode, super::GotoMode::Locations(_)) {
+                    UNREADABLE_NOTICE
+                } else {
+                    TOO_LARGE_NOTICE
+                });
+            }
             Err(Refusal::Unreadable) => goto.notice = Some(UNREADABLE_NOTICE),
         }
         app.scheduler.invalidate_all();

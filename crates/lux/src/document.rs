@@ -101,6 +101,7 @@ impl DocumentEntry {
 }
 
 pub(crate) struct Documents {
+    pub(crate) jumps: crate::goto::history::History,
     pub(crate) entries: Vec<DocumentEntry>,
     pub(crate) active_tab: Option<TabId>,
     pub(crate) closed_entries: Vec<DocumentEntry>,
@@ -135,6 +136,7 @@ impl Default for Documents {
         let buffer = Buffer::from_bytes(b"").expect("empty document decodes");
         let initial_entry = DocumentEntry::new(tab_id, None, buffer);
         Self {
+            jumps: Default::default(),
             entries: vec![initial_entry],
             active_tab: Some(tab_id),
             closed_entries: Vec::new(),

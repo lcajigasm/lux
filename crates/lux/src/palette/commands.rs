@@ -14,6 +14,12 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         return;
     }
     match command_id {
+        "workspaceEdit.rename" => {
+            app.open_palette_prompt(crate::palette::PalettePrompt::Rename, "")
+        }
+        "workspaceEdit.quickFix" => {
+            crate::lsp::workspace::request(app, ctx, None);
+        }
         "file.new" => app.request_document(ctx, crate::document::Request::New),
         "file.new_window" => crate::menu::file::open_new_window(app),
         "file.open" => app.request_document(ctx, crate::document::Request::Open(None)),
@@ -108,13 +114,39 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         "markdown.toggle_preview" => {
             crate::markdown_preview::toggle(app);
         }
-        "edit.toggle_comment" => {
-            if let Some(token) = app.line_comment_token() {
-                app.apply_edit_operation(app.cursors.clone(), |buffer, selection| {
-                    lux_core::edit_ops::toggle_line_comment(buffer, selection, token)
-                });
-            }
+        "edit.toggle_comment" => crate::input::comment::toggle_line_or_block(app),
+        "edit.toggle_block_comment" => crate::input::comment::toggle_block(app),
+        "edit.upper_case" | "edit.lower_case" | "edit.toggle_case" => {
+            use lux_core::edit_ops::{CaseChange, change_case};
+            let case = match command_id {
+                "edit.upper_case" => CaseChange::Upper,
+                "edit.lower_case" => CaseChange::Lower,
+                _ => CaseChange::Toggle,
+            };
+            app.apply_edit_operation(app.cursors.clone(), |buffer, selection| {
+                change_case(buffer, selection, case)
+            });
         }
+        "edit.sort_lines" | "edit.sort_lines_descending" => {
+            let ascending = command_id == "edit.sort_lines";
+            let selections = if app.cursors.cursors().iter().all(|s| s.is_empty()) {
+                lux_core::multicursor::MultiCursor::new(lux_core::selection::Selection::new(
+                    lux_core::position::Position::document_start(),
+                    lux_core::position::Position::document_end(&app.buffer),
+                ))
+            } else {
+                app.cursors.clone()
+            };
+            app.apply_edit_operation(selections, |buffer, selection| {
+                lux_core::edit_ops::sort_lines(buffer, selection, ascending)
+            });
+        }
+        "goto.back" => crate::goto::history::travel(app, false),
+        "goto.forward" => crate::goto::history::travel(app, true),
+        "goto.set_mark" => crate::goto::history::set_mark(app),
+        "goto.mark" => crate::goto::history::visit_mark(app, false),
+        "goto.select_to_mark" => crate::goto::history::select_to_mark(app),
+        "goto.swap_mark" => crate::goto::history::visit_mark(app, true),
         "find" => crate::search::open_find(app, false),
         "find.use_selection" => crate::search::use_selection_for_find(app),
         "find.replace" => crate::search::open_find(app, true),
@@ -130,6 +162,8 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         "selection.add_cursor_above" => app.add_cursor_above(),
         "selection.add_cursor_below" => app.add_cursor_below(),
         "selection.expand_to_line" => app.expand_to_line(),
+        "selection.shrink_scope" => app.shrink_to_scope(),
+        "goto.breadcrumbs" => app.show_breadcrumbs(),
         "selection.expand_to_scope" => app.expand_to_scope(),
         "selection.expand_to_tag" => app.expand_to_tag(),
         "selection.jump_to_matching_bracket" => app.jump_to_matching_bracket(),
@@ -313,10 +347,15 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
                 lux_git::merge_conflicts::Resolution::Both,
             );
         }
+        "git.amend" => crate::git::open_amend_prompt(app),
+        "git.blame_line" => crate::git::request_review(app, true),
+        "git.diff_side_by_side" => crate::git::request_review(app, false),
         "git.commit_staged" => crate::git::open_commit_prompt(app),
         "git.status" => crate::git::request_status(app),
         "git.blame" => crate::git::request_blame(app),
         "git.history" => crate::git::request_history(app),
+        "lsp.restart" => crate::lsp::management::restart(app, ctx),
+        "lsp.logs" => crate::lsp::management::logs(app),
         "lsp.goto_definition" => {
             crate::lsp::goto_definition(app, ctx);
         }
@@ -338,7 +377,9 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             if app.ui.term.visible {
                 app.ui.term.focused = true;
                 let root = app.workspace_root();
-                let _ = app.ui.term.ensure_session(root.as_deref());
+                if let Err(error) = app.ui.term.ensure_session(root.as_deref()) {
+                    app.ui.announcement = Some(format!("Cannot open terminal: {error}"));
+                }
             } else {
                 app.ui.term.focused = false;
             }
@@ -349,7 +390,9 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             app.ui.term.visible = true;
             app.ui.term.focused = true;
             let root = app.workspace_root();
-            let _ = app.ui.term.spawn_session(None, None, root.as_deref());
+            if let Err(error) = app.ui.term.spawn_session(None, None, root.as_deref()) {
+                app.ui.announcement = Some(format!("Cannot open terminal: {error}"));
+            }
             app.update_viewport_dimensions();
             app.scheduler.invalidate_all();
         }
@@ -358,43 +401,27 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
             app.scheduler.invalidate_all();
         }
         "terminal.cancel_task" => {
-            app.ui.term.cancel_active_task();
+            if app.ui.build.task_id.is_some() && app.ui.term.active_task == app.ui.build.task_id {
+                app.cancel_build();
+            } else {
+                app.ui.term.cancel_active_task();
+            }
             app.scheduler.invalidate_all();
         }
         "terminal.clear" => {
             if let Some(pty) = app.ui.term.active_pty_mut() {
-                let _ = pty.write(b"\x0c");
+                let _ = pty.enqueue_input(vec![0x0c]);
             }
             app.scheduler.invalidate_all();
         }
-        "plugin.install_samples" => {
-            let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap()
-                .join("lux-plugin")
-                .join("examples");
-            for sample in ["echo", "theme-lux-dark-plus", "identity-fmt"] {
-                let _ = app.ui.plugin.install(&manifest_dir.join(sample));
-            }
-            app.scheduler.invalidate_all();
-        }
-        "plugin.run_echo" => {
-            let ws = app.workspace_root();
-            let _ = app.ui.plugin.request_run(
-                "echo",
-                "echo",
-                &[lux_plugin::Capability::FileRead],
-                ws.as_deref(),
-            );
-            app.scheduler.invalidate_all();
-        }
-        "plugin.run_fmt" => {
-            let ws = app.workspace_root();
-            let _ = app
-                .ui
-                .plugin
-                .request_run("identity-fmt", "identity", &[], ws.as_deref());
-            app.scheduler.invalidate_all();
+        "plugin.install_samples"
+        | "plugin.run_echo"
+        | "plugin.run_fmt"
+        | "plugin.line_count"
+        | "plugin.disable_count"
+        | "plugin.enable_count"
+        | "plugin.remove_count" => {
+            crate::plugin::jobs::schedule(app, Some(ctx), command_id);
         }
         "plugin.apply_theme" => {
             // The old command painted only the editor colors and left the
@@ -451,6 +478,9 @@ pub(crate) fn execute_command(app: &mut App, ctx: &dyn PlatformContext, command_
         "project.close_project" => {
             app.close_project();
         }
+        "keys.inspect" => app.open_palette_prompt(crate::palette::PalettePrompt::InspectKeys, ""),
+        "keys.reset" => app.open_palette_prompt(crate::palette::PalettePrompt::ResetKeys, ""),
+        "snippet.import" => crate::snippets::import::pick(app, ctx),
         "snippet.insert" => {
             crate::snippets::dispatch::open_snippet_picker(app);
         }

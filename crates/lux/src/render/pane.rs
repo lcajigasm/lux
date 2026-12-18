@@ -15,6 +15,7 @@ use crate::search::SearchBarState;
 
 /// What the single editor pane paints from.
 pub(super) struct SinglePane<'a> {
+    pub annotations: &'a crate::lsp::annotations::State,
     pub frame: &'a EditorViewFrame,
     pub buffer: &'a Buffer,
     pub syntax: Option<&'a SyntaxState>,
@@ -120,6 +121,7 @@ impl SinglePane<'_> {
             frame,
             buffer,
             self.syntax,
+            self.annotations,
             self.find_decor,
             &editor_viewport,
             editor_top,
@@ -132,6 +134,19 @@ impl SinglePane<'_> {
             font,
             font_size,
             quad_instances,
+            glyph_instances,
+        );
+        super::hints::paint(
+            self.annotations,
+            frame,
+            &editor_viewport,
+            text::text_bounds(&editor_viewport, editor_top, sidebar_width, text_left),
+            theme,
+            font,
+            font_size,
+            line_height,
+            editor_view,
+            atlas_state,
             glyph_instances,
         );
         if let Some(search_state) = self.search {

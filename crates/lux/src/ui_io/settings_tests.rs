@@ -266,3 +266,31 @@ fn a_failed_settings_write_is_reported() {
     let message = app.documents.message.clone().unwrap();
     assert!(message.contains("cannot write"), "{message}");
 }
+
+#[test]
+fn settings_search_can_undo_an_import_and_does_not_activate_hidden_rows() {
+    use crate::settings::importers::{Source, import_from};
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::new(Dialogs::default());
+    let (mut app, path) = with_settings(&dir, &ctx);
+    let source = dir.path().join("vscode.json");
+    std::fs::write(&source, r#"{"editor.fontSize": 17}"#).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    import_from(&mut app, Some(&ctx), Source::VsCode, source);
+    ctx.settle(&mut app, 1);
+    app.ui.settings.open_settings_ui();
+    let panel = app.ui.settings.panel.as_mut().unwrap();
+    panel.query = "Undo Last Settings".into();
+    let hits = panel.visible_indices();
+    assert_eq!(hits.len(), 1);
+    panel.selected_index = hits[0];
+    panel.query = "no setting matches this".into();
+    crate::settings::handle_key(&mut app, &ctx, &key(NamedKey::Enter));
+    assert_eq!(app.ui.dialogs.jobs.in_flight(), 0);
+    assert_eq!(resolved(&app, "editor.fontSize").as_f64(), Some(17.0));
+    app.ui.settings.panel.as_mut().unwrap().query = "undo last settings".into();
+    crate::settings::handle_key(&mut app, &ctx, &key(NamedKey::Enter));
+    ctx.settle(&mut app, 1);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(resolved(&app, "editor.fontSize").as_f64(), Some(13.0));
+}

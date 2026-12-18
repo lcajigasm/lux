@@ -558,3 +558,21 @@ fn opening_the_bar_keeps_the_last_line_visible() {
     assert_eq!(app.viewport.height, editor_height);
     assert!(last_line_visible(&app));
 }
+
+#[test]
+fn replace_actions_leave_a_large_file_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.txt");
+    std::fs::write(&path, "foo bar foo").unwrap();
+    let mut app = test_app("");
+    app.buffer =
+        Buffer::open_with_policy(path, lux_core::huge_file::HugeFilePolicy::new(1)).unwrap();
+    crate::search::open_find(&mut app, true);
+    type_search_str(&mut app, "foo");
+    press_search_key(&mut app, NamedKey::Tab);
+    type_search_str(&mut app, "qux");
+    let bar = app.ui.search_bar.as_mut().unwrap();
+    assert!(bar.replace_current(&mut app.buffer).is_none());
+    assert!(bar.replace_all(&mut app.buffer).is_none());
+    assert_eq!(app.buffer.text(), "foo bar foo");
+}
