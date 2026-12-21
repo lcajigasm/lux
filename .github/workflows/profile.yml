@@ -1,0 +1,70 @@
+name: Release screenshot
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ["Release macOS"]
+    types: [completed]
+  workflow_dispatch:
+  # Releases created by GITHUB_TOKEN do not emit a second workflow event.
+  schedule:
+    - cron: '43 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: profile-${{ github.event.release.tag_name || 'latest' }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release view ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --json tagName,assets > release.json
+          if ! jq -e 'any(.assets[]; .name == "profile.png")' release.json; then
+            jq -r '"tag=" + .tagName' release.json >> "$GITHUB_OUTPUT"
+          fi
+  capture:
+    needs: resolve
+    if: needs.resolve.outputs.tag != ''
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          path: app
+          persist-credentials: false
+      - name: Render the released application
+        working-directory: app
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/screenshots.sh profile-output
+          cp profile-output/editor.png ../profile.png
+      - run: test -s profile.png && file profile.png | grep 'PNG image data'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: screenshot
+          path: profile.png
+          if-no-files-found: error
+  publish:
+    needs: [resolve, capture]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: screenshot
+      - name: Attach the new screenshot without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: gh release upload "$TAG" profile.png --repo "$GITHUB_REPOSITORY"
