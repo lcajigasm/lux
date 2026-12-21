@@ -1,433 +1,95 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lux — Editor de código nativo para macOS</title>
-  <meta name="description" content="Explora un proyecto, edita varias líneas a la vez y salta de un error de compilación al código. Lux es un editor nativo para macOS escrito en Rust.">
-  <meta name="keywords" content="editor de texto, editor de código, rust, sublime text, wgpu, tree-sitter, nativo, macos, herramientas de desarrollo, multi-cursor, alto rendimiento">
-
-  <!-- Open Graph / Social Media -->
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://lcajigasm.github.io/lux/es/">
-  <meta property="og:title" content="Lux — Editor de código nativo para macOS">
-  <meta property="og:description" content="Explora un proyecto, edita varias líneas a la vez y salta de un error de compilación al código. Lux es un editor nativo para macOS escrito en Rust.">
-  <meta property="og:image" content="https://lcajigasm.github.io/lux/assets/screenshots/editor.png">
-  <meta property="og:locale" content="es">
-  <meta name="twitter:card" content="summary_large_image">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="../assets/favicon.png">
-  <link rel="apple-touch-icon" href="../assets/icon.png">
-
-  <!-- Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <link rel="alternate" hreflang="en" href="https://lcajigasm.github.io/lux/">
-  <link rel="alternate" hreflang="es" href="https://lcajigasm.github.io/lux/es/">
-  <link rel="alternate" hreflang="x-default" href="https://lcajigasm.github.io/lux/">
-
-  <link rel="stylesheet" href="../style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lux — Editor de código nativo para macOS</title>
+<meta name="description" content="Salta entre símbolos, edita varias líneas y ejecuta comandos en la misma ventana. Escrito en Rust para macOS.">
+<meta property="og:title" content="Lux — Editor de código nativo para macOS">
+<meta property="og:description" content="Salta entre símbolos, edita varias líneas y ejecuta comandos en la misma ventana. Escrito en Rust para macOS.">
+<meta property="og:image" content="https://lcajigasm.github.io/lux/assets/screenshots/editor.png">
+<link rel="canonical" href="https://lcajigasm.github.io/lux/es/">
+<link rel="alternate" hreflang="en" href="https://lcajigasm.github.io/lux/">
+<link rel="alternate" hreflang="es" href="https://lcajigasm.github.io/lux/es/">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../style.css">
+<script defer src="../script.js"></script>
 </head>
 <body>
-  <!-- Ambient background glow -->
-  <div class="glow-sphere glow-1"></div>
-  <div class="glow-sphere glow-2"></div>
-
-  <!-- Navigation -->
-  <header class="navbar">
-    <div class="nav-container">
-      <a href="#" class="brand">
-        <img src="../assets/icon.png" alt="Logo de Lux" class="brand-logo">
-        <span class="brand-name">Lux</span>
-        <span class="brand-tag">v1.10.0</span>
-      </a>
-
-      <nav class="nav-menu">
-        <a href="#whats-new" class="nav-link">Novedades</a>
-        <a href="#features" class="nav-link">Funciones</a>
-        <a href="#multi-pane" class="nav-link">Multi-panel</a>
-        <a href="#benchmarks" class="nav-link">Rendimiento</a>
-        <a href="#shortcuts" class="nav-link">Atajos</a>
-        <a href="#download" class="nav-link">Descargar</a>
-      </nav>
-
-      <div class="nav-actions">
-        <nav class="lang-switcher" aria-label="Idioma">
-          <a href="../index.html" class="lang-link" hreflang="en" lang="en">EN</a>
-          <span class="lang-sep" aria-hidden="true">|</span>
-          <span class="lang-link is-active" aria-current="page">ES</span>
-        </nav>
-        <a href="https://github.com/lcajigasm/lux" target="_blank" rel="noopener" class="btn btn-outline nav-github">
-          <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-          <span>GitHub</span>
-        </a>
-        <a href="#download" class="btn btn-primary nav-cta">Descargar</a>
-      </div>
-    </div>
-  </header>
-
-  <!-- Hero Section -->
-  <section class="hero-section">
-    <div class="container hero-container">
-      <div class="release-pill-wrapper">
-        <a href="https://github.com/lcajigasm/lux/releases/tag/v1.10.0" target="_blank" rel="noopener" class="release-pill">
-          <span class="pill-badge">v1.10.0</span>
-          <span class="pill-text">Autocompletado LSP nativo, sintaxis incremental acotada, vista previa y búsqueda completa</span>
-          <span class="pill-arrow">→</span>
-        </a>
-      </div>
-
-      <h1 class="hero-title">Encuentra el archivo.<br><span class="gradient-text">Sigue en el código.</span></h1>
-
-      <p class="hero-subtitle">Explora un proyecto, edita varias líneas a la vez y salta de un error de compilación al código. Lux es un editor nativo para macOS escrito en Rust.</p>
-
-      <div class="hero-cta-group">
-        <a href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-macos-universal.dmg" class="btn btn-hero-primary">
-          <svg class="icon-apple" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" shape-rendering="geometricPrecision">
-            <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>
-          </svg>
-          <div class="btn-text-block">
-            <span class="btn-main-label">Descargar para macOS</span>
-            <span class="btn-sub-label">v1.10.0 Universal · Firmado y notarizado</span>
-          </div>
-        </a>
-
-        <a href="https://github.com/lcajigasm/lux/releases/tag/v1.10.0" target="_blank" rel="noopener" class="btn btn-hero-secondary">
-          <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
-          </svg>
-          <span>Notas de la versión y paquetes Linux</span>
-        </a>
-      </div>
-
-      <!-- Quick Metrics Strip -->
-      <div class="metrics-strip">
-        <div class="metric-item"><span class="metric-val">⌘P</span><span class="metric-label">Buscar archivo</span></div>
-        <div class="metric-divider"></div>
-        <div class="metric-item"><span class="metric-val">⌘D</span><span class="metric-label">Añadir coincidencia</span></div>
-        <div class="metric-divider"></div>
-        <div class="metric-item"><span class="metric-val">⌘B</span><span class="metric-label">Compilar</span></div>
-        <div class="metric-divider"></div>
-        <div class="metric-item"><span class="metric-val">F4</span><span class="metric-label">Siguiente error</span></div>
-      </div>
-
-      <div class="shot-row">
-        <figure class="editor-shot shot-wide">
-          <img src="../assets/screenshots/editor.png" alt="Espacio de trabajo Lux Dark editando código Rust con barra lateral plana de macOS, pestañas cápsula y minimapa">
-          <figcaption>Lux Dark emblemático (#14161D pizarra obsidiana + acento ámbar-dorado cálido) con barra lateral plana de macOS y pestañas cápsula. Captura GPU Retina @2x real de Lux.</figcaption>
-        </figure>
-        <figure class="editor-shot">
-          <img src="../assets/screenshots/editor-light.png" alt="Espacio de trabajo Lux Light con lienzo de papel alabastro y pestaña activa elevada luminosa">
-          <figcaption>Lux Light (#F7F6F2 papel alabastro) con elevación de macOS consciente de la polaridad y píldora de pestaña activa en papel luminoso.</figcaption>
-        </figure>
-        <figure class="editor-shot">
-          <img src="../assets/screenshots/theme-picker.png" alt="Selector Spotlight de temas de Lux mostrando 20 temas rediseñados y muestras de 4 chips">
-          <figcaption>Selector Spotlight de temas con vista previa en vivo y muestras de color de 4 chips en los 20 temas calibrados perceptualmente.</figcaption>
-        </figure>
-        <figure class="editor-shot">
-          <img src="../assets/screenshots/palette.png" alt="Paleta de comandos Spotlight de Lux con Codicons y pastillas de atajos de teclado">
-          <figcaption>Paleta de comandos con coincidencia difusa, Codicons vectoriales y pastillas de atajos de teclado.</figcaption>
-        </figure>
-        <figure class="editor-shot">
-          <img src="../assets/screenshots/settings-light.png" alt="Página de ajustes Lux Light con tarjeta blanca agrupada, vista previa de tipografía, interruptores y steppers">
-          <figcaption>Página de ajustes nativa de macOS agrupada en Lux Light con vista previa en vivo de familia tipográfica y ligaduras.</figcaption>
-        </figure>
-        <figure class="editor-shot shot-wide">
-          <img src="../assets/screenshots/settings.png" alt="Página de ajustes Lux Dark con desplegable de tipografía, steppers e interruptores">
-          <figcaption>Página de ajustes en Lux Dark — elige entre 8 tipografías OFL de desarrollo incluidas, 20 temas, presets de keymap y configuración JSONC con recarga en caliente.</figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <section id="whats-new" class="section section-darker">
-    <div class="container">
-      <div class="section-header text-center">
-        <span class="section-tag">Lux 1.10.0</span>
-        <h2 class="section-title">Pruébalo en tu proyecto</h2>
-      </div>
-      <ul class="feature-list">
-        <li><div class="list-bullet">1</div><div>Escribe para filtrar las sugerencias del servidor de lenguaje. Sin servidor, Lux propone palabras del archivo actual.</div></li>
-        <li><div class="list-bullet">2</div><div>Haz clic en un archivo para previsualizarlo. Pulsa Esc para volver o edítalo para conservar la pestaña.</div></li>
-        <li><div class="list-bullet">3</div><div>Busca en varios archivos y revisa el contexto de cada coincidencia antes de reemplazar texto.</div></li>
-      </ul>
-    </div>
-  </section>
-
-  <!-- Key Architecture Features Section -->
-  <section id="features" class="section">
-    <div class="container">
-      <div class="section-header text-center">
-        <h2 class="section-title">Dentro del editor</h2>
-      </div>
-      <div class="features-grid">
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🎨</span>
-          </div>
-          <h3 class="feature-title">20 temas calibrados perceptualmente</h3>
-          <p class="feature-desc">
-            Emblemáticos <strong>Lux Dark</strong> y <strong>Lux Light</strong> más 18 esquemas curados bajo presupuestos estrictos OKLCH/APCA/WCAG, con elevación macOS consciente de la polaridad y cambio automático claro/oscuro con <code>"system"</code>.
-          </p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🔤</span>
-          </div>
-          <h3 class="feature-title">8 tipografías de desarrollo incluidas</h3>
-          <p class="feature-desc">
-            Incluye <code>JetBrains Mono</code>, <code>Fira Code</code>, <code>Geist Mono</code>, <code>Monaspace Neon</code>, <code>IBM Plex Mono</code>, <code>Source Code Pro</code>, <code>Cascadia Code</code> e <code>Intel One Mono</code> con vista previa de ligaduras en vivo.
-          </p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">⚙</span>
-          </div>
-          <h3 class="feature-title">Chrome y ajustes nativos de macOS</h3>
-          <p class="feature-desc">
-            Árbol de archivos flotante y redondeado, pestañas cápsula, selectores Spotlight, Codicons vectoriales y tarjetas de Ajustes agrupadas con configuración JSONC de recarga en caliente.
-          </p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">⚡</span>
-          </div>
-          <h3 class="feature-title">Memoria muscular de Sublime Text</h3>
-          <p class="feature-desc">
-            Fidelidad completa con keymaps clásicos: selección multi-cursor <code>Cmd+D</code>,
-            omitir ocurrencia <code>Cmd+K, Cmd+D</code>, edición en columna/rectangular (<code>Option+Drag</code>)
-            y portapapeles multi-caret en paralelo.
-          </p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🚀</span>
-          </div>
-          <h3 class="feature-title">Renderizado por GPU</h3>
-          <p class="feature-desc">Lux usa wgpu para dibujar el texto y la interfaz.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🌲</span>
-          </div>
-          <h3 class="feature-title">Herramientas de lenguaje</h3>
-          <p class="feature-desc">Tree-sitter resalta la sintaxis. Un servidor de lenguaje añade diagnósticos, información al pasar el cursor y autocompletado. Filtra definiciones y referencias por ruta antes de saltar.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🛠️</span>
-          </div>
-          <h3 class="feature-title">Git y terminal</h3>
-          <p class="feature-desc">Revisa diferencias, prepara cambios y crea un commit. Abre una sesión de terminal con nombre.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon-wrapper">
-            <span class="feature-icon">🛡️</span>
-          </div>
-          <h3 class="feature-title">Privacidad</h3>
-          <p class="feature-desc">Lux no recopila telemetría. Los plugins son experimentales y están desactivados por defecto.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Multi-Pane Highlight Section -->
-  <section id="multi-pane" class="section section-darker">
-    <div class="container">
-      <div class="dual-grid">
-        <div class="dual-content">
-          <span class="section-tag">Espacios de trabajo divididos</span>
-          <h2 class="section-title">El verdadero editor multi-panel dividido.</h2>
-          <p class="section-desc">
-            Viewports, tiras de pestañas y minimapas independientes lado a lado en Lux Dark — capturado en vivo desde Lux:
-          </p>
-          <ul class="feature-list">
-            <li>
-              <div class="list-bullet">✓</div>
-              <div>
-                <strong>Viewports y cursores independientes:</strong>
-                Cada panel conserva sus propios offsets de scroll, multicursores, árboles de plegado de código y caché de sintaxis.
-              </div>
-            </li>
-            <li>
-              <div class="list-bullet">✓</div>
-              <div>
-                <strong>Vistas clonadas del mismo archivo:</strong>
-                Abre el mismo buffer de origen en dos paneles lado a lado con sincronización de edición en tiempo real e instantánea y scroll desacoplado.
-              </div>
-            </li>
-            <li>
-              <div class="list-bullet">✓</div>
-              <div>
-                <strong>Divisores arrastrables fluidos:</strong>
-                Arrastra el separador para ajustar los paneles. Haz doble clic para igualar su anchura.
-              </div>
-            </li>
-            <li>
-              <div class="list-bullet">✓</div>
-              <div>
-                <strong>Navegación fluida:</strong>
-                Cambia el foco con <code>Ctrl+1..4</code>, mueve documentos entre grupos con <code>Ctrl+Shift+1..4</code> o divide el layout con <code>Cmd+Option+1..5</code>.
-              </div>
-            </li>
-          </ul>
-        </div>
-
-        <figure class="editor-shot">
-          <img src="../assets/screenshots/split.png" alt="Layout dividido en dos columnas de Lux mostrando theme.rs y tab_bar.rs lado a lado en Lux Dark">
-          <figcaption>Layout dividido en dos columnas con tiras de pestañas cápsula independientes, minimapas y barra lateral plana en Lux Dark.</figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <!-- Performance Benchmarks Section -->
-  <section id="benchmarks" class="section">
-    <div class="container">
-      <div class="section-header text-center">
-        <span class="section-tag">macOS</span>
-        <h2 class="section-title">Objetivos de rendimiento</h2>
-        <p class="section-desc">Buscamos mostrar el primer fotograma interactivo en menos de 150 ms y actualizar el píxel tras una pulsación en menos de 8 ms en el percentil 99. Los resultados dependen del equipo, la pantalla y el archivo.</p>
-        <a class="btn btn-outline" href="https://github.com/lcajigasm/lux/blob/main/docs/PERFORMANCE.md">Ver mediciones</a>
-        <a class="btn btn-outline" href="https://github.com/lcajigasm/lux/blob/main/docs/STATUS.md">Consultar compatibilidad</a>
-      </div>
-    </div>
-  </section>
-
-  <!-- Shortcuts Reference Section -->
-  <section id="shortcuts" class="section section-darker">
-    <div class="container">
-      <div class="section-header text-center">
-        <span class="section-tag">Ergonomía</span>
-        <h2 class="section-title">Atajos de teclado esenciales</h2>
-        <p class="section-desc">
-          Tus dedos ya saben usar Lux.
-        </p>
-      </div>
-
-      <div class="shortcuts-tabs">
-        <button class="shortcut-tab active" data-os="mac">Keymap de macOS</button>
-        <button class="shortcut-tab" data-os="win">Keymap de Windows / Linux</button>
-      </div>
-
-      <div class="shortcuts-grid" id="shortcuts-grid">
-        <!-- Rendered dynamically by script.js -->
-      </div>
-    </div>
-  </section>
-
-  <!-- Download Section -->
-  <section id="download" class="section">
-    <div class="container">
-      <div class="download-card">
-        <div class="download-content">
-          <span class="section-tag">Empieza hoy</span>
-          <h2 class="download-title">Descarga Lux v1.10.0</h2>
-          <p class="download-desc">
-            Construido con prioridad en macOS. El
-            <a href="https://github.com/lcajigasm/lux/releases/tag/v1.10.0">v1.10.0</a>
-            GitHub Release incluye la imagen de disco universal firmada con Developer ID y notarizada por Apple
-            <code>lux-macos-universal.dmg</code> (Apple Silicon e Intel), más
-            <code>lux-linux-x86_64</code>, <code>lux-linux-amd64.deb</code> y <code>SHA256SUMS</code>.
-          </p>
-
-          <div class="download-buttons">
-            <a href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-macos-universal.dmg" class="btn btn-hero-primary btn-large">
-              <svg class="icon-apple" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" shape-rendering="geometricPrecision">
-                <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>
-              </svg>
-              <div class="btn-text-block">
-                <span class="btn-main-label">Descargar v1.10.0 para macOS</span>
-                <span class="btn-sub-label">.dmg Universal · Firmado y notarizado</span>
-              </div>
-            </a>
-
-            <a href="https://github.com/lcajigasm/lux/releases/tag/v1.10.0" target="_blank" rel="noopener" class="btn btn-outline btn-large">
-              <svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
-              </svg>
-              <div class="btn-text-block">
-                <span class="btn-main-label">GitHub Release v1.10.0</span>
-                <span class="btn-sub-label">.deb Linux, binario y SHA256SUMS</span>
-              </div>
-            </a>
-          </div>
-
-          <!-- Homebrew Cask Block -->
-          <div class="source-build-box">
-            <div class="source-build-header">
-              <span>Instalar con Homebrew en macOS:</span>
-            </div>
-            <pre class="source-code"><code>brew install --cask lcajigasm/tap/lux</code></pre>
-          </div>
-
-          <div class="source-build-box">
-            <div class="source-build-header">
-              <span>O compilar directamente desde el código fuente con Rust:</span>
-              <button class="copy-cmd-btn" id="copy-btn" title="Copiar al portapapeles">
-                <span id="copy-text">Copiar</span>
-              </button>
-            </div>
-            <pre class="source-code" id="cmd-source"><code>git clone https://github.com/lcajigasm/lux.git
-cd lux &amp;&amp; cargo build --release</code></pre>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Footer -->
-  <footer class="footer">
-    <div class="container footer-container">
-      <div class="footer-brand">
-        <div class="brand">
-          <img src="../assets/icon.png" alt="Lux" class="brand-logo" width="28" height="28">
-          <span class="brand-name">Lux</span>
-        </div>
-        <p class="footer-text">
-          Un editor de código de alto rendimiento y sin distracciones, elaborado con Rust.
-        </p>
-        <p class="footer-license">
-          Doble licencia bajo MIT o Apache 2.0.
-        </p>
-      </div>
-
-      <div class="footer-nav">
-        <div class="footer-col">
-          <h4>Proyecto</h4>
-          <a href="https://github.com/lcajigasm/lux" target="_blank" rel="noopener">Repositorio en GitHub</a>
-          <a href="https://github.com/lcajigasm/lux/releases" target="_blank" rel="noopener">Releases y changelog</a>
-          <a href="https://github.com/lcajigasm/lux/issues" target="_blank" rel="noopener">Seguimiento de issues</a>
-        </div>
-        <div class="footer-col">
-          <h4>Documentación</h4>
-          <a href="https://github.com/lcajigasm/lux/tree/main/docs/guide/es/" target="_blank" rel="noopener">Guías de usuario</a>
-          <a href="https://github.com/lcajigasm/lux/blob/main/docs/STATUS.md" target="_blank" rel="noopener">Estado por plataforma</a>
-          <a href="https://github.com/lcajigasm/lux/wiki">Wiki</a>
-          <a href="https://github.com/lcajigasm/lux/blob/main/docs/THEMES.md" target="_blank" rel="noopener">Temas y contraste</a>
-          <a href="https://github.com/lcajigasm/lux/blob/main/docs/PERFORMANCE.md" target="_blank" rel="noopener">Presupuestos de rendimiento</a>
-        </div>
-      </div>
-    </div>
-    <div class="footer-bottom">
-      <div class="container">
-        <p>© 2026 Luis Cajigas. Hecho con pasión por la artesanía de la edición de código.</p>
-      </div>
-    </div>
-  </footer>
-
-  <script src="../script.js"></script>
+<header>
+<a class="brand" href="#top"><img src="../assets/icon.png" width="38" height="38" alt="">Lux</a>
+<nav>
+<a href="#shortcuts">Atajos</a>
+<a href="https://github.com/lcajigasm/lux/tree/main/docs/guide/es/">Guía</a>
+<a href="https://github.com/lcajigasm/lux">GitHub ↗</a>
+<a lang="en" href="../index.html">English</a>
+<a class="outline" href="#download">Descargar ↓</a>
+</nav>
+</header>
+<main id="top">
+<section class="hero">
+<div>
+<a class="label" href="https://github.com/lcajigasm/lux/releases/latest">LUX 1.10.0 ↗</a>
+<h1>Tu código,<br><em>sin ruido.</em></h1>
+<p>Salta entre símbolos, edita varias líneas y ejecuta comandos en la misma ventana. Escrito en Rust para macOS.</p>
+<a class="primary" href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-macos-universal.dmg">Descargar para macOS ↓</a>
+<small>Apple Silicon + Intel · <a href="#download">Homebrew / Linux</a></small>
+</div>
+<figure id="multi-pane">
+<a id="zoom" href="../assets/screenshots/editor.png"><img width="2000" height="1400" src="../assets/screenshots/editor.png" alt="Lux — Editor"></a>
+<figcaption><a href="../assets/screenshots/editor.png" aria-pressed="true">Editor</a>
+<a href="../assets/screenshots/split.png" aria-pressed="false">Paneles</a>
+<a href="../assets/screenshots/palette.png" aria-pressed="false">Comandos</a>
+<a href="../assets/screenshots/editor-light.png" aria-pressed="false">Tema claro</a></figcaption>
+</figure>
+</section>
+<section class="pair" id="features">
+<div id="whats-new">
+<span class="label">01 / EDICIÓN</span>
+<h2>De la búsqueda a la edición</h2>
+<p>Previsualiza un resultado antes de abrir una pestaña. Coloca la definición junto al código que la usa y selecciona las coincidencias con varios cursores.</p>
+<a href="https://github.com/lcajigasm/lux/blob/main/docs/guide/es/editing.md">Guía de edición ↗</a>
+</div>
+<div id="shortcuts">
+<span class="label">02 / macOS</span>
+<ul><li>Abrir un archivo <kbd>⌘ P</kbd></li>
+<li>Buscar un símbolo del proyecto <kbd>⇧ ⌘ R</kbd></li>
+<li>Seleccionar la siguiente coincidencia <kbd>⌘ D</kbd></li>
+<li>Dividir en líneas <kbd>⇧ ⌘ L</kbd></li>
+<li>Abrir la paleta de comandos <kbd>⇧ ⌘ P</kbd></li></ul>
+<a href="https://github.com/lcajigasm/lux/blob/main/docs/guide/es/shortcuts.md">Todos los atajos ↗</a>
+</div>
+</section>
+<section class="pair" id="benchmarks">
+<div>
+<h2>A tu manera</h2>
+<p>Elige entre 20 temas y 8 fuentes. Previsualiza los temas con las flechas y pulsa Intro para guardar el que prefieras.</p>
+<a href="https://github.com/lcajigasm/lux/blob/main/docs/guide/es/themes-fonts.md">Temas y fuentes ↗</a>
+</div>
+<div>
+<h2>Herramientas del proyecto</h2>
+<p>Usa las sugerencias del servidor de lenguaje mientras escribes y abre el terminal integrado para ejecutar las pruebas.</p>
+<a href="https://github.com/lcajigasm/lux/blob/main/docs/PERFORMANCE.md">Objetivos de rendimiento ↗</a>
+</div>
+</section>
+<section class="pair" id="download">
+<div>
+<span class="label">03 / LUX</span>
+<h2>Instala Lux</h2>
+<a href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-macos-universal.dmg">macOS · Universal DMG ↓</a>
+<p>Linux x86_64 · <a href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-linux-amd64.deb">Debian ↓</a> · <a href="https://github.com/lcajigasm/lux/releases/download/v1.10.0/lux-linux-x86_64">Binario ↓</a></p>
+</div>
+<div>
+<h3>Homebrew</h3>
+<div class="shell"><code>brew install --cask lcajigasm/tap/lux</code>
+<button hidden aria-live="polite">Copiar</button></div>
+<a href="https://github.com/lcajigasm/lux/blob/main/docs/guide/es/install.md">Guía de instalación ↗</a>
+</div>
+</section>
+</main>
+<footer><strong>Lux</strong>
+<a href="https://github.com/lcajigasm/lux">GitHub</a>
+<a href="https://github.com/lcajigasm/lux/releases/latest">Novedades</a>
+<a href="https://github.com/lcajigasm/lux/issues">Informar de un error ↗</a></footer>
 </body>
 </html>
